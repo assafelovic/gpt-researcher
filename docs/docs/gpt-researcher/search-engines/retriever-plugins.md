@@ -56,17 +56,18 @@ for details. API access and integration support are provided by Autom.
 ### cloro
 
 [cloro](https://cloro.dev) returns live Google and Bing results and AI answers with their
-sources. The package registers four retrievers:
+sources. The package registers five retrievers:
 
 - `cloro`: Google organic results (about 10 per search). GPT Researcher scrapes each page.
 - `cloro_bing`: Bing organic results (one page per search). GPT Researcher scrapes each page.
 - `cloro_aimode`: the Google AI Mode answer under `raw_content`, then the sources it cites.
 - `cloro_bing_aimode`: the Bing AI Mode answer under `raw_content`, then the sources it cites.
+- `cloro_meta_ai`: the Meta AI answer under `raw_content`, then the sources it cites.
 
 ```bash
 pip install gpt-researcher-cloro
 export CLORO_API_KEY="your-cloro-key"
-export RETRIEVER=cloro            # or cloro_bing, cloro_aimode, cloro_bing_aimode
+export RETRIEVER=cloro            # or cloro_bing, cloro_aimode, cloro_bing_aimode, cloro_meta_ai
 ```
 
 Get an API key at [dashboard.cloro.dev](https://dashboard.cloro.dev/api-keys). `CLORO_COUNTRY`
