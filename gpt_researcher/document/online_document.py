@@ -70,11 +70,12 @@ class OnlineDocumentLoader:
                             return []
 
                         content = await response.read()
-                        with tempfile.NamedTemporaryFile(delete=False, suffix=self._get_extension(url)) as tmp_file:
+                        extension = self._get_extension(current_url) or self._get_extension(url)
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=extension) as tmp_file:
                             tmp_file.write(content)
                             tmp_file_path = tmp_file.name
 
-                        pages = await self._load_document(tmp_file_path, self._get_extension(url).strip('.'))
+                        pages = await self._load_document(tmp_file_path, extension.strip('.'))
                         for page in pages:
                             meta = getattr(page, "metadata", None)
                             if isinstance(meta, dict):
