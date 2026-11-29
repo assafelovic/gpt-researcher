@@ -50,6 +50,53 @@ def test_downloaded_document_cites_original_url(tmp_path, monkeypatch):
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize(
+    ("url", "target"),
+    [
+        ("https://example.com/download", "/notes.TXT?download=1#section"),
+        ("https://example.com/download", "https://cdn.example.com/notes.txt"),
+        ("https://example.com/notes.txt", "/download"),
+    ],
+)
+def test_redirected_document_uses_available_extension(tmp_path, monkeypatch, url, target):
+    requests = []
+
+    class Response:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            pass
+
+        async def read(self):
+            return b"Research evidence"
+
+    class Session(Response):
+        def get(self, current_url, **kwargs):
+            requests.append(current_url)
+            assert kwargs["allow_redirects"] is False
+            response = Response()
+            response.status = 302 if len(requests) == 1 else 200
+            response.headers = {"Location": target}
+            return response
+
+    monkeypatch.setattr(online_document.aiohttp, "ClientSession", Session)
+    validated = []
+    monkeypatch.setattr(online_document, "validate_url", validated.append)
+    monkeypatch.setattr(
+        online_document.tempfile,
+        "NamedTemporaryFile",
+        partial(online_document.tempfile.NamedTemporaryFile, dir=tmp_path),
+    )
+
+    docs = asyncio.run(OnlineDocumentLoader([url]).load())
+
+    assert docs == [{"raw_content": "Research evidence", "url": url}]
+    assert validated == requests
+    assert len(requests) == 2
+    assert not list(tmp_path.iterdir())
+
+
 def _load(pages):
     """Run the real ``OnlineDocumentLoader.load()`` over the given pages."""
     loader = OnlineDocumentLoader(["https://x.com/report.pdf"])
