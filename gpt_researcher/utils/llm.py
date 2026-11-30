@@ -67,6 +67,56 @@ def get_llm(llm_provider: str, **kwargs):
     return GenericLLMProvider.from_provider(llm_provider, **kwargs)
 
 
+def build_provider_kwargs(
+        model: str,
+        llm_provider: str | None,
+        temperature: float | None,
+        max_tokens: int | None,
+        llm_kwargs: dict[str, Any] | None = None,
+        reasoning_effort: str | None = ReasoningEfforts.Medium.value,
+) -> dict[str, Any]:
+    """Build the keyword arguments used to create the LLM client for a request.
+
+    Shared by ``create_chat_completion`` and the server's startup check, so the
+    check sends the same parameters (temperature, token limit, overrides) as a
+    real research run.
+    """
+    provider_kwargs: dict[str, Any] = {'model': model}
+
+    if model in SUPPORT_REASONING_EFFORT_MODELS:
+        provider_kwargs['reasoning_effort'] = reasoning_effort
+
+    if supports_temperature(model):
+        provider_kwargs['temperature'] = temperature
+    else:
+        # These models enforce their default temperature, but output limits
+        # still apply (langchain-openai maps max_tokens to the API's
+        # max_completion_tokens). Note that for reasoning models the limit
+        # covers reasoning tokens too, so budgets need extra headroom.
+        provider_kwargs['temperature'] = None
+    provider_kwargs['max_tokens'] = max_tokens
+
+    # Caller/env overrides win over the computed defaults above. Applied last on purpose: before this the
+    # unconditional ``provider_kwargs['temperature'] = ...`` clobbered a temperature passed through
+    # ``llm_kwargs`` or ``LLM_KWARGS`` — the documented escape hatch — so providers that accept exactly one
+    # temperature (Moonshot kimi-k3 answers 400 "only 1 is allowed for this model" to 0.35) could not be used.
+    if llm_kwargs:
+        provider_kwargs.update(llm_kwargs)
+    elif os.environ.get("LLM_KWARGS"):
+        import json
+        try:
+            provider_kwargs.update(json.loads(os.environ["LLM_KWARGS"]))
+        except json.JSONDecodeError:
+            pass
+
+    if llm_provider == "openai":
+        base_url = os.environ.get("OPENAI_BASE_URL", None)
+        if base_url:
+            provider_kwargs['openai_api_base'] = base_url
+
+    return provider_kwargs
+
+
 async def create_chat_completion(
         messages: list[dict[str, str]],
         model: str | None = None,
@@ -109,40 +159,14 @@ async def create_chat_completion(
             "STRATEGIC_TOKEN_LIMIT env vars for typos."
         )
 
-    # Get the provider from supported providers
-    provider_kwargs = {'model': model}
-
-    if model in SUPPORT_REASONING_EFFORT_MODELS:
-        provider_kwargs['reasoning_effort'] = reasoning_effort
-
-    if supports_temperature(model):
-        provider_kwargs['temperature'] = temperature
-    else:
-        # These models enforce their default temperature, but output limits
-        # still apply (langchain-openai maps max_tokens to the API's
-        # max_completion_tokens). Note that for reasoning models the limit
-        # covers reasoning tokens too, so budgets need extra headroom.
-        provider_kwargs['temperature'] = None
-    provider_kwargs['max_tokens'] = max_tokens
-
-    # Caller/env overrides win over the computed defaults above. Applied last on purpose: before this the
-    # unconditional ``provider_kwargs['temperature'] = ...`` clobbered a temperature passed through
-    # ``llm_kwargs`` or ``LLM_KWARGS`` — the documented escape hatch — so providers that accept exactly one
-    # temperature (Moonshot kimi-k3 answers 400 "only 1 is allowed for this model" to 0.35) could not be used.
-    if llm_kwargs:
-        provider_kwargs.update(llm_kwargs)
-    elif os.environ.get("LLM_KWARGS"):
-        import json
-        try:
-            provider_kwargs.update(json.loads(os.environ["LLM_KWARGS"]))
-        except json.JSONDecodeError:
-            pass
-
-    if llm_provider == "openai":
-        base_url = os.environ.get("OPENAI_BASE_URL", None)
-        if base_url:
-            provider_kwargs['openai_api_base'] = base_url
-
+    provider_kwargs = build_provider_kwargs(
+        model=model,
+        llm_provider=llm_provider,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        llm_kwargs=llm_kwargs,
+        reasoning_effort=reasoning_effort,
+    )
     provider = get_llm(llm_provider, **provider_kwargs)
     response = ""
     # create response

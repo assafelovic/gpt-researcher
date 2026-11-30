@@ -28,6 +28,7 @@ from server.server_utils import (
     execute_multi_agents, handle_websocket_communication
 )
 from server.agent_discovery import build_agent_discovery_document
+from server.startup_checks import StartupCheckError, run_startup_checks
 from server.ws_security import is_ws_origin_allowed
 
 from server.websocket_manager import run_agent
@@ -72,6 +73,14 @@ class ChatRequest(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Startup
+    # Check the configured models before accepting traffic, so a wrong key or
+    # deployment stops the server here instead of failing the first research run.
+    try:
+        await run_startup_checks()
+    except StartupCheckError as error:
+        logger.error(str(error))
+        raise SystemExit(1) from None
+
     os.makedirs("outputs", exist_ok=True)
     app.mount("/outputs", StaticFiles(directory="outputs"), name="outputs")
     
