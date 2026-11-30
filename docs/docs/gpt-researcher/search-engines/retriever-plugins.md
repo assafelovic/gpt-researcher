@@ -157,24 +157,27 @@ the plugin maintainer.
 ### WebRouter
 
 [WebRouter](https://github.com/Nimbleway/webrouter) is an open-source library
-that puts one search interface in front of many web search providers. It routes
-across every provider whose key it finds in the environment, falling back to the
-next one on an error or an empty result.
+that puts one search interface in front of many web search providers.
 
 ```bash
-pip install gpt-researcher-webrouter
+pip install 'gpt-researcher-webrouter>=0.1.1'
 export RETRIEVER=webrouter
 ```
 
-No key is required: without one, searches go to the free keyless tiers that
-WebRouter supports. Requires GPT Researcher 0.16.1+. Optional settings:
+The plugin requires WebRouter 0.17 or later and GPT Researcher 0.16.1 or later.
+It passes `use_environment=False`: by default, only keyless backends are used.
+Ordinary provider variables such as `EXA_API_KEY` and `TAVILY_API_KEY` are ignored.
+Optional settings:
 
-- Provider keys such as `TAVILY_API_KEY`, `EXA_API_KEY` or `BRAVE_API_KEY` add
-  providers to route to; WebRouter's
-  [`.env.example`](https://github.com/Nimbleway/webrouter/blob/main/.env.example)
-  lists every variable.
-- `WEBROUTER_PROVIDER`: pin one provider, e.g. `tavily` (no fallback then).
+- `WEBROUTER_PROVIDER`: pin one provider, e.g. `you-mcp` or `exa`; a pinned
+  provider has no fallback.
+- `WEBROUTER_API_KEY`: explicitly configure the selected provider's key through
+  your deployment's secret settings. This requires a specific
+  `WEBROUTER_PROVIDER`, not `auto`. Only that provider receives the key.
 - Combine with a built-in retriever, e.g. `RETRIEVER=webrouter,arxiv`.
+
+When upgrading from 0.1.0, configure the two plugin-specific settings to keep
+using a credentialed provider; ambient provider keys no longer enable it.
 
 The retriever returns links with their title and snippet, and GPT Researcher
 scrapes each page (`requires_scraping=True`). Domains in `query_domains` are
