@@ -11,6 +11,10 @@ Loopback is left open so a test may still spin up a local server.
 import os
 import socket
 
+# The server's startup check sends real LLM requests; tests that start the app
+# (TestClient) must not. Tests of the check itself set this explicitly.
+os.environ.setdefault("STARTUP_LLM_CHECK", "off")
+
 _ALLOWED_HOSTS = {"127.0.0.1", "::1", "localhost", ""}
 
 

@@ -24,6 +24,35 @@ from .costs import calculate_llm_cost
 from .validators import Subtopics
 
 
+# HTTP statuses that mean the request itself is wrong (bad parameter, bad key,
+# no access, unknown model/deployment). Repeating the same request cannot
+# succeed, so these fail immediately instead of going through the retry loop.
+NON_RETRYABLE_STATUS_CODES = frozenset({400, 401, 403, 404, 422})
+
+
+def _http_status(error: BaseException) -> int | None:
+    """Find the HTTP status code of a provider error, if it has one.
+
+    Provider SDKs (openai, anthropic, ...) expose ``status_code`` directly;
+    httpx-style errors carry it on ``response``. Wrapped errors are followed
+    through ``__cause__``.
+    """
+    current: BaseException | None = error
+    while current is not None:
+        status = getattr(current, "status_code", None)
+        if status is None:
+            status = getattr(getattr(current, "response", None), "status_code", None)
+        if isinstance(status, int):
+            return status
+        current = current.__cause__
+    return None
+
+
+def is_retryable_error(error: BaseException) -> bool:
+    """Whether retrying the same LLM request could succeed."""
+    return _http_status(error) not in NON_RETRYABLE_STATUS_CODES
+
+
 def get_llm(llm_provider: str, **kwargs):
     """Get an LLM provider instance.
 
@@ -36,6 +65,56 @@ def get_llm(llm_provider: str, **kwargs):
     """
     from gpt_researcher.llm_provider import GenericLLMProvider
     return GenericLLMProvider.from_provider(llm_provider, **kwargs)
+
+
+def build_provider_kwargs(
+        model: str,
+        llm_provider: str | None,
+        temperature: float | None,
+        max_tokens: int | None,
+        llm_kwargs: dict[str, Any] | None = None,
+        reasoning_effort: str | None = ReasoningEfforts.Medium.value,
+) -> dict[str, Any]:
+    """Build the keyword arguments used to create the LLM client for a request.
+
+    Shared by ``create_chat_completion`` and the server's startup check, so the
+    check sends the same parameters (temperature, token limit, overrides) as a
+    real research run.
+    """
+    provider_kwargs: dict[str, Any] = {'model': model}
+
+    if model in SUPPORT_REASONING_EFFORT_MODELS:
+        provider_kwargs['reasoning_effort'] = reasoning_effort
+
+    if supports_temperature(model):
+        provider_kwargs['temperature'] = temperature
+    else:
+        # These models enforce their default temperature, but output limits
+        # still apply (langchain-openai maps max_tokens to the API's
+        # max_completion_tokens). Note that for reasoning models the limit
+        # covers reasoning tokens too, so budgets need extra headroom.
+        provider_kwargs['temperature'] = None
+    provider_kwargs['max_tokens'] = max_tokens
+
+    # Caller/env overrides win over the computed defaults above. Applied last on purpose: before this the
+    # unconditional ``provider_kwargs['temperature'] = ...`` clobbered a temperature passed through
+    # ``llm_kwargs`` or ``LLM_KWARGS`` — the documented escape hatch — so providers that accept exactly one
+    # temperature (Moonshot kimi-k3 answers 400 "only 1 is allowed for this model" to 0.35) could not be used.
+    if llm_kwargs:
+        provider_kwargs.update(llm_kwargs)
+    elif os.environ.get("LLM_KWARGS"):
+        import json
+        try:
+            provider_kwargs.update(json.loads(os.environ["LLM_KWARGS"]))
+        except json.JSONDecodeError:
+            pass
+
+    if llm_provider == "openai":
+        base_url = os.environ.get("OPENAI_BASE_URL", None)
+        if base_url:
+            provider_kwargs['openai_api_base'] = base_url
+
+    return provider_kwargs
 
 
 async def create_chat_completion(
@@ -80,40 +159,14 @@ async def create_chat_completion(
             "STRATEGIC_TOKEN_LIMIT env vars for typos."
         )
 
-    # Get the provider from supported providers
-    provider_kwargs = {'model': model}
-
-    if model in SUPPORT_REASONING_EFFORT_MODELS:
-        provider_kwargs['reasoning_effort'] = reasoning_effort
-
-    if supports_temperature(model):
-        provider_kwargs['temperature'] = temperature
-    else:
-        # These models enforce their default temperature, but output limits
-        # still apply (langchain-openai maps max_tokens to the API's
-        # max_completion_tokens). Note that for reasoning models the limit
-        # covers reasoning tokens too, so budgets need extra headroom.
-        provider_kwargs['temperature'] = None
-    provider_kwargs['max_tokens'] = max_tokens
-
-    # Caller/env overrides win over the computed defaults above. Applied last on purpose: before this the
-    # unconditional ``provider_kwargs['temperature'] = ...`` clobbered a temperature passed through
-    # ``llm_kwargs`` or ``LLM_KWARGS`` — the documented escape hatch — so providers that accept exactly one
-    # temperature (Moonshot kimi-k3 answers 400 "only 1 is allowed for this model" to 0.35) could not be used.
-    if llm_kwargs:
-        provider_kwargs.update(llm_kwargs)
-    elif os.environ.get("LLM_KWARGS"):
-        import json
-        try:
-            provider_kwargs.update(json.loads(os.environ["LLM_KWARGS"]))
-        except json.JSONDecodeError:
-            pass
-
-    if llm_provider == "openai":
-        base_url = os.environ.get("OPENAI_BASE_URL", None)
-        if base_url:
-            provider_kwargs['openai_api_base'] = base_url
-
+    provider_kwargs = build_provider_kwargs(
+        model=model,
+        llm_provider=llm_provider,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        llm_kwargs=llm_kwargs,
+        reasoning_effort=reasoning_effort,
+    )
     provider = get_llm(llm_provider, **provider_kwargs)
     response = ""
     # create response
@@ -129,6 +182,12 @@ async def create_chat_completion(
             logging.getLogger(__name__).warning(
                 f"LLM request failed (attempt {attempt}/{max_attempts}): {exc}"
             )
+            if not is_retryable_error(exc):
+                logging.getLogger(__name__).warning(
+                    "Not retrying: the provider rejected the request "
+                    f"(HTTP {_http_status(exc)})."
+                )
+                break
             if attempt < max_attempts:
                 await asyncio.sleep(min(2 ** (attempt - 1), 8))
                 continue
@@ -161,7 +220,8 @@ async def create_chat_completion(
         return response
 
     logging.error(f"Failed to get response from {llm_provider} API")
-    raise RuntimeError(f"Failed to get response from {llm_provider} API") from last_exception
+    detail = f": {last_exception}" if last_exception is not None else ""
+    raise RuntimeError(f"Failed to get response from {llm_provider} API{detail}") from last_exception
 
 
 async def construct_subtopics(
