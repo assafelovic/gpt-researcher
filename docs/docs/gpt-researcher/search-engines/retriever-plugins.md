@@ -26,6 +26,7 @@ Install them in the same Python environment as GPT Researcher.
 | Piloterr | [`gpt-researcher-piloterr`](https://pypi.org/project/gpt-researcher-piloterr/) | [piloterr/gpt-researcher-piloterr](https://github.com/piloterr/gpt-researcher-piloterr) · [Issues](https://github.com/piloterr/gpt-researcher-piloterr/issues) |
 | Sciverse | [`gpt-researcher-sciverse`](https://pypi.org/project/gpt-researcher-sciverse/) | [Sciverse-Agent-Tools](https://github.com/opendatalab/Sciverse-Agent-Tools) · [Issues](https://github.com/opendatalab/Sciverse-Agent-Tools/issues) |
 | SpecStream | [`gpt-researcher-specstream`](https://pypi.org/project/gpt-researcher-specstream/) | [specstream-tools](https://github.com/specstream/specstream-tools) · [Issues](https://github.com/specstream/specstream-tools/issues) |
+| WebRouter | [`gpt-researcher-webrouter`](https://pypi.org/project/gpt-researcher-webrouter/) | [yogev-nimble/gpt-researcher-webrouter](https://github.com/yogev-nimble/gpt-researcher-webrouter) · [Issues](https://github.com/yogev-nimble/gpt-researcher-webrouter/issues) |
 
 ### Autom
 
@@ -152,6 +153,39 @@ Create an API key at [specstream.ai](https://specstream.ai). Optional settings:
 See the [plugin documentation](https://github.com/specstream/specstream-tools/tree/main/packages/gpt-researcher-specstream#readme)
 for configuration details. API access and integration support are provided by
 the plugin maintainer.
+
+### WebRouter
+
+[WebRouter](https://github.com/Nimbleway/webrouter) is an open-source library
+that puts one search interface in front of many web search providers.
+
+```bash
+pip install 'gpt-researcher-webrouter>=0.1.1'
+export RETRIEVER=webrouter
+```
+
+The plugin requires WebRouter 0.17 or later and GPT Researcher 0.16.1 or later.
+It passes `use_environment=False`: by default, only keyless backends are used.
+Ordinary provider variables such as `EXA_API_KEY` and `TAVILY_API_KEY` are ignored.
+Optional settings:
+
+- `WEBROUTER_PROVIDER`: pin one provider, e.g. `you-mcp` or `exa`; a pinned
+  provider has no fallback.
+- `WEBROUTER_API_KEY`: explicitly configure the selected provider's key through
+  your deployment's secret settings. This requires a specific
+  `WEBROUTER_PROVIDER`, not `auto`. Only that provider receives the key.
+- Combine with a built-in retriever, e.g. `RETRIEVER=webrouter,arxiv`.
+
+When upgrading from 0.1.0, configure the two plugin-specific settings to keep
+using a credentialed provider; ambient provider keys no longer enable it.
+
+The retriever returns links with their title and snippet, and GPT Researcher
+scrapes each page (`requires_scraping=True`). Domains in `query_domains` are
+passed to WebRouter as `include_domains`. On a failed search it logs a warning
+and returns no results, so one failing provider does not stop a research run.
+
+See the [plugin documentation](https://github.com/yogev-nimble/gpt-researcher-webrouter#readme)
+for details. Support is provided by the plugin maintainer.
 
 ## Writing a plugin
 
