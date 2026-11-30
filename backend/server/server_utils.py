@@ -342,6 +342,43 @@ def is_human_feedback_message(data: str) -> bool:
         return False
 
 
+MAX_ERROR_MESSAGE_LENGTH = 500
+STOP_TIMEOUT_SECONDS = 5
+
+
+def describe_error(error: BaseException) -> str:
+    """Return a user-facing message that includes the root cause of an error.
+
+    Wrappers such as "Failed to get response from azure_openai API" hide the
+    actual reason (a bad key, an unknown deployment, a rejected parameter), so
+    the innermost cause is appended when it is not already in the message.
+    """
+    message = str(error) or type(error).__name__
+    root = error
+    while root.__cause__ is not None:
+        root = root.__cause__
+    root_message = str(root) or type(root).__name__
+    if root is not error and root_message not in message:
+        message = f"{message}: {root_message}"
+    if len(message) > MAX_ERROR_MESSAGE_LENGTH:
+        message = message[:MAX_ERROR_MESSAGE_LENGTH].rstrip() + "…"
+    return message
+
+
+async def cancel_running_task(task: asyncio.Task | None) -> bool:
+    """Cancel a running task and wait briefly for it to unwind.
+
+    Returns True if there was a running task to cancel.
+    """
+    if task is None or task.done():
+        return False
+    task.cancel()
+    # Wait so the "stopped" reply is sent after the task has unwound; the
+    # timeout keeps the socket responsive if the task swallows cancellation.
+    await asyncio.wait({task}, timeout=STOP_TIMEOUT_SECONDS)
+    return True
+
+
 async def handle_websocket_communication(websocket, manager):
     running_task: asyncio.Task | None = None
     # This loop is the socket's only reader, so plan feedback for the
@@ -357,11 +394,14 @@ async def handle_websocket_communication(websocket, manager):
                 raise
             except Exception as e:
                 logger.error(f"Error running task: {e}\n{traceback.format_exc()}")
+                # Clients treat logs/error as the end of the run (the Next.js app
+                # already does; the static frontend now does too), so the message
+                # must carry the real cause, not just the outermost wrapper.
                 await websocket.send_json(
                     {
                         "type": "logs",
                         "content": "error",
-                        "output": f"Error: {e}",
+                        "output": f"Error: {describe_error(e)}",
                     }
                 )
 
@@ -375,6 +415,15 @@ async def handle_websocket_communication(websocket, manager):
                 
                 if data == "ping":
                     await websocket.send_text("pong")
+                elif data.strip() == "stop":
+                    stopped = await cancel_running_task(running_task)
+                    await websocket.send_json(
+                        {
+                            "type": "logs",
+                            "content": "stopped",
+                            "output": "Research stopped." if stopped else "No research is running.",
+                        }
+                    )
                 elif running_task and not running_task.done() and is_human_feedback_message(data):
                     await websocket.state.human_feedback.put(data)
                 elif running_task and not running_task.done():
