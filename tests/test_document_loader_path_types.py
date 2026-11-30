@@ -1,8 +1,10 @@
 import asyncio
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import pytest
 
+from gpt_researcher.context.select import select_context
 from gpt_researcher.document.document import DocumentLoader
 
 
@@ -57,6 +59,22 @@ def test_document_loader_list_of_mixed_paths(tmp_path):
         "file1.txt": "content 1",
         "file2.txt": "content 2",
     }
+
+
+def test_document_loader_distinguishes_sources_with_the_same_basename(tmp_path):
+    for region in ("north", "south"):
+        directory = tmp_path / region
+        directory.mkdir()
+        (directory / "notes.txt").write_text(f"Notes for {region}", encoding="utf-8")
+
+    docs = asyncio.run(DocumentLoader(tmp_path).load())
+    assert {doc["url"]: doc["raw_content"] for doc in docs} == {
+        "north/notes.txt": "Notes for north",
+        "south/notes.txt": "Notes for south",
+    }
+    context = asyncio.run(select_context("notes", docs, SimpleNamespace(context_filter="none")))
+    assert "Source: north/notes.txt" in context
+    assert "Source: south/notes.txt" in context
 
 
 def test_document_loader_invalid_type():

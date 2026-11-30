@@ -1,5 +1,6 @@
 import asyncio
 import os
+from pathlib import Path
 from typing import List, Union
 from langchain_community.document_loaders import (
     TextLoader,
@@ -38,20 +39,34 @@ class DocumentLoader:
     async def load(self) -> list:
         tasks = []
 
-        def add_file(file_path_str: str):
+        async def load_file(file_path_str: str, directory: str | None = None):
             filename = os.path.basename(file_path_str)
             _, ext_with_dot = os.path.splitext(filename)
             file_extension = ext_with_dot.strip(".").lower()
-            tasks.append(self._load_document(file_path_str, file_extension))
+            relative_source = (
+                Path(file_path_str).relative_to(directory).as_posix()
+                if directory is not None
+                else None
+            )
+            docs = []
+            for page in await self._load_document(file_path_str, file_extension):
+                if page.page_content:
+                    meta = getattr(page, "metadata", None) or {}
+                    source = meta.get("source") or meta.get("file_path")
+                    docs.append({
+                        "raw_content": page.page_content,
+                        "url": (relative_source or os.path.basename(source)) if source else "",
+                    })
+            return docs
 
         def add_path(p: Union[str, bytes, os.PathLike]):
             p_str = os.fspath(p) if not isinstance(p, bytes) else os.fsdecode(p)
             if os.path.isfile(p_str):
-                add_file(p_str)
+                tasks.append(load_file(p_str))
             elif os.path.isdir(p_str):
                 for root, _, files in os.walk(p_str):
                     for file in files:
-                        add_file(os.path.join(root, file))
+                        tasks.append(load_file(os.path.join(root, file), directory=p_str))
 
         if isinstance(self.path, list):
             for item in self.path:
@@ -61,19 +76,7 @@ class DocumentLoader:
         else:
             raise ValueError("Invalid type for path. Expected str, bytes, os.PathLike, or list thereof.")
 
-        docs = []
-        for pages in await asyncio.gather(*tasks):
-            for page in pages:
-                if page.page_content:
-                    # Loaders occasionally omit metadata["source"] (custom loaders,
-                    # some HTML partitions). Prefer source, then fall back to path.
-                    meta = getattr(page, "metadata", None) or {}
-                    source = meta.get("source") or meta.get("file_path") or ""
-                    url = os.path.basename(source) if source else ""
-                    docs.append({
-                        "raw_content": page.page_content,
-                        "url": url,
-                    })
+        docs = [doc for file_docs in await asyncio.gather(*tasks) for doc in file_docs]
                     
         if not docs:
             raise ValueError("🤷 Failed to load any documents!")
