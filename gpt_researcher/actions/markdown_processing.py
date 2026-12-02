@@ -123,7 +123,12 @@ def add_references(report_markdown: str, visited_urls: set) -> str:
         # set, whose iteration order varies from run to run (and across
         # processes), which made the final report's References section
         # non-reproducible for the same inputs.
-        url_markdown += "".join(f"- [{url}]({url})\n" for url in sorted(visited_urls))
+        reference_links = []
+        for url in sorted(visited_urls):
+            # Angle brackets keep URL parentheses inside the Markdown destination.
+            destination = f"<{url}>" if "(" in url or ")" in url else url
+            reference_links.append(f"- [{url}]({destination})\n")
+        url_markdown += "".join(reference_links)
         updated_markdown_report = report_markdown + url_markdown
         return updated_markdown_report
     except Exception as e:
