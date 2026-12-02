@@ -5,6 +5,12 @@ References section order vary run-to-run. add_references must emit the URLs
 in a stable (sorted) order.
 """
 
+from xml.etree import ElementTree
+
+import markdown
+import mistune
+import pytest
+
 from gpt_researcher.actions.markdown_processing import add_references
 
 
@@ -32,3 +38,25 @@ def test_add_references_stable_across_equivalent_sets():
         urls2.add(u)
 
     assert add_references("# R", urls1) == add_references("# R", urls2)
+
+
+@pytest.mark.parametrize(
+    "render", [markdown.markdown, mistune.html], ids=["markdown", "mistune"]
+)
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.org/reports/scan-12)",
+        "https://example.org/reports/(scan-12",
+        "https://example.org/reports/scan(12)",
+    ],
+)
+def test_add_references_preserves_parentheses_in_links(render, url):
+    report = add_references("# Report", {url})
+    document = ElementTree.fromstring(f"<article>{render(report)}</article>")
+    link = document.find(".//a")
+
+    assert link is not None
+    assert link.get("href") == url
+    assert link.text == url
+    assert not link.tail
