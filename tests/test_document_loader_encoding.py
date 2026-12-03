@@ -9,12 +9,13 @@ The ``cp1252_locale`` fixture recreates that default on any OS.
 
 import asyncio
 import builtins
+import codecs
 
 import langchain_community.document_loaders.html_bs as lc_html
 import langchain_community.document_loaders.text as lc_text
 import pytest
 
-from gpt_researcher.document.document import DocumentLoader
+from gpt_researcher.document.document import DocumentLoader, detect_utf8
 from gpt_researcher.document.online_document import OnlineDocumentLoader
 
 
@@ -71,3 +72,18 @@ def test_downloaded_utf8_txt_loads_intact(tmp_path, cp1252_locale):
     pages = asyncio.run(OnlineDocumentLoader([])._load_document(str(path), "txt"))
 
     assert [page.page_content for page in pages] == ["这是一个中文研究文档，包含一些内容。"]
+
+
+@pytest.mark.parametrize(
+    ("suffix", "expected"),
+    [
+        ("\U0001f30f".encode("utf-8"), "utf-8-sig"),
+        (b"\xf0\x9f", None),
+        (b"\xf0\x9f\x92x", None),
+    ],
+)
+def test_utf8_probe_validates_sequences_across_chunks(tmp_path, suffix, expected):
+    path = tmp_path / "notes.txt"
+    path.write_bytes(codecs.BOM_UTF8 + b"a" * (64 * 1024 - 4) + suffix)
+
+    assert detect_utf8(path) == expected

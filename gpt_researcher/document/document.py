@@ -1,4 +1,5 @@
 import asyncio
+import codecs
 import os
 from typing import List, Union
 from langchain_community.document_loaders import (
@@ -22,9 +23,13 @@ def detect_utf8(file_path: str) -> str | None:
     which on Windows is a code page such as cp1252 that rejects or garbles
     UTF-8. Non-UTF-8 files keep that default; "utf-8-sig" also drops a BOM.
     """
+    decoder = codecs.getincrementaldecoder("utf-8")()
     with open(file_path, "rb") as f:
         try:
-            f.read().decode("utf-8")
+            # Discard decoded chunks so the encoding probe uses bounded memory.
+            while chunk := f.read(64 * 1024):
+                decoder.decode(chunk)
+            decoder.decode(b"", final=True)
         except UnicodeDecodeError:
             return None
     return "utf-8-sig"
