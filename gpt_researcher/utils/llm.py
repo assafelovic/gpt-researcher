@@ -18,6 +18,7 @@ from gpt_researcher.llm_provider.generic.base import (
     ReasoningEfforts,
     supports_temperature,
 )
+from gpt_researcher.llm_provider.minimax import MINIMAX_MODEL_SPECS
 
 from ..prompts import PromptFamily
 from .costs import calculate_llm_cost
@@ -48,7 +49,7 @@ async def create_chat_completion(
         websocket: Any | None = None,
         llm_kwargs: dict[str, Any] | None = None,
         cost_callback: callable = None,
-        reasoning_effort: str | None = ReasoningEfforts.Medium.value,
+        reasoning_effort: str | None = "default",
         **kwargs
 ) -> str:
     """Create a chat completion using the OpenAI API
@@ -62,7 +63,7 @@ async def create_chat_completion(
         websocket (WebSocket): The websocket used in the current request,
         llm_kwargs (dict[str, Any], optional): Additional LLM keyword arguments. Defaults to None.
         cost_callback: Callback function for updating cost.
-        reasoning_effort (str, optional): Reasoning effort for OpenAI's reasoning models. Defaults to 'low'.
+        reasoning_effort (str, optional): Optional reasoning effort for models that expose it.
         **kwargs: Additional keyword arguments.
     Returns:
         str: The response from the chat completion.
@@ -70,12 +71,11 @@ async def create_chat_completion(
     # validate input
     if model is None:
         raise ValueError("Model cannot be None")
-    # Sanity guard against absurd values (e.g., env var typos). The actual
-    # per-model output limits are enforced by the upstream provider.
-    if max_tokens is not None and max_tokens > 200_000:
+    minimax_m4 = model == "MiniMax-M4" and llm_provider in {"minimax", "minimax_anthropic"}
+    output_guard = MINIMAX_MODEL_SPECS[model]["max_output_tokens"] if minimax_m4 else 200_000
+    if max_tokens is not None and max_tokens > output_guard:
         raise ValueError(
-            f"max_tokens={max_tokens} exceeds the largest output limit of "
-            "any currently available model (128k as of late 2025). "
+            f"max_tokens={max_tokens} exceeds the output guard of {output_guard} tokens. "
             "Check your FAST_TOKEN_LIMIT / SMART_TOKEN_LIMIT / "
             "STRATEGIC_TOKEN_LIMIT env vars for typos."
         )
@@ -84,6 +84,10 @@ async def create_chat_completion(
     provider_kwargs = {'model': model}
 
     if model in SUPPORT_REASONING_EFFORT_MODELS:
+        provider_kwargs['reasoning_effort'] = (
+            ReasoningEfforts.Medium.value if reasoning_effort == "default" else reasoning_effort
+        )
+    elif minimax_m4 and reasoning_effort not in (None, "default"):
         provider_kwargs['reasoning_effort'] = reasoning_effort
 
     if supports_temperature(model):
