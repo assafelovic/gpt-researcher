@@ -26,7 +26,7 @@ async def test_costs_reach_the_parent(monkeypatch):
         websocket=None,
         tone=None,
         headers={},
-        visited_urls=set(),
+        visited_urls=set(), query_domains=[],
         mcp_configs=None,
         mcp_strategy=None,
         add_costs=costs.append,

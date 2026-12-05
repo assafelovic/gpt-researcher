@@ -33,12 +33,44 @@ def make_skill() -> DeepResearchSkill:
         tone=None,
         headers={},
         visited_urls=set(),
+        query_domains=[],
         retrievers=[SimpleNamespace()],
         research_sources=[],
         mcp_configs=None,
         mcp_strategy=None,
     )
     return DeepResearchSkill(researcher)
+
+
+@pytest.mark.asyncio
+async def test_query_domains_reach_planning_and_child_researchers(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    skill = make_skill()
+    domains = ["example.org"]
+    skill.researcher.query_domains = domains
+    search = AsyncMock(return_value=[])
+    monkeypatch.setattr(deep_research_module, "get_search_results", search)
+    monkeypatch.setattr(deep_research_module, "create_chat_completion", AsyncMock(return_value="[]"))
+    await skill.generate_research_plan("topic")
+
+    child = Mock()
+    child.conduct_research = AsyncMock(return_value="context")
+    child.visited_urls = set()
+    child.research_sources = []
+    factory = Mock(return_value=child)
+    monkeypatch.setattr("gpt_researcher.GPTResearcher", factory)
+    skill.researcher.add_costs = Mock()
+    monkeypatch.setattr(skill, "generate_search_queries", AsyncMock(return_value=[
+        {"query": "follow-up", "researchGoal": "goal"},
+    ]))
+    monkeypatch.setattr(skill, "process_research_results", AsyncMock(return_value={
+        "learnings": [], "citations": {}, "followUpQuestions": [],
+    }))
+    await skill.deep_research("topic", breadth=1, depth=1)
+
+    assert search.await_args.kwargs["query_domains"] == domains
+    assert factory.call_args.kwargs["query_domains"] == domains
 
 
 def stub_search_results(monkeypatch):
@@ -383,3 +415,4 @@ def test_research_plan_only_uses_nonempty_string_questions():
         "questions": [None, 42, {"question": "not a string"}, "  What next?  ", "  "],
     })
     assert parse_follow_up_questions_response(response, num_questions=1) == ["What next?"]
+
