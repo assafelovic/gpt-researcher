@@ -655,7 +655,7 @@ Return ONLY a JSON object using this exact schema:
             else str(item)
             for item in final_context
         )
-        self.researcher.visited_urls = results['visited_urls']
+        self.researcher.visited_urls.update(results['visited_urls'])
 
         # Set research sources
         self.researcher.research_sources = results.get('sources') or []
