@@ -180,7 +180,7 @@ class PubMedCentralSearch:
                     return None
 
                 # Error envelopes and metadata-only responses are not full text.
-                body_text = _element_text(article.find('.//body'))
+                body_text = _element_text(article.find('body'))
                 if not body_text:
                     return None
 
