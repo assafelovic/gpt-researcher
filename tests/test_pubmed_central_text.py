@@ -42,3 +42,17 @@ def test_element_text_handles_missing_and_deeply_nested_elements():
     assert _element_text(None) == ""
     deep = ET.fromstring("<p>" + "<italic>" * 5000 + "x" + "</italic>" * 5000 + "</p>")
     assert _element_text(deep) == "x"
+
+
+def test_sub_article_body_is_not_full_text_for_the_parent():
+    response = _Response()
+    response.text = """<article>
+        <front><article-meta><title-group><article-title>Original paper</article-title>
+        </title-group></article-meta></front>
+        <sub-article article-type="peer-review"><body><p>Reviewer report</p></body></sub-article>
+    </article>"""
+    with patch(
+        "gpt_researcher.retrievers.pubmed_central.pubmed_central.requests.get",
+        return_value=response,
+    ):
+        assert PubMedCentralSearch("paper")._fetch_full_text("PMC1") is None
