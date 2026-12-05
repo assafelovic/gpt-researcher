@@ -383,3 +383,19 @@ def test_research_plan_only_uses_nonempty_string_questions():
         "questions": [None, 42, {"question": "not a string"}, "  What next?  ", "  "],
     })
     assert parse_follow_up_questions_response(response, num_questions=1) == ["What next?"]
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        '[{"query":" alpha ","researchGoal":"first"},'
+        '{"query":"alpha","researchGoal":"duplicate"},'
+        '{"query":"beta","researchGoal":"second"}]',
+        "Query: alpha\nGoal: first\nQuery: alpha\nGoal: duplicate\nQuery: beta\nGoal: second",
+    ],
+)
+def test_duplicate_search_queries_do_not_consume_breadth(response):
+    assert parse_search_queries_response(response, 2) == [
+        {"query": "alpha", "researchGoal": "first"},
+        {"query": "beta", "researchGoal": "second"},
+    ]
