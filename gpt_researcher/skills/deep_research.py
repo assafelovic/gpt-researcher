@@ -74,6 +74,15 @@ def _load_repaired_json(response: str) -> Any:
     return None
 
 
+def _unique_search_queries(
+    queries: list[dict[str, str]], limit: int
+) -> list[dict[str, str]]:
+    unique = {}
+    for item in queries:
+        unique.setdefault(item["query"], item)
+    return list(unique.values())[:limit]
+
+
 def parse_search_queries_response(response: str, num_queries: int) -> List[Dict[str, str]]:
     parsed = _load_repaired_json(response)
     candidate_queries = parsed
@@ -96,7 +105,7 @@ def parse_search_queries_response(response: str, num_queries: int) -> List[Dict[
             if query and research_goal:
                 queries.append({"query": query, "researchGoal": research_goal})
         if queries:
-            return queries[:num_queries]
+            return _unique_search_queries(queries, num_queries)
 
     queries: List[Dict[str, str]] = []
     current_query: Dict[str, str] = {}
@@ -119,7 +128,7 @@ def parse_search_queries_response(response: str, num_queries: int) -> List[Dict[
     if current_query.get("query") and current_query.get("researchGoal"):
         queries.append(current_query)
 
-    return queries[:num_queries]
+    return _unique_search_queries(queries, num_queries)
 
 
 def _question_strings(value: Any) -> List[str]:
