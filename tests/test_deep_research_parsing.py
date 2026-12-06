@@ -383,3 +383,32 @@ def test_research_plan_only_uses_nonempty_string_questions():
         "questions": [None, 42, {"question": "not a string"}, "  What next?  ", "  "],
     })
     assert parse_follow_up_questions_response(response, num_questions=1) == ["What next?"]
+
+
+@pytest.mark.asyncio
+async def test_single_branch_breadth_is_preserved_at_the_next_depth(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    import gpt_researcher
+
+    skill = make_skill()
+    skill.researcher.add_costs = Mock()
+    child = Mock(research_sources=[], visited_urls=set())
+    child.conduct_research = AsyncMock(return_value="context")
+    monkeypatch.setattr(gpt_researcher, "GPTResearcher", Mock(return_value=child))
+
+    async def generate_queries(_query, num_queries):
+        return [
+            {"query": f"query-{i}", "researchGoal": "goal"}
+            for i in range(num_queries)
+        ]
+
+    monkeypatch.setattr(skill, "generate_search_queries", generate_queries)
+    monkeypatch.setattr(
+        skill, "process_research_results",
+        AsyncMock(return_value={"learnings": [], "citations": {}, "followUpQuestions": []}),
+    )
+
+    await skill.deep_research("topic", breadth=1, depth=2)
+
+    assert child.conduct_research.await_count == 2
