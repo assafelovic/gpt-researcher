@@ -157,11 +157,13 @@ the plugin maintainer.
 ### WebRouter
 
 [WebRouter](https://github.com/Nimbleway/webrouter) is an open-source library
-that puts one search interface in front of many web search providers.
+that puts one interface in front of many web search and page extraction providers.
 
 ```bash
-pip install 'gpt-researcher-webrouter>=0.1.1'
-export RETRIEVER=webrouter
+pip install 'gpt-researcher-webrouter>=0.2.0'
+export RETRIEVER=webrouter          # links, scraped by GPT Researcher
+# or
+export RETRIEVER=webrouter_extract  # links plus page text read through WebRouter
 ```
 
 The plugin requires WebRouter 0.17 or later and GPT Researcher 0.16.1 or later.
@@ -174,14 +176,20 @@ Optional settings:
 - `WEBROUTER_API_KEY`: explicitly configure the selected provider's key through
   your deployment's secret settings. This requires a specific
   `WEBROUTER_PROVIDER`, not `auto`. Only that provider receives the key.
+- `WEBROUTER_EXTRACT_PROVIDER` (`webrouter_extract` only): pin one extract
+  backend; unset, only keyless extract backends are used.
 - Combine with a built-in retriever, e.g. `RETRIEVER=webrouter,arxiv`.
 
 When upgrading from 0.1.0, configure the two plugin-specific settings to keep
 using a credentialed provider; ambient provider keys no longer enable it.
 
-The retriever returns links with their title and snippet, and GPT Researcher
-scrapes each page (`requires_scraping=True`). Domains in `query_domains` are
-passed to WebRouter as `include_domains`. On a failed search it logs a warning
+`webrouter` returns links with their title and snippet, and GPT Researcher
+scrapes each page (`requires_scraping=True`). `webrouter_extract` (0.2.0 or
+later) also reads the result pages through WebRouter extract, which falls back
+across extract backends, after GPT Researcher's URL safety check. It returns
+the page text as `raw_content` (`requires_scraping=False`); any page it cannot
+read is left to GPT Researcher's configured scraper. Domains in `query_domains`
+are passed to WebRouter as `include_domains`. On a failed search it logs a warning
 and returns no results, so one failing provider does not stop a research run.
 
 See the [plugin documentation](https://github.com/yogev-nimble/gpt-researcher-webrouter#readme)
