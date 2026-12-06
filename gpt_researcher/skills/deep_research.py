@@ -587,7 +587,7 @@ Return ONLY a JSON object using this exact schema:
         logger.info(f"Trimmed context from {len(all_context)} items to {len(trimmed_context)} items to stay within word limit")
 
         return {
-            'learnings': list(set(all_learnings)),
+            'learnings': list(dict.fromkeys(all_learnings)),
             'visited_urls': list(all_visited_urls),
             'citations': all_citations,
             'context': trimmed_context,
