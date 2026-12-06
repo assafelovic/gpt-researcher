@@ -549,7 +549,7 @@ Return ONLY a JSON object using this exact schema:
 
             # Continue deeper if needed
             if depth > 1:
-                new_breadth = max(2, breadth // 2)
+                new_breadth = min(breadth, max(2, breadth // 2))
                 new_depth = depth - 1
                 progress.current_depth += 1
 
