@@ -90,6 +90,7 @@ class SourceCurator:
                     f"expected a JSON list of sources, got "
                     f"{type(curated_sources).__name__}"
                 )
+            curated_sources = curated_sources[:max_results]
             logger.debug(f"Curated {len(curated_sources)} of {len(source_data)} sources")
 
             if self.researcher.verbose:

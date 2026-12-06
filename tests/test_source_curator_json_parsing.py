@@ -88,3 +88,20 @@ async def test_non_list_response_falls_back_to_uncurated(monkeypatch):
     result = await SourceCurator(_fake_researcher()).curate_sources(SOURCES)
 
     assert result is SOURCES
+
+
+@pytest.mark.asyncio
+async def test_ranked_response_is_limited_in_model_order(monkeypatch):
+    import json
+
+    ranked = [SOURCES[2], SOURCES[0], SOURCES[1]]
+    monkeypatch.setattr(
+        "gpt_researcher.skills.curator.create_chat_completion",
+        AsyncMock(return_value=json.dumps(ranked)),
+    )
+
+    result = await SourceCurator(_fake_researcher()).curate_sources(
+        SOURCES, max_results=2
+    )
+
+    assert result == ranked[:2]
