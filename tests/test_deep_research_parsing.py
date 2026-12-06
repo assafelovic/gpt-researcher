@@ -383,3 +383,20 @@ def test_research_plan_only_uses_nonempty_string_questions():
         "questions": [None, 42, {"question": "not a string"}, "  What next?  ", "  "],
     })
     assert parse_follow_up_questions_response(response, num_questions=1) == ["What next?"]
+
+
+@pytest.mark.asyncio
+async def test_zero_concurrency_is_rejected_before_branches_wait(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    researcher = make_skill().researcher
+    researcher.cfg.deep_research_concurrency = 0
+
+    with pytest.raises(ValueError, match="DEEP_RESEARCH_CONCURRENCY must be at least 1"):
+        skill = DeepResearchSkill(researcher)
+        monkeypatch.setattr(
+            skill, "generate_search_queries",
+            AsyncMock(return_value=[{"query": "topic", "researchGoal": "goal"}]),
+        )
+        await asyncio.wait_for(skill.deep_research("topic", breadth=1, depth=1), 0.1)
