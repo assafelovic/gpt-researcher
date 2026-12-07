@@ -25,6 +25,7 @@ The following LLMs are supported by GPTR (though you'll need to install the rele
 - avian
 - atlascloud
 - nebius
+- inference_net
 - vllm
 
 OpenAI-compatible local servers such as [Rapid-MLX](./llms.md#rapid-mlx) use the existing `openai` LLM provider and `custom` embedding provider. See the linked configuration example for local chat and embeddings on Apple Silicon.

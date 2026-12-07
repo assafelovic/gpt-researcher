@@ -3,7 +3,7 @@
 As described in the [introduction](/docs/gpt-researcher/gptr/config), the default LLM and embedding is OpenAI due to its superior performance and speed. 
 With that said, GPT Researcher supports various open/closed source LLMs and embeddings, and you can easily switch between them by updating the `SMART_LLM`, `FAST_LLM` and `EMBEDDING` env variables. You might also need to include the provider API key and corresponding configuration params.
 
-Current supported LLMs are `openai`, `anthropic`, `azure_openai`, `cohere`, `google_vertexai`, `google_genai`, `fireworks`, `ollama`, `together`, `mistralai`, `huggingface`, `groq`, `bedrock`, `litellm`, `minimax`, `atlascloud` and `nebius`.
+Current supported LLMs are `openai`, `anthropic`, `azure_openai`, `cohere`, `google_vertexai`, `google_genai`, `fireworks`, `ollama`, `together`, `mistralai`, `huggingface`, `groq`, `bedrock`, `litellm`, `minimax`, `atlascloud`, `nebius` and `inference_net`.
 
 Current supported embeddings are `openai`, `azure_openai`, `cohere`, `google_vertexai`, `google_genai`, `fireworks`, `ollama`, `together`, `mistralai`, `huggingface`, `nomic` ,`voyageai`, `bedrock` and `nebius`.
 
@@ -471,6 +471,21 @@ EMBEDDING=nebius:Qwen/Qwen3-Embedding-8B
 ```
 
 Browse the full model catalog [_here_](https://tokenfactory.nebius.com/models). To point at a self-hosted or regional endpoint, set `NEBIUS_BASE_URL` (defaults to `https://api.tokenfactory.nebius.com/v1`).
+
+## Inference.net
+
+[Inference.net](https://inference.net) serves open-weight models (DeepSeek, Kimi, GLM, Qwen, Llama, and more) through an OpenAI-compatible API at `https://api.inference.net/v1`.
+
+Create an API key at [inference.net](https://inference.net) and set the following environment variables:
+
+```env
+INFERENCE_NET_API_KEY=[Your Key]
+FAST_LLM=inference_net:deepseek-v4.1-flash-1017
+SMART_LLM=inference_net:moonshotai/kimi-k3.1-pro
+STRATEGIC_LLM=inference_net:glm-5.3
+```
+
+To override the default endpoint, set `INFERENCE_NET_BASE_URL` (defaults to `https://api.inference.net/v1`). See the [Inference.net documentation](https://inference.net/docs) for the full model list and API reference.
 
 ## vLLM
 ```env
