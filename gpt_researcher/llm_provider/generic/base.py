@@ -45,6 +45,7 @@ _SUPPORTED_PROVIDERS = {
     "minimax_anthropic",
     "atlascloud",
     "nebius",
+    "inference_net",
 }
 
 NO_SUPPORT_TEMPERATURE_MODELS = [
@@ -422,6 +423,17 @@ class GenericLLMProvider:
                      openai_api_key=os.environ["NEBIUS_API_KEY"],
                      **kwargs
                 )
+        elif provider == "inference_net":
+            _check_pkg("langchain_openai")
+            from langchain_openai import ChatOpenAI
+
+            llm = ChatOpenAI(
+                openai_api_base=os.getenv(
+                    "INFERENCE_NET_BASE_URL", "https://api.inference.net/v1"
+                ),
+                openai_api_key=os.environ["INFERENCE_NET_API_KEY"],
+                **kwargs,
+            )
         elif provider == 'netmind':
             _check_pkg("langchain_netmind")
             from langchain_netmind import ChatNetmind
