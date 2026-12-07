@@ -471,11 +471,16 @@ Return ONLY a JSON object using this exact schema:
                     visited = researcher.visited_urls
                     sources = researcher.research_sources
 
-                    # Process results to extract learnings and citations
-                    results = await self.process_research_results(
-                        query=serp_query['query'],
-                        context=context
-                    )
+                    # Empty retrievals still count toward progress, costs and visited URLs.
+                    context_text = "\n".join(context) if isinstance(context, list) else (context or "")
+                    if context_text.strip():
+                        results = await self.process_research_results(
+                            query=serp_query['query'],
+                            context=context
+                        )
+                    else:
+                        context_text = ""
+                        results = {"learnings": [], "citations": {}, "followUpQuestions": []}
 
                     # Update progress
                     progress.completed_queries += 1
@@ -489,7 +494,7 @@ Return ONLY a JSON object using this exact schema:
                         'followUpQuestions': results['followUpQuestions'],
                         'researchGoal': serp_query['researchGoal'],
                         'citations': results['citations'],
-                        'context': "\n".join(context) if isinstance(context, list) else (context or ""),
+                        'context': context_text,
                         'sources': sources if sources else []
                     }
 
@@ -548,7 +553,7 @@ Return ONLY a JSON object using this exact schema:
                 all_sources.extend(result['sources'])
 
             # Continue deeper if needed
-            if depth > 1:
+            if depth > 1 and result['context']:
                 new_breadth = max(2, breadth // 2)
                 new_depth = depth - 1
                 progress.current_depth += 1
