@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import traceback
-import pickle
+import json
 from pathlib import Path
 from sys import platform
 import time
@@ -46,7 +46,7 @@ class BrowserScraper:
         self.driver = None
         self.use_browser_cookies = False
         self._import_selenium()  # Import only if used to avoid unnecessary dependencies
-        self.cookie_filename = f"{self._generate_random_string(8)}.pkl"
+        self.cookie_filename = f"{self._generate_random_string(8)}.json"
 
     def scrape(self) -> tuple:
         if not self.url:
@@ -137,7 +137,8 @@ class BrowserScraper:
         """Load saved cookies before visiting the target URL"""
         cookie_file = Path(self.cookie_filename)
         if cookie_file.exists():
-            cookies = pickle.load(open(self.cookie_filename, "rb"))
+            with open(self.cookie_filename, "r", encoding="utf-8") as cookie_fp:
+                cookies = json.load(cookie_fp)
             for cookie in cookies:
                 self.driver.add_cookie(cookie)
         else:
@@ -195,7 +196,8 @@ class BrowserScraper:
 
             # Save cookies to a file
             cookies = self.driver.get_cookies()
-            pickle.dump(cookies, open(self.cookie_filename, "wb"))
+            with open(self.cookie_filename, "w", encoding="utf-8") as cookie_fp:
+                json.dump(cookies, cookie_fp)
 
             # print("Google cookies saved successfully.")
         except Exception as e:
@@ -257,4 +259,5 @@ class BrowserScraper:
 
     def _add_header(self) -> None:
         """Add a header to the website"""
-        self.driver.execute_script(open(f"{FILE_DIR}/browser/js/overlay.js", "r").read())
+        with open(f"{FILE_DIR}/browser/js/overlay.js", "r", encoding="utf-8") as overlay_fp:
+            self.driver.execute_script(overlay_fp.read())
