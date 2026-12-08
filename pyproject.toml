@@ -199,6 +199,22 @@ requirements-txt = [
 monocle = [
     "monocle_apptrace",
 ]
+# Optional PDF backends (gpt_researcher/document/pdf). Each one is used only when
+# installed; without it the engine drops it and falls back to the cheaper backends.
+#   pip install "gpt-researcher[pdf]"   or   uv sync --extra pdf
+# OCR for scanned pages: RapidOCR, models bundled, runs offline (~100 MB).
+pdf-ocr = [
+    "rapidocr>=3.10,<4",
+    "onnxruntime>=1.20",
+]
+# Layout, table and formula models (pulls in PyTorch; on Linux the default PyTorch wheel
+# includes CUDA, about 2 GB: install the CPU build first to keep it small, see DECISIONS.md).
+pdf-docling = [
+    "docling>=2.156,<3",
+]
+pdf = [
+    "gpt-researcher[pdf-ocr,pdf-docling]",
+]
 
 [dependency-groups]
 dev = [

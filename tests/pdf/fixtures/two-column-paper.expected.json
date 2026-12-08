@@ -1,0 +1,23 @@
+{
+  "_source": "BERT, arXiv 1810.04805v2 (python tests/pdf/fetch_fixtures.py)",
+  "sha256": "5692a5514787a8c6727b4ff3b726a3385798bc68e12138d1d4af83947e2acf6e",
+  "pages": 16,
+  "page_types": {
+    "table": [
+      5,
+      6,
+      7,
+      8,
+      15
+    ],
+    "figure": [
+      2,
+      4,
+      12,
+      14
+    ]
+  },
+  "phrases": {
+    "0": "BERT: Pre-training of Deep Bidirectional Transformers"
+  }
+}

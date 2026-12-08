@@ -76,7 +76,7 @@ class PDFScraper:
                 # Always clean up the downloaded temp file, even if loading fails
                 # (PDFLoader.load() can raise on a malformed/partial PDF).
                 try:
-                    loader = PDFLoader(temp_filename)
+                    loader = PDFLoader(temp_filename, metadata={"origin": "online", "link": self.link})
                     doc = loader.load()
                 finally:
                     try:
@@ -84,7 +84,7 @@ class PDFScraper:
                     except OSError:
                         pass
             else:
-                loader = PDFLoader(self.link)
+                loader = PDFLoader(self.link, metadata={"origin": "local", "link": self.link})
                 doc = loader.load()
 
             # Extract the content, image (if any), and title from the document.

@@ -1,4 +1,4 @@
-"""PDFLoader extracts text with pypdfium2 and falls back to pypdf."""
+"""PDFLoader parses pages through PDFEngine; its text backend uses pypdfium2 and falls back to pypdf."""
 
 import importlib.util
 from concurrent.futures import ThreadPoolExecutor
@@ -7,7 +7,8 @@ from pathlib import Path
 import pypdf
 import pytest
 
-from gpt_researcher.document import pdf_loader
+from gpt_researcher.document.pdf import pdfium_utils
+from gpt_researcher.document.pdf.backends import text as text_backend
 from gpt_researcher.document.pdf_loader import PDFLoader
 from gpt_researcher.scraper.pdf.pdf import PDFScraper
 
@@ -41,6 +42,17 @@ def test_loads_one_document_per_page_with_metadata(three_page_pdf):
     assert "Line 53 of the quarterly report" in docs[1].page_content
     assert "Line 130 of the quarterly report" in docs[2].page_content
     assert "\r" not in "".join(d.page_content for d in docs)
+
+
+def test_metadata_is_added_to_every_page_without_overriding_loader_keys(three_page_pdf):
+    metadata = {"origin": "online", "link": "https://example.com/report.pdf", "source": "ignored"}
+
+    docs = PDFLoader(three_page_pdf, metadata=metadata).load()
+
+    assert all(d.metadata["origin"] == "online" for d in docs)
+    assert all(d.metadata["link"] == "https://example.com/report.pdf" for d in docs)
+    assert all(d.metadata["source"] == str(three_page_pdf) for d in docs)
+    assert [d.metadata["page"] for d in docs] == [0, 1, 2]
 
 
 def test_reads_the_metadata_title(tmp_path):
@@ -78,14 +90,14 @@ def test_keeps_non_ascii_text():
 def test_pdfium_line_break_markers_become_hyphen_newlines():
     raw = "Bewegungs\x02mangel and Bewegungs\ufffemangel\r\nnext\rline"
 
-    assert pdf_loader._clean_pdfium_text(raw) == "Bewegungs-\nmangel and Bewegungs-\nmangel\nnext\nline"
+    assert pdfium_utils.clean_pdfium_text(raw) == "Bewegungs-\nmangel and Bewegungs-\nmangel\nnext\nline"
 
 
 def test_falls_back_to_pypdf_when_pdfium_fails(three_page_pdf, monkeypatch):
-    def broken(_):
+    def broken(*_):
         raise RuntimeError("pdfium failed")
 
-    monkeypatch.setattr(pdf_loader, "_extract_with_pdfium", broken)
+    monkeypatch.setattr(text_backend, "_extract_with_pdfium", broken)
 
     docs = PDFLoader(three_page_pdf).load()
 
@@ -94,7 +106,7 @@ def test_falls_back_to_pypdf_when_pdfium_fails(three_page_pdf, monkeypatch):
 
 
 def test_pypdf_fallback_keeps_pages_after_a_failing_page(three_page_pdf, monkeypatch):
-    def broken(_):
+    def broken(*_):
         raise RuntimeError("pdfium failed")
 
     original = pypdf.PageObject.extract_text
@@ -106,7 +118,7 @@ def test_pypdf_fallback_keeps_pages_after_a_failing_page(three_page_pdf, monkeyp
             raise ValueError("bad content stream")
         return original(self, *args, **kwargs)
 
-    monkeypatch.setattr(pdf_loader, "_extract_with_pdfium", broken)
+    monkeypatch.setattr(text_backend, "_extract_with_pdfium", broken)
     monkeypatch.setattr(pypdf.PageObject, "extract_text", flaky)
 
     docs = PDFLoader(three_page_pdf).load()
