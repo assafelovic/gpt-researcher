@@ -1,0 +1,18 @@
+{
+  "_comment": "Copy next to a PDF as <name>.expected.json (e.g. report.pdf -> report.expected.json). Every key is optional; keys starting with _ are ignored.",
+  "_page_types": "0-based page numbers per type; pages not listed are text. Types: text, table, scanned, blank, form, slide, figure, math, code. Needs 'pages'.",
+  "sha256": "checksum of the PDF these expectations describe (sha256sum report.pdf); the tests fail if the PDF differs",
+  "pages": 3,
+  "page_types": {
+    "table": [
+      1
+    ],
+    "figure": [
+      2
+    ]
+  },
+  "title": "Expected PDF metadata title",
+  "phrases": {
+    "0": "Text that must appear on page 0"
+  }
+}

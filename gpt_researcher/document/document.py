@@ -2,16 +2,15 @@ import asyncio
 import os
 from typing import List, Union
 from langchain_community.document_loaders import (
+    BSHTMLLoader,
     TextLoader,
     UnstructuredCSVLoader,
-UnstructuredEPubLoader,
+    UnstructuredEPubLoader,
     UnstructuredExcelLoader,
     UnstructuredMarkdownLoader,
     UnstructuredPowerPointLoader,
     UnstructuredWordDocumentLoader
 )
-from langchain_community.document_loaders import BSHTMLLoader
-
 from gpt_researcher.document.pdf_loader import PDFLoader
 
 
@@ -86,7 +85,7 @@ class DocumentLoader:
             encoding = detect_utf8(file_path) if file_extension in ("txt", "html", "htm") else None
             loader_dict = {
                 "pdf": PDFLoader(file_path),
-"epub": UnstructuredEPubLoader(file_path),
+                "epub": UnstructuredEPubLoader(file_path),
                 "txt": TextLoader(file_path, encoding=encoding),
                 "doc": UnstructuredWordDocumentLoader(file_path),
                 "docx": UnstructuredWordDocumentLoader(file_path),
