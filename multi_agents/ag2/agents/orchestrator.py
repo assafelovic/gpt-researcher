@@ -41,7 +41,7 @@ class ChiefEditorAgent:
         return output_dir
 
     def _llm_config(self) -> Dict[str, Any]:
-        model_name = self.task.get("model") or "gpt-4o"
+        model_name = self.task.get("model") or "gpt-5.4"
         return {
             "config_list": [
                 {
