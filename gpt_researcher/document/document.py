@@ -84,23 +84,24 @@ class DocumentLoader:
         ret_data = []
         try:
             encoding = detect_utf8(file_path) if file_extension in ("txt", "html", "htm") else None
-            loader_dict = {
-                "pdf": PDFLoader(file_path),
-"epub": UnstructuredEPubLoader(file_path),
-                "txt": TextLoader(file_path, encoding=encoding),
-                "doc": UnstructuredWordDocumentLoader(file_path),
-                "docx": UnstructuredWordDocumentLoader(file_path),
-                "pptx": UnstructuredPowerPointLoader(file_path),
-                "csv": UnstructuredCSVLoader(file_path, mode="elements"),
-                "xls": UnstructuredExcelLoader(file_path, mode="elements"),
-                "xlsx": UnstructuredExcelLoader(file_path, mode="elements"),
-                "md": UnstructuredMarkdownLoader(file_path),
-                "html": BSHTMLLoader(file_path, open_encoding=encoding),
-                "htm": BSHTMLLoader(file_path, open_encoding=encoding)
+            loader_factories = {
+                "pdf": lambda: PDFLoader(file_path),
+                "epub": lambda: UnstructuredEPubLoader(file_path),
+                "txt": lambda: TextLoader(file_path, encoding=encoding),
+                "doc": lambda: UnstructuredWordDocumentLoader(file_path),
+                "docx": lambda: UnstructuredWordDocumentLoader(file_path),
+                "pptx": lambda: UnstructuredPowerPointLoader(file_path),
+                "csv": lambda: UnstructuredCSVLoader(file_path, mode="elements"),
+                "xls": lambda: UnstructuredExcelLoader(file_path, mode="elements"),
+                "xlsx": lambda: UnstructuredExcelLoader(file_path, mode="elements"),
+                "md": lambda: UnstructuredMarkdownLoader(file_path),
+                "html": lambda: BSHTMLLoader(file_path, open_encoding=encoding),
+                "htm": lambda: BSHTMLLoader(file_path, open_encoding=encoding)
             }
 
-            loader = loader_dict.get(file_extension, None)
-            if loader:
+            loader_factory = loader_factories.get(file_extension)
+            if loader_factory:
+                loader = loader_factory()
                 try:
                     ret_data = loader.load()
                 except Exception as e:
