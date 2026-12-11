@@ -44,6 +44,7 @@ _SUPPORTED_PROVIDERS = {
     "minimax",
     "minimax_anthropic",
     "atlascloud",
+    "vuto",
     "nebius",
 }
 
@@ -322,6 +323,17 @@ class GenericLLMProvider:
                      openai_api_key=os.environ["DEEPSEEK_API_KEY"],
                      **kwargs
                 )
+        elif provider == "vuto":
+            _check_pkg("langchain_openai")
+            from langchain_openai import ChatOpenAI
+
+            if "model" not in kwargs and "model_name" not in kwargs:
+                kwargs["model"] = "vuto-2"
+            llm = ChatOpenAI(
+                openai_api_base=os.getenv("VUTO_BASE_URL", "https://vuto.ai/v2"),
+                openai_api_key=os.environ["VUTO_API_KEY"],
+                **kwargs,
+            )
         elif provider == "atlascloud":
             _check_pkg("langchain_openai")
             from langchain_openai import ChatOpenAI
