@@ -3,6 +3,8 @@
 import asyncio
 import contextlib
 import json
+import tomllib
+from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -105,6 +107,18 @@ def test_request_shape_and_success(monkeypatch):
     question = seen[0]["questions"]["usefulness"]
     assert seen[0]["state"] == "x is y" and question["type"] == "score"
     assert "what is x?" in question["instructions"] and len(question["criteria"]) == 4
+
+
+def test_requests_identify_gpt_researcher(monkeypatch):
+    agents = []
+
+    def handler(request):
+        agents.append(request.headers["User-Agent"])
+        return httpx.Response(200, json=OK)
+
+    _score_with(httpx.MockTransport(handler), monkeypatch)
+    project = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]
+    assert agents == [f"{project['name']}/{project['version']}"]
 
 
 def test_api_url_defaults_to_typesafe_systemone(monkeypatch):
