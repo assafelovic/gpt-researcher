@@ -19,6 +19,7 @@ import logging
 import os
 import weakref
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 
 import httpx
 from langchain_core.documents import Document
@@ -33,6 +34,11 @@ TYPESAFE_BASE_URL = "https://api.typesafe.ai/v1"
 SYSTEMONE_PATH = "/systemone"
 #: USD per million input tokens; output tokens are free.
 JEV_INPUT_PRICE_PER_MTOK = 0.042
+
+try:
+    USER_AGENT = f"gpt-researcher/{version('gpt-researcher')}"
+except PackageNotFoundError:  # run from a source checkout without installing the package
+    USER_AGENT = "gpt-researcher"
 
 RELEVANCE_LEVELS = [
     "Unrelated to the question",
@@ -100,7 +106,7 @@ class JevClient:
                 }
             },
         }
-        headers = {"Authorization": f"Bearer {self.api_key}"}
+        headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": USER_AGENT}
         for attempt in range(self.max_retries + 1):
             async with _concurrency():
                 try:
