@@ -24,6 +24,7 @@ The following LLMs are supported by GPTR (though you'll need to install the rele
 - forge
 - avian
 - atlascloud
+- vuto
 - nebius
 - vllm
 

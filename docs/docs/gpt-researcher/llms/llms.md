@@ -528,3 +528,14 @@ EMBEDDING=voyageai:voyage-law-2
 ```
 
 Add `langchain-voyageai` to [requirements.txt](https://github.com/assafelovic/gpt-researcher/blob/master/requirements.txt) for Docker Support or `pip install` it
+
+### Vuto
+
+[Vuto](https://vuto.ai) provides an OpenAI-compatible API (`vuto-2`) with a 524,288-token context window and 16,384 max output tokens. Create an API key in the [Vuto Console](https://vuto.ai/console/keys).
+
+```bash
+export VUTO_API_KEY=your_vuto_api_key
+export FAST_LLM=vuto:vuto-2
+export SMART_LLM=vuto:vuto-2
+export STRATEGIC_LLM=vuto:vuto-2
+```
