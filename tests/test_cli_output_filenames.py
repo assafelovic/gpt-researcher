@@ -120,3 +120,30 @@ async def test_title_filename_safety(tmp_path, monkeypatch, offline_research, ti
         f"{stem}.docx",
         f"{stem}.md",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "flags, encoding", [((), "utf-8"), (("--encoding", "utf-16"), "utf-16")]
+)
+async def test_markdown_output_encoding(
+    tmp_path, monkeypatch, offline_research, flags, encoding
+):
+    monkeypatch.chdir(tmp_path)
+    await run_cli("Café", "--no-pdf", "--no-docx", *flags)
+
+    (report,) = Path("outputs").glob("*.md")
+    text = report.read_text(encoding=encoding)
+    assert 'query: "Café"' in text
+    assert "Unique report content 0" in text
+
+
+@pytest.mark.asyncio
+async def test_unencodable_markdown_leaves_no_report(
+    tmp_path, monkeypatch, offline_research
+):
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(UnicodeEncodeError):
+        await run_cli("Café", "--encoding", "ascii", "--no-pdf", "--no-docx")
+
+    assert not list(Path("outputs").glob("*.md"))
