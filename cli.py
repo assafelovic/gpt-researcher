@@ -10,6 +10,7 @@ python cli.py "<query>" --report_type <report_type> --tone <tone> --query_domain
 """
 import argparse
 import asyncio
+import os
 import re
 from argparse import RawTextHelpFormatter
 from datetime import datetime
@@ -338,7 +339,9 @@ async def main(args):
     output_dir = Path("outputs")
     output_dir.mkdir(parents=True, exist_ok=True)
     md_path = _resolve_unique_path(output_dir, safe_stem, ".md")
-    md_path.write_text(final_markdown, encoding="utf-8")
+    # Encode before opening the file so a codec error cannot leave an empty report.
+    markdown_bytes = final_markdown.replace("\n", os.linesep).encode(args.encoding)
+    md_path.write_bytes(markdown_bytes)
     print(f"Report written to '{md_path}'")
 
     # PDF/DOCX share the same stem so the three files stay grouped together.
