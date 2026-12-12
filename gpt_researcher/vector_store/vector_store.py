@@ -41,12 +41,11 @@ class VectorStoreWrapper:
             content = item.get("raw_content")
             if content is None:
                 continue
-            docs.append(
-                Document(
-                    page_content=str(content),
-                    metadata={"source": item.get("url") or ""},
-                )
-            )
+            metadata = {"source": item.get("url") or ""}
+            title = item.get("title")
+            if isinstance(title, str) and title.strip():
+                metadata["title"] = title
+            docs.append(Document(page_content=str(content), metadata=metadata))
         return docs
 
     def _split_documents(self, documents: List[Document], chunk_size: int = 1000, chunk_overlap: int = 200) -> List[Document]:
