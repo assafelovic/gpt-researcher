@@ -24,7 +24,7 @@ OPENAI_CACHED_INPUT_DISCOUNT = 0.5
 # https://developers.openai.com/api/docs/pricing
 OPENAI_CACHED_INPUT_RATIOS = (
     (("gpt-6.1-sol", "gpt-6.1-terra"), 0.05),
-    (("gpt-5.5-pro", "gpt-5.4-pro"), 1.0),
+    (("gpt-5.5-pro", "gpt-5.4-pro", "gpt-5.2-pro", "gpt-5-pro", "o3-pro"), 1.0),
     (("gpt-6-", "gpt-5"), 0.1),
     (("gpt-4.1",), 0.25),
     (("o3-mini",), 0.5),

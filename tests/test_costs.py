@@ -161,6 +161,25 @@ class TestOpenAICachedInputPricing(unittest.TestCase):
         expected = (5000 * 2.5 * 0.5 + 200 * 10.0) / 1_000_000
         self.assertAlmostEqual(cost, expected)
 
+    def test_models_without_cached_price_pay_full_input_rate(self):
+        for model in ("gpt-5.2-pro", "gpt-5-pro", "o3-pro"):
+            with self.subTest(model=model):
+                costs = [
+                    calculate_llm_cost(
+                        llm_provider="openai",
+                        model=model,
+                        input_content="",
+                        output_content="",
+                        usage_metadata={
+                            "input_tokens": 5000,
+                            "output_tokens": 0,
+                            "input_token_details": {"cache_read": cache_read},
+                        },
+                    )
+                    for cache_read in (0, 4000)
+                ]
+                self.assertAlmostEqual(costs[1], costs[0])
+
     def test_cached_rate_depends_on_model_family(self):
         # Cached / standard input price per the OpenAI pricing and model pages.
         cases = {
