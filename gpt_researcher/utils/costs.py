@@ -15,13 +15,21 @@ OUTPUT_COST_PER_TOKEN = 0.000015
 IMAGE_INFERENCE_COST = 0.003825
 EMBEDDING_COST = 0.02 / 1000000  # Assumes new ada-3-small
 
-# OpenAI's automatic prompt caching bills the cached portion of input
-# tokens at a discount off the standard input rate (currently 50% across
-# the GPT-4o/4.1/5 families). Kept as a single constant since OpenAI has
-# used a flat 50% cache discount across all its cached models to date;
-# revisit if a future model introduces a different ratio.
-# https://openai.com/api/pricing/
+# Price of a cached input token as a fraction of the standard input rate,
+# used when a model matches none of OPENAI_CACHED_INPUT_RATIOS.
 OPENAI_CACHED_INPUT_DISCOUNT = 0.5
+
+# (patterns, cached / standard input price) - first match wins. Models
+# without a cached input price are billed at the full rate (1.0).
+# https://developers.openai.com/api/docs/pricing
+OPENAI_CACHED_INPUT_RATIOS = (
+    (("gpt-6.1-sol", "gpt-6.1-terra"), 0.05),
+    (("gpt-5.5-pro", "gpt-5.4-pro"), 1.0),
+    (("gpt-6-", "gpt-5"), 0.1),
+    (("gpt-4.1",), 0.25),
+    (("o3-mini",), 0.5),
+    (("o3", "o4-mini"), 0.25),
+)
 
 logger = logging.getLogger(__name__)
 
@@ -245,8 +253,8 @@ def _extract_usage_tokens(
 
     cache_read_tokens is the portion of input_tokens that hit the
     provider's prompt cache (LangChain's standardized
-    ``input_token_details.cache_read``) and should be billed at
-    OPENAI_CACHED_INPUT_DISCOUNT instead of the standard input rate.
+    ``input_token_details.cache_read``) and should be billed at the
+    model's cached input rate instead of the standard input rate.
     Defaults to 0 when the response doesn't report cache details, so
     non-cached calls are unaffected.
     """
@@ -268,6 +276,14 @@ def _get_openai_pricing(model: str | None) -> tuple[float, float] | None:
         if any(pattern in normalized for pattern in patterns):
             return input_price_per_mtok, output_price_per_mtok
     return None
+
+
+def _get_openai_cached_input_ratio(model: str | None) -> float:
+    normalized = (model or "").lower()
+    for patterns, ratio in OPENAI_CACHED_INPUT_RATIOS:
+        if any(pattern in normalized for pattern in patterns):
+            return ratio
+    return OPENAI_CACHED_INPUT_DISCOUNT
 
 
 def calculate_llm_cost(
@@ -307,7 +323,7 @@ def calculate_llm_cost(
             cached_cost = (
                 cache_read_tokens
                 * input_price_per_mtok
-                * OPENAI_CACHED_INPUT_DISCOUNT
+                * _get_openai_cached_input_ratio(model)
             )
             output_cost = output_tokens * output_price_per_mtok
             return (non_cached_cost + cached_cost + output_cost) / 1_000_000

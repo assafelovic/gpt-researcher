@@ -161,6 +161,38 @@ class TestOpenAICachedInputPricing(unittest.TestCase):
         expected = (5000 * 2.5 * 0.5 + 200 * 10.0) / 1_000_000
         self.assertAlmostEqual(cost, expected)
 
+    def test_cached_rate_depends_on_model_family(self):
+        # Cached / standard input price per the OpenAI pricing and model pages.
+        cases = {
+            "gpt-6.1-sol": (2.0, 0.10),
+            "gpt-6.1-terra": (1.0, 0.05),
+            "gpt-6-sol": (2.0, 0.20),
+            "gpt-5.4": (2.5, 0.25),
+            "gpt-5.4-mini": (0.75, 0.075),
+            "gpt-5.5-pro": (30.0, 30.0),
+            "gpt-5.4-pro": (30.0, 30.0),
+            "gpt-4.1": (2.0, 0.50),
+            "gpt-4o-mini": (0.15, 0.075),
+            "o4-mini": (1.1, 0.275),
+            "o3-mini": (1.1, 0.55),
+            "o3": (2.0, 0.50),
+        }
+        for model, (input_price, cached_price) in cases.items():
+            with self.subTest(model=model):
+                cost = calculate_llm_cost(
+                    llm_provider="openai",
+                    model=model,
+                    input_content="",
+                    output_content="",
+                    usage_metadata={
+                        "input_tokens": 5000,
+                        "output_tokens": 0,
+                        "input_token_details": {"cache_read": 4000},
+                    },
+                )
+                expected = (1000 * input_price + 4000 * cached_price) / 1_000_000
+                self.assertAlmostEqual(cost, expected, places=12)
+
     def test_unknown_model_fallback_still_applies_cache_discount(self):
         cost = calculate_llm_cost(
             llm_provider="openai",
