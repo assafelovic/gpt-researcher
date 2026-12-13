@@ -333,6 +333,8 @@ researcher = GPTResearcher(
 
 Set `MCP_TOKEN` in the process environment and replace the placeholder URL with your server's Streamable HTTP endpoint. Header values are passed literally: `$MCP_TOKEN` and `${MCP_TOKEN}` are not expanded automatically. Keep real tokens out of source files and logs.
 
+For a complete, runnable Streamable HTTP example connecting GPT Researcher to a live public remote MCP server (`https://api.battle.training/mcp`) with strict HTTPS SSRF validation, least-privilege read-only tool partitioning, and keyless probing, see [Streamable HTTP MCP Example: battle.training](../../examples/battle_training_mcp.md).
+
 ## Combining MCP with Web Search
 
 MCP works seamlessly alongside traditional web search for comprehensive research:
