@@ -189,7 +189,7 @@ class ContextCompressor:
         )
         return contextual_retriever
 
-    async def async_get_context(self, query: str, max_results: int = 5, cost_callback=None) -> str:
+    async def async_get_context(self, query: str, max_results: int | None = None, cost_callback=None) -> str:
         """Get relevant context from documents asynchronously.
 
         Optimization: Skip expensive compression pipeline for small document sets.
@@ -197,12 +197,16 @@ class ContextCompressor:
 
         Args:
             query: The search query.
-            max_results: Maximum number of results to return.
+            max_results: Maximum number of results to return. Defaults to the
+                ``max_results`` this compressor was constructed with.
             cost_callback: Optional callback for tracking embedding costs.
 
         Returns:
             Formatted string of relevant document content.
         """
+        if max_results is None:
+            max_results = self.max_results
+
         # Optimization: Calculate total content size
         total_chars = sum(len(str(doc.get('raw_content', ''))) for doc in self.documents)
         chunk_threshold = int(os.environ.get("COMPRESSION_THRESHOLD", "8000"))
