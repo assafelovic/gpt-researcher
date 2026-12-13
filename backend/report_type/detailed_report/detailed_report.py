@@ -114,8 +114,12 @@ class DetailedReport:
         try:
             researched = await asyncio.gather(*tasks)
         except BaseException:
+            # gather can propagate an error before the other researchers finish.
+            # Caller cancellation may already have started their cleanup.
             for task in tasks:
-                task.cancel()
+                if not task.done() and not task.cancelling():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
             raise
 
         for subtopic, (subtopic_assistant, draft_section_titles) in zip(subtopics, researched):
