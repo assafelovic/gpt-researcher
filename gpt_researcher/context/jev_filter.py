@@ -164,9 +164,26 @@ class JevContextCompressor:
         """Every chunk with its Jev score, best first (ties keep page order)."""
         chunks = self._chunks()
         async with self.client.session() as http:
-            scores = await asyncio.gather(
-                *[self.client.score_relevance(http, query, chunk.page_content) for chunk in chunks]
-            )
+            tasks = [
+                asyncio.create_task(self.client.score_relevance(http, query, chunk.page_content))
+                for chunk in chunks
+            ]
+            try:
+                scores = await asyncio.gather(*tasks)
+            except BaseException:
+                # A failed request can leave siblings using the shared session.
+                # Caller cancellation may already have started their cleanup.
+                for task in tasks:
+                    if not task.done() and not task.cancelling():
+                        task.cancel()
+                cleanup = asyncio.gather(*tasks, return_exceptions=True)
+                try:
+                    await asyncio.shield(cleanup)
+                except asyncio.CancelledError:
+                    # A disconnect during cleanup must not interrupt finalizers.
+                    await cleanup
+                    raise
+                raise
         ranked = [ScoredChunk(chunk, score, i) for i, (chunk, score) in enumerate(zip(chunks, scores))]
         return sorted(ranked, key=lambda c: (-c.score, c.position))
 
