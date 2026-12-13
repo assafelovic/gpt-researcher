@@ -31,7 +31,7 @@ from ..memory.embeddings import OPENAI_EMBEDDING_MODEL
 from ..prompts import PromptFamily
 from ..utils.costs import estimate_embedding_cost
 from ..vector_store import VectorStoreWrapper
-from .retriever import SearchAPIRetriever, SectionRetriever
+from .retriever import SearchAPIRetriever, SectionRetriever, page_content_for_embedding
 
 DEFAULT_EMBEDDING_TIMEOUT = 120.0
 
@@ -229,7 +229,7 @@ class ContextCompressor:
             return self.prompt_family.pretty_print_docs(direct_docs, max_results)
 
         # Blank pages yield no chunks for EmbeddingsFilter to rank. :-)
-        if not any((doc.get("raw_content") or "").strip() for doc in self.documents):
+        if not any(page_content_for_embedding(doc).strip() for doc in self.documents):
             return self.prompt_family.pretty_print_docs([], max_results)
 
         # Standard path: use compression for large content

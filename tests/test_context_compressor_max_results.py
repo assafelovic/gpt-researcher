@@ -3,6 +3,7 @@
 import pytest
 from langchain_core.embeddings import DeterministicFakeEmbedding
 
+from gpt_researcher.context import retriever
 from gpt_researcher.context.compression import ContextCompressor
 
 
@@ -43,3 +44,12 @@ async def test_blank_pages_do_not_hide_relevant_content():
     context = await compressor.async_get_context("evidence")
     assert context.count("Source: ") == 1
     assert "Source: https://example.org/1" in context
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("padding, expected", [(511, 1), (512, 0)])
+async def test_only_rank_content_within_the_page_limit(monkeypatch, padding, expected):
+    monkeypatch.setattr(retriever, "_MAX_CONTENT_CHARS", 512)
+    compressor = _compressor(1, [None, " " * padding + "x"])
+    context = await compressor.async_get_context("x")
+    assert context.count("Source: ") == expected
