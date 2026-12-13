@@ -6,8 +6,8 @@ from langchain_core.embeddings import DeterministicFakeEmbedding
 from gpt_researcher.context.compression import ContextCompressor
 
 
-def _compressor(limit):
-    pages = [{"url": f"https://example.org/{i}", "raw_content": "evidence"} for i in range(6)]
+def _compressor(limit, contents=("evidence",) * 6):
+    pages = [{"url": f"https://example.org/{i}", "raw_content": text} for i, text in enumerate(contents)]
     return ContextCompressor(
         documents=pages,
         embeddings=DeterministicFakeEmbedding(size=4),
@@ -29,3 +29,17 @@ async def test_configured_limit_is_used_without_an_override(monkeypatch, thresho
 async def test_explicit_limit_takes_precedence(override):
     context = await _compressor(1).async_get_context("evidence", max_results=override)
     assert context.count("Source: ") == override
+
+
+@pytest.mark.asyncio
+async def test_no_chunks_to_rank_when_all_pages_are_blank():
+    compressor = _compressor(1, [None, "", "  "])
+    assert await compressor.async_get_context("evidence") == ""
+
+
+@pytest.mark.asyncio
+async def test_blank_pages_do_not_hide_relevant_content():
+    compressor = _compressor(1, [None, "evidence"])
+    context = await compressor.async_get_context("evidence")
+    assert context.count("Source: ") == 1
+    assert "Source: https://example.org/1" in context

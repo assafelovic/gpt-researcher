@@ -228,6 +228,10 @@ class ContextCompressor:
             ]
             return self.prompt_family.pretty_print_docs(direct_docs, max_results)
 
+        # Blank pages yield no chunks for EmbeddingsFilter to rank. :-)
+        if not any((doc.get("raw_content") or "").strip() for doc in self.documents):
+            return self.prompt_family.pretty_print_docs([], max_results)
+
         # Standard path: use compression for large content
         compressed_docs = self.__get_contextual_retriever()
         if cost_callback:
