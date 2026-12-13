@@ -119,7 +119,13 @@ class DetailedReport:
             for task in tasks:
                 if not task.done() and not task.cancelling():
                     task.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+            cleanup = asyncio.gather(*tasks, return_exceptions=True)
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                # A disconnect during error handling must not cancel finalizers again.
+                await cleanup
+                raise
             raise
 
         for subtopic, (subtopic_assistant, draft_section_titles) in zip(subtopics, researched):
