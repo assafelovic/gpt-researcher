@@ -77,7 +77,8 @@ def _toc_label(text: str) -> str:
     # Escape Markdown markers as character references so renderers display
     # the original text. A single underscore inside a word can stay literal.
     markers = (
-        r"[\\`*\[~|]|_{2,}|\b_|_\b"       # inline markup
+        r"[\\`*\[~|]|_{2,}|\b_|_\b"  # inline markup
+        r"|\.{3,}|[\r\n]"  # smart ellipses and line breaks
         r"|^[#+=-]|^\d(?=\d*[.)](?:\s|$))"  # headings, rules and list markers
     )
     return re.sub(
