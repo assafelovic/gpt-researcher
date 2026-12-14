@@ -2,7 +2,9 @@
 
 from html import escape
 
+import markdown
 import pytest
+from bs4 import BeautifulSoup
 
 from gpt_researcher.actions.markdown_processing import (
     extract_headers,
@@ -50,3 +52,14 @@ def test_toc_escapes_angle_brackets_from_code_spans():
     source = "## The `<div>` element\n\nBody."
     assert extract_headers(source)[0]["text"] == "The <div> element"
     assert "- The &lt;div&gt; element\n" in table_of_contents(source)
+
+
+@pytest.mark.parametrize(
+    "title",
+    ["Calling __init__", "[draft](notes)", "1. Results", "# Outline", r"Use \*stars\*"],
+)
+def test_toc_renders_literal_heading_text(title):
+    toc = table_of_contents(f"## `{title}`")
+    item = BeautifulSoup(markdown.markdown(toc), "html.parser").li
+    assert item.get_text() == title
+    assert item.find() is None
