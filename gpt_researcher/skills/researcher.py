@@ -17,6 +17,7 @@ from ..document import DocumentLoader, LangChainDocumentLoader, OnlineDocumentLo
 from ..observability import emit_research_event
 from ..utils.enum import ReportSource, ReportType
 from ..utils.logging_config import get_json_handler
+from ..utils.research_cache import cached_retriever_search
 
 
 class ResearchConductor:
@@ -909,8 +910,13 @@ class ResearchConductor:
 
                 # Perform the search using the current retriever
                 if initial_results is None:
-                    search_results = await asyncio.to_thread(
-                        retriever.search, max_results=self.researcher.cfg.max_search_results_per_query
+                    search_results = await cached_retriever_search(
+                        retriever,
+                        retriever_class,
+                        query,
+                        query_domains,
+                        self.researcher.cfg.max_search_results_per_query,
+                        getattr(self.researcher, "research_cache", None),
                     )
                 else:
                     search_results = initial_results
