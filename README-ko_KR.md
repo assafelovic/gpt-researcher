@@ -146,17 +146,24 @@ python -m uvicorn main:app --reload
 pip install gpt-researcher
 ```
 
+위에서 설명한 대로 API 키를 설정한 후 다음 코드를 `research.py`로 저장하고 `python research.py`를 실행하세요.
+
 ```python
-...
+import asyncio
+
 from gpt_researcher import GPTResearcher
 
-query = "왜 Nvidia 주식이 오르고 있나요?"
-researcher = GPTResearcher(query=query, report_type="research_report")
-# 주어진 질문에 대한 연구 수행
-research_result = await researcher.conduct_research()
-# 보고서 작성
-report = await researcher.write_report()
-...
+
+async def main():
+    query = "왜 Nvidia 주식이 오르고 있나요?"
+    researcher = GPTResearcher(query=query, report_type="research_report")
+    await researcher.conduct_research()
+    report = await researcher.write_report()
+    print(report)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
 ```
 
 **더 많은 예제와 구성 옵션은 [PIP 문서](https://docs.gptr.dev/docs/gpt-researcher/gptr/pip-package)를 참조하세요.**
