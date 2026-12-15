@@ -56,6 +56,7 @@ class DetailedReport:
             "websocket": self.websocket,
             "headers": self.headers,
             "complement_source_urls": self.complement_source_urls,
+            "subtopics": self.subtopics,
         }
 
         # Add MCP parameters if provided
