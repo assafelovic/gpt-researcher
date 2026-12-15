@@ -150,3 +150,36 @@ async def test_document_urls_do_not_change_non_hybrid_source(
         else []
     )
     assert document_loads == expected
+
+
+@pytest.mark.asyncio
+async def test_subtopic_can_revisit_explicit_source_urls(monkeypatch):
+    """Parent-visited source URLs must not be filtered out for subtopics."""
+    source = "https://example.org/source-0"
+    other = "https://example.org/already-seen"
+    report = DetailedReport(
+        "Topic", "detailed_report", "web", source_urls=[source]
+    )
+    report.global_urls = {source, other}
+    captured = {}
+
+    class FakeResearcher:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+            self.visited_urls = kwargs["visited_urls"]
+            self.cfg = SimpleNamespace(max_search_results_per_query=5)
+
+        async def conduct_research(self):
+            return None
+
+        async def get_draft_section_titles(self, task):
+            return "## Findings"
+
+    monkeypatch.setattr(
+        "backend.report_type.detailed_report.detailed_report.GPTResearcher",
+        FakeResearcher,
+    )
+    await report._research_subtopic({"task": "First section"})
+    assert captured["source_urls"] == [source]
+    assert captured["visited_urls"] == {other}
+    assert report.global_urls == {source, other}

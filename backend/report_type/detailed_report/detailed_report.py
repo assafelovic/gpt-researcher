@@ -137,7 +137,12 @@ class DetailedReport:
             headers=self.headers,
             parent_query=self.query,
             subtopics=self.subtopics,
-            visited_urls=self.global_urls,
+            # Explicit source URLs were already visited by the parent
+            # researcher; excluding them here lets each subtopic retrieve
+            # that material instead of filtering every supplied URL out.
+            # Other visited URLs stay deduplicated, and _write_subtopic_report
+            # merges the subtopic's visited set back into global_urls.
+            visited_urls=self.global_urls.difference(self.source_urls or []),
             agent=self.gpt_researcher.agent,
             role=self.gpt_researcher.role,
             tone=self.tone,
