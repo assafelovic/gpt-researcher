@@ -212,6 +212,33 @@ class TestOpenAICachedInputPricing(unittest.TestCase):
                 expected = (1000 * input_price + 4000 * cached_price) / 1_000_000
                 self.assertAlmostEqual(cost, expected, places=12)
 
+    def test_gpt_6_2_sol_and_gpt_6_3_astra_cost(self):
+        # (input, cached input, output) in $/MTok, per the OpenAI pricing page.
+        cases = {
+            "gpt-6.2-sol": (2.0, 0.10, 10.0),
+            "gpt-6.3-astra": (8.0, 0.40, 40.0),
+        }
+        for model, (input_price, cached_price, output_price) in cases.items():
+            for cache_read in (0, 4000):
+                with self.subTest(model=model, cache_read=cache_read):
+                    cost = calculate_llm_cost(
+                        llm_provider="openai",
+                        model=model,
+                        input_content="",
+                        output_content="",
+                        usage_metadata={
+                            "input_tokens": 5000,
+                            "output_tokens": 200,
+                            "input_token_details": {"cache_read": cache_read},
+                        },
+                    )
+                    expected = (
+                        (5000 - cache_read) * input_price
+                        + cache_read * cached_price
+                        + 200 * output_price
+                    ) / 1_000_000
+                    self.assertAlmostEqual(cost, expected, places=12)
+
     def test_unknown_model_fallback_still_applies_cache_discount(self):
         cost = calculate_llm_cost(
             llm_provider="openai",

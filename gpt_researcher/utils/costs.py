@@ -23,7 +23,7 @@ OPENAI_CACHED_INPUT_DISCOUNT = 0.5
 # without a cached input price are billed at the full rate (1.0).
 # https://developers.openai.com/api/docs/pricing
 OPENAI_CACHED_INPUT_RATIOS = (
-    (("gpt-6.1-sol", "gpt-6.1-terra"), 0.05),
+    (("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6.1-terra"), 0.05),
     (("gpt-5.5-pro", "gpt-5.4-pro", "gpt-5.2-pro", "gpt-5-pro", "o3-pro"), 1.0),
     (("gpt-6-", "gpt-5"), 0.1),
     (("gpt-4.1",), 0.25),
@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 # specific patterns (e.g. "-mini") must come before their base model.
 # Prices as of November 2026: https://developers.openai.com/api/docs/pricing
 OPENAI_MODEL_PRICING = (
+    (("gpt-6.3-astra",), 8.0, 40.0),
+    (("gpt-6.2-sol",), 2.0, 10.0),
     (("gpt-6.1-sol",), 2.0, 10.0),
     (("gpt-6.1-terra",), 1.0, 5.0),
     (("gpt-6-astra",), 10.0, 50.0),
