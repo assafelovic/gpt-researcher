@@ -1,5 +1,6 @@
 import asyncio
 import os
+from collections import defaultdict
 from pathlib import Path
 from typing import List, Union
 from langchain_community.document_loaders import (
@@ -31,6 +32,36 @@ def detect_utf8(file_path: str) -> str | None:
     return "utf-8-sig"
 
 
+def _disambiguate_sources(files: list[tuple[str, str, list[dict]]]) -> None:
+    """Expand ambiguous labels only, counting distinct nonempty files, not pages."""
+    groups = defaultdict(dict)
+    for path, label, docs in files:
+        if docs:
+            groups[label].setdefault(Path(os.path.abspath(path)), []).extend(docs)
+
+    # A new label for an explicit file may already belong to a directory walk.
+    used = {label for label, paths in groups.items() if len(paths) == 1}
+    for label, paths in groups.items():
+        if len(paths) == 1:
+            continue
+        try:
+            root = Path(os.path.commonpath(paths))
+        except ValueError:  # Different Windows drives.
+            root = None
+
+        for index, (path, docs) in enumerate(paths.items(), 1):
+            # Never expose a full path just because only the filesystem root is shared.
+            if root is not None and root.name:
+                source = path.relative_to(root).as_posix()
+            else:
+                source = f"source-{index}/{label}"
+            while source in used:
+                source = f"source-{index}/{source}"
+            used.add(source)
+            for doc in docs:
+                doc["url"] = source
+
+
 class DocumentLoader:
 
     def __init__(self, path: Union[str, List[str]]):
@@ -57,7 +88,7 @@ class DocumentLoader:
                         "raw_content": page.page_content,
                         "url": (relative_source or os.path.basename(source)) if source else "",
                     })
-            return docs
+            return file_path_str, relative_source or filename, docs
 
         def add_path(p: Union[str, bytes, os.PathLike]):
             p_str = os.fspath(p) if not isinstance(p, bytes) else os.fsdecode(p)
@@ -76,8 +107,10 @@ class DocumentLoader:
         else:
             raise ValueError("Invalid type for path. Expected str, bytes, os.PathLike, or list thereof.")
 
-        docs = [doc for file_docs in await asyncio.gather(*tasks) for doc in file_docs]
-                    
+        files = await asyncio.gather(*tasks)
+        _disambiguate_sources(files)
+        docs = [doc for _, _, file_docs in files for doc in file_docs]
+
         if not docs:
             raise ValueError("🤷 Failed to load any documents!")
 
