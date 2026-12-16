@@ -13,6 +13,7 @@
   ],
   "private": false,
   "scripts": {
+    "prepack": "node -e \"require('node:fs').copyFileSync('../../LICENSE', 'LICENSE')\"",
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
@@ -86,7 +87,7 @@
     "nextjs"
   ],
   "author": "GPT Researcher Team",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "bugs": {
     "url": "https://github.com/assafelovic/gpt-researcher/issues"
   },

@@ -2,6 +2,7 @@
   "name": "website",
   "version": "0.0.0",
   "private": true,
+  "license": "Apache-2.0",
   "resolutions": {
     "nth-check": "2.0.1",
     "trim": "0.0.3",

@@ -360,7 +360,7 @@ Special thanks to key contributors [Rotem Weiss](https://github.com/rotemweiss57
 
 ## 🛡 Disclaimer
 
-This project, GPT Researcher, is an experimental application and is provided "as-is" without any warranty, express or implied. We are sharing codes for academic purposes under the Apache 2 license. Nothing herein is academic advice, and NOT a recommendation to use in academic or research papers.
+GPT Researcher is licensed under the [Apache License 2.0](https://github.com/assafelovic/gpt-researcher/blob/main/LICENSE). This experimental application is provided "as is" without any warranty, express or implied. Nothing here constitutes academic advice or a recommendation to use the application in academic or research papers.
 
 Our view on unbiased research claims:
 1. The main goal of GPT Researcher is to reduce incorrect and biased facts. How? We assume that the more sites we scrape the less chances of incorrect data. By scraping multiple sites per research, and choosing the most frequent information, the chances that they are all wrong is extremely low.
