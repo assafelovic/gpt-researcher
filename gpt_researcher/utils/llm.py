@@ -24,6 +24,35 @@ from .costs import calculate_llm_cost
 from .validators import Subtopics
 
 
+# HTTP statuses that mean the request itself is wrong (bad parameter, bad key,
+# no access, unknown model/deployment). Repeating the same request cannot
+# succeed, so these fail immediately instead of going through the retry loop.
+NON_RETRYABLE_STATUS_CODES = frozenset({400, 401, 403, 404, 422})
+
+
+def _http_status(error: BaseException) -> int | None:
+    """Find the HTTP status code of a provider error, if it has one.
+
+    Provider SDKs (openai, anthropic, ...) expose ``status_code`` directly;
+    httpx-style errors carry it on ``response``. Wrapped errors are followed
+    through ``__cause__``.
+    """
+    current: BaseException | None = error
+    while current is not None:
+        status = getattr(current, "status_code", None)
+        if status is None:
+            status = getattr(getattr(current, "response", None), "status_code", None)
+        if isinstance(status, int):
+            return status
+        current = current.__cause__
+    return None
+
+
+def is_retryable_error(error: BaseException) -> bool:
+    """Whether retrying the same LLM request could succeed."""
+    return _http_status(error) not in NON_RETRYABLE_STATUS_CODES
+
+
 def get_llm(llm_provider: str, **kwargs):
     """Get an LLM provider instance.
 
@@ -129,6 +158,12 @@ async def create_chat_completion(
             logging.getLogger(__name__).warning(
                 f"LLM request failed (attempt {attempt}/{max_attempts}): {exc}"
             )
+            if not is_retryable_error(exc):
+                logging.getLogger(__name__).warning(
+                    "Not retrying: the provider rejected the request "
+                    f"(HTTP {_http_status(exc)})."
+                )
+                break
             if attempt < max_attempts:
                 await asyncio.sleep(min(2 ** (attempt - 1), 8))
                 continue
@@ -161,7 +196,8 @@ async def create_chat_completion(
         return response
 
     logging.error(f"Failed to get response from {llm_provider} API")
-    raise RuntimeError(f"Failed to get response from {llm_provider} API") from last_exception
+    detail = f": {last_exception}" if last_exception is not None else ""
+    raise RuntimeError(f"Failed to get response from {llm_provider} API{detail}") from last_exception
 
 
 async def construct_subtopics(
