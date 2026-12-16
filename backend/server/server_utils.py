@@ -4,6 +4,7 @@ import os
 import re
 import time
 import shutil
+import tempfile
 import traceback
 from typing import Awaitable, Dict, List, Any
 from fastapi.responses import JSONResponse, FileResponse
@@ -49,18 +50,7 @@ class CustomLogsHandler:
         self.timestamp = datetime.now().isoformat()
         # Initialize log file with metadata
         os.makedirs("outputs", exist_ok=True)
-        with open(self.log_file, 'w') as f:
-            json.dump({
-                "timestamp": self.timestamp,
-                "events": [],
-                "content": {
-                    "query": "",
-                    "sources": [],
-                    "context": [],
-                    "report": "",
-                    "costs": 0.0
-                }
-            }, f, indent=2)
+        self._write_log_file(self._empty_log_data())
 
     async def send_json(self, data: Dict[str, Any]) -> None:
         """Store log data and send to websocket"""
@@ -68,9 +58,22 @@ class CustomLogsHandler:
         if self.websocket:
             await self.websocket.send_json(data)
             
-        # Read current log file
-        with open(self.log_file, 'r') as f:
-            log_data = json.load(f)
+        # Read current log file. A file left incomplete by an older
+        # non-atomic write must not block every later update, so start
+        # from a fresh structure instead of raising JSONDecodeError.
+        try:
+            with open(self.log_file, 'r') as f:
+                log_data = json.load(f)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            logger.warning(
+                "Research log %s is not valid JSON; starting a fresh log",
+                self.log_file,
+            )
+            log_data = self._empty_log_data()
+        if not isinstance(log_data, dict):
+            log_data = self._empty_log_data()
+        log_data.setdefault('events', [])
+        log_data.setdefault('content', {})
             
         # Update appropriate section based on data type
         if data.get('type') == 'logs':
@@ -83,9 +86,43 @@ class CustomLogsHandler:
             # Update content section for other types of data
             log_data['content'].update(data)
             
-        # Save updated log file
-        with open(self.log_file, 'w') as f:
-            json.dump(log_data, f, indent=2)
+        # Save updated log file atomically: a failed serialization or
+        # write must not truncate previously saved events (#2470).
+        self._write_log_file(log_data)
+
+    def _empty_log_data(self) -> Dict[str, Any]:
+        return {
+            "timestamp": self.timestamp,
+            "events": [],
+            "content": {
+                "query": "",
+                "sources": [],
+                "context": [],
+                "report": "",
+                "costs": 0.0
+            }
+        }
+
+    def _write_log_file(self, log_data: Dict[str, Any]) -> None:
+        # Serialize before touching the filesystem so unserializable
+        # metadata cannot corrupt the existing log.
+        payload = json.dumps(log_data, indent=2)
+        directory = os.path.dirname(os.path.abspath(self.log_file))
+        fd, tmp_path = tempfile.mkstemp(
+            dir=directory, prefix=".tmp-log-", suffix=".json"
+        )
+        try:
+            with os.fdopen(fd, 'w') as f:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, self.log_file)
+        except BaseException:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
 
 
 class Researcher:
