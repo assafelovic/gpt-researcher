@@ -556,8 +556,11 @@ Return ONLY a JSON object using this exact schema:
             if result['sources']:
                 all_sources.extend(result['sources'])
 
+            if not result['context']:
+                continue
+
             # Continue deeper if needed
-            if depth > 1 and result['context']:
+            if depth > 1:
                 new_breadth = max(2, breadth // 2)
                 new_depth = depth - 1
                 progress.current_depth += 1
