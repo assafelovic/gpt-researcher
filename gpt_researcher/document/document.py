@@ -1,5 +1,7 @@
 import asyncio
 import os
+from collections import Counter
+from pathlib import Path
 from typing import List, Union
 from langchain_community.document_loaders import (
     TextLoader,
@@ -35,13 +37,16 @@ class DocumentLoader:
     def __init__(self, path: Union[str, List[str]]):
         self.path = path
 
-    async def load(self) -> list:
+    async def load(self, *, source_root: Path | None = None) -> list:
+        """Use paths relative to source_root to distinguish duplicate filenames."""
         tasks = []
+        paths = []
 
         def add_file(file_path_str: str):
             filename = os.path.basename(file_path_str)
             _, ext_with_dot = os.path.splitext(filename)
             file_extension = ext_with_dot.strip(".").lower()
+            paths.append(file_path_str)
             tasks.append(self._load_document(file_path_str, file_extension))
 
         def add_path(p: Union[str, bytes, os.PathLike]):
@@ -61,8 +66,20 @@ class DocumentLoader:
         else:
             raise ValueError("Invalid type for path. Expected str, bytes, os.PathLike, or list thereof.")
 
+        results = await asyncio.gather(*tasks)
+        # Count files, not pages. Empty documents don't contribute citations.
+        counts = Counter()
+        if source_root is not None:
+            counts.update(
+                Path(path).name for path, pages in zip(paths, results)
+                if any(page.page_content for page in pages)
+            )
+
         docs = []
-        for pages in await asyncio.gather(*tasks):
+        for path, pages in zip(paths, results):
+            relative_source = None
+            if source_root is not None and counts[Path(path).name] > 1:
+                relative_source = Path(path).relative_to(source_root).as_posix()
             for page in pages:
                 if page.page_content:
                     # Loaders occasionally omit metadata["source"] (custom loaders,
@@ -72,7 +89,7 @@ class DocumentLoader:
                     url = os.path.basename(source) if source else ""
                     docs.append({
                         "raw_content": page.page_content,
-                        "url": url,
+                        "url": relative_source or url,
                     })
                     
         if not docs:

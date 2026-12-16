@@ -223,8 +223,8 @@ class ResearchConductor:
                 container_name=os.getenv("AZURE_CONTAINER_NAME"),
                 connection_string=os.getenv("AZURE_CONNECTION_STRING")
             )
-            azure_files = await azure_loader.load()
-            document_data = await DocumentLoader(azure_files).load()  # Reuse existing loader
+            azure_files, download_root = await azure_loader.load_with_root()
+            document_data = await DocumentLoader(azure_files).load(source_root=download_root)
             research_data = await self._get_context_by_web_search(self.researcher.query, document_data)
             
         elif self.researcher.report_source == ReportSource.LangChainDocuments.value:

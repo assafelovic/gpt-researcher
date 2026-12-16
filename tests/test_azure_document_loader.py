@@ -1,5 +1,6 @@
 import importlib.util
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -75,6 +76,46 @@ class TestAzureDocumentLoader(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(downloaded_file.read_bytes(), b"hello")
         self.assertIn("reports", downloaded_file.parts)
         self.assertIn("2026", downloaded_file.parts)
+
+    async def test_azure_citations_disambiguate_only_files_with_the_same_name(self):
+        from gpt_researcher.document.document import DocumentLoader
+
+        loader = AzureDocumentLoader.__new__(AzureDocumentLoader)
+        loader.container = _Container({
+            "north/notes.txt": b"North",
+            "south/notes.txt": b"South",
+            "south/summary.txt": b"Summary",
+            "north/summary.txt": b"",
+        })
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(azure_document_loader.tempfile, "mkdtemp", return_value=directory):
+                paths, root = await loader.load_with_root()
+            docs = await DocumentLoader(paths).load(source_root=root)
+            self.assertEqual(
+                [(doc["url"], doc["raw_content"]) for doc in docs],
+                [("north/notes.txt", "North"), ("south/notes.txt", "South"), ("summary.txt", "Summary")],
+            )
+
+    async def test_azure_source_is_shared_by_all_pages_of_a_file(self):
+        from gpt_researcher.document.document import DocumentLoader
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root / "report.pdf", root / "archive" / "report.pdf"]
+            for path in paths:
+                path.parent.mkdir(exist_ok=True)
+                path.touch()
+
+            def page(content):
+                return types.SimpleNamespace(page_content=content, metadata={})
+
+            loader = DocumentLoader(paths)
+            with patch.object(loader, "_load_document", side_effect=[
+                [page("first"), page("second")], [page("archived")],
+            ]):
+                docs = await loader.load(source_root=root)
+            self.assertEqual([doc["url"] for doc in docs], ["report.pdf", "report.pdf", "archive/report.pdf"])
 
     async def test_load_rejects_blob_names_that_escape_temp_dir(self):
         loader = AzureDocumentLoader.__new__(AzureDocumentLoader)

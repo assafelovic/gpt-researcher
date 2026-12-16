@@ -10,6 +10,11 @@ class AzureDocumentLoader:
 
     async def load(self):
         """Download all blobs to temp files and return their paths."""
+        file_paths, _ = await self.load_with_root()
+        return file_paths
+
+    async def load_with_root(self) -> tuple[list[str], Path]:
+        """Return the downloaded files and their common root for blob citations."""
         temp_dir = Path(tempfile.mkdtemp()).resolve()
         blobs = self.container.list_blobs()
         file_paths = []
@@ -21,7 +26,7 @@ class AzureDocumentLoader:
                 blob_data = blob_client.download_blob()
                 f.write(blob_data.readall())
             file_paths.append(str(local_path))
-        return file_paths  # Pass to existing DocumentLoader
+        return file_paths, temp_dir
 
     @staticmethod
     def _get_blob_path(temp_dir: Path, blob_name: str) -> Path:
