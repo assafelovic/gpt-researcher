@@ -134,7 +134,11 @@ If the conversation started empty and both questions succeeded, the four
 saved roles are `user`, `assistant`, `user`, `assistant`. The system message
 is added for each model call and stays out of the saved history.
 
-A missing report returns HTTP 404. The route passes role names through to
-the chat provider, so handling of unsupported roles depends on the provider.
-If the chat call raises an exception, the POST can return HTTP 200 with an
-`error` field. Check the JSON before sending the next question.
+The route does not reject unsupported roles up front. The tool-enabled chat
+path skips messages with roles other than `system`, `user`, and `assistant`
+when preparing model input. A successful POST can still save those skipped
+messages. The plain chat fallback receives the original roles and may fail.
+
+A missing report returns HTTP 404. If the chat call raises an exception,
+the POST can return HTTP 200 with an `error` field. Check the JSON before
+sending the next question.
