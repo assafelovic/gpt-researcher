@@ -22,7 +22,7 @@
 
 # 🔎 GPT Researcher
 
-**GPT Researcher is the first open deep research agent designed for both web and local research on any given task.** 
+**GPT Researcher is an open-source deep research agent for the web and local documents, created by [Assaf Elovic](https://assafe.com) in 2023.**
 
 The agent produces detailed, factual, and unbiased research reports with citations. GPT Researcher provides a full suite of customization options to create tailor made and domain specific research agents. GPT Researcher goes well beyond RAG: planner and execution agents break each task into research questions, [decision models](#-smart-context-filtering-with-jev) keep only the context that is actually useful for answering them, [multi-agent](#-multi-agent-assistant) workflows coordinate specialized agents from planning to publication, and [recursive deep research](#-deep-research) explores a topic in both breadth and depth. Research runs in parallel, which keeps it fast, stable and reliable, and reduces misinformation.
 
@@ -344,12 +344,16 @@ Two deployment options are available:
 For detailed setup instructions and more information about the frontend features, please visit our [documentation page](https://docs.gptr.dev/docs/gpt-researcher/frontend/introduction).
 
 ## 🚀 Contributing
-We highly welcome contributions! Please check out [contributing](https://github.com/assafelovic/gpt-researcher/blob/master/CONTRIBUTING.md) if you're interested.
+We welcome contributions! See the [contributing guide](https://github.com/assafelovic/gpt-researcher/blob/main/CONTRIBUTING.md) to get started.
 
 Please check out our [roadmap](https://trello.com/b/3O7KBePw/gpt-researcher-roadmap) page and reach out to us via our [Discord community](https://discord.gg/QgZXvJAccX) if you're interested in joining our mission.
+
+Special thanks to key contributors [Rotem Weiss](https://github.com/rotemweiss57), [Elisha Kramer](https://github.com/ElishaKay), [Kelly Abbott](https://github.com/kga245), [Xian Zhang](https://github.com/xian0x5a), and [Bartok](https://github.com/Bartok9), and to everyone who has helped shape GPT Researcher.
+
 <a href="https://github.com/assafelovic/gpt-researcher/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=assafelovic/gpt-researcher&max=1000" />
+  <img src="https://contrib.rocks/image?repo=assafelovic/gpt-researcher&max=1000" alt="GPT Researcher contributors" />
 </a>
+
 ## ✉️ Support / Contact us
 - [Community Discord](https://discord.gg/spBgZmm3Xe)
 - Author Email: assaf.elovic@gmail.com
