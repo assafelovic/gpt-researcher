@@ -61,7 +61,75 @@ def _preprocess_images_for_pdf(text: str) -> str:
     
     # Match ![alt text](/outputs/images/...)
     pattern = r'!\[([^\]]*)\]\((/outputs/[^)]+)\)'
-    return re.sub(pattern, replace_image_url, text)
+
+    # Image syntax shown as a code example (fenced, indented, inline or
+    # HTML <pre>/<code>) is literal text for the reader, not an image to
+    # embed, so its path must survive unchanged (#2472). Only rewrite
+    # outside those regions.
+    fence_re = re.compile(r'^[ ]{0,3}(`{3,}|~{3,})')
+    code_span_re = re.compile(
+        r'(`+)(?:(?!\1).)*?\1' r'|<(pre|code)\b[^>]*>.*?</\2>',
+        re.IGNORECASE,
+    )
+    html_code_open_re = re.compile(r'<(pre|code)\b[^>]*>', re.IGNORECASE)
+
+    def rewrite_outside_code_spans(line):
+        parts = []
+        pos = 0
+        for span in code_span_re.finditer(line):
+            parts.append(re.sub(pattern, replace_image_url, line[pos:span.start()]))
+            parts.append(span.group(0))
+            pos = span.end()
+        parts.append(re.sub(pattern, replace_image_url, line[pos:]))
+        return "".join(parts)
+
+    out_lines = []
+    fence = None  # (marker char, marker length) while inside a fenced block
+    html_code_tag = None  # "pre"/"code" while inside a multi-line HTML block
+    prev_blank_or_indented = True
+    for line in text.split("\n"):
+        if fence is not None:
+            out_lines.append(line)
+            closing = fence_re.match(line)
+            if (closing and closing.group(1)[0] == fence[0]
+                    and len(closing.group(1)) >= fence[1]):
+                fence = None
+            prev_blank_or_indented = False
+            continue
+        if html_code_tag is not None:
+            close = re.search(rf'</{html_code_tag}\s*>', line, re.IGNORECASE)
+            if close is None:
+                out_lines.append(line)
+                prev_blank_or_indented = False
+                continue
+            html_code_tag = None
+            out_lines.append(
+                line[:close.end()]
+                + rewrite_outside_code_spans(line[close.end():])
+            )
+            prev_blank_or_indented = False
+            continue
+        opening = fence_re.match(line)
+        if opening:
+            fence = (opening.group(1)[0], len(opening.group(1)))
+            out_lines.append(line)
+            prev_blank_or_indented = False
+            continue
+        if prev_blank_or_indented and re.match(r'(?: {4}|\t)', line):
+            # Indented code block (cannot interrupt a paragraph).
+            out_lines.append(line)
+            prev_blank_or_indented = True
+            continue
+        rewritten = rewrite_outside_code_spans(line)
+        # An unclosed <pre>/<code> protects the following lines too.
+        for tag_match in html_code_open_re.finditer(rewritten):
+            tag = tag_match.group(1).lower()
+            if not re.search(rf'</{tag}\s*>', rewritten[tag_match.end():],
+                             re.IGNORECASE):
+                html_code_tag = tag
+        out_lines.append(rewritten)
+        prev_blank_or_indented = not line.strip()
+    return "\n".join(out_lines)
 
 
 async def write_md_to_pdf(text: str, filename: str = "") -> str:
