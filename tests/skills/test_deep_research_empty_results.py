@@ -66,6 +66,7 @@ async def test_only_branches_with_evidence_extract_findings_and_descend(
     costs = []
     researcher = SimpleNamespace(
         cfg=SimpleNamespace(config_path=None), websocket=None, tone=None,
+        query_domains=[],
         headers={}, visited_urls=set(), mcp_configs=None, mcp_strategy=None,
         add_costs=costs.append,
     )
