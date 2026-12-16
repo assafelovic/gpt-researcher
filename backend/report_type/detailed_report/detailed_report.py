@@ -137,12 +137,7 @@ class DetailedReport:
             headers=self.headers,
             parent_query=self.query,
             subtopics=self.subtopics,
-            # Explicit source URLs were already visited by the parent
-            # researcher; excluding them here lets each subtopic retrieve
-            # that material instead of filtering every supplied URL out.
-            # Other visited URLs stay deduplicated, and _write_subtopic_report
-            # merges the subtopic's visited set back into global_urls.
-            visited_urls=self.global_urls.difference(self.source_urls or []),
+            visited_urls=self.global_urls,
             agent=self.gpt_researcher.agent,
             role=self.gpt_researcher.role,
             tone=self.tone,
@@ -154,6 +149,15 @@ class DetailedReport:
             mcp_configs=self.gpt_researcher.mcp_configs,
             mcp_strategy=self.gpt_researcher.mcp_strategy
         )
+
+        # Re-rank the supplied pages for each section without re-fetching them
+        # or splitting the visited set shared by concurrent web searches.
+        if self.source_urls:
+            supplied = set(self.source_urls)
+            subtopic_assistant.add_research_sources([
+                page for page in self.gpt_researcher.get_research_sources()
+                if page.get("url") in supplied and page.get("raw_content")
+            ])
 
         # Propagate max_search_results override to subtopic researcher
         if self.max_search_results is not None:

@@ -1,5 +1,6 @@
 """Detailed report sections must retain the caller's configuration and documents."""
 
+import asyncio
 import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -153,33 +154,84 @@ async def test_document_urls_do_not_change_non_hybrid_source(
 
 
 @pytest.mark.asyncio
-async def test_subtopic_can_revisit_explicit_source_urls(monkeypatch):
-    """Parent-visited source URLs must not be filtered out for subtopics."""
-    source = "https://example.org/source-0"
-    other = "https://example.org/already-seen"
+@pytest.mark.parametrize("complement", [False, True])
+async def test_subtopics_reuse_explicit_source_pages(
+    offline_report, monkeypatch, complement
+):
+    sources = ["https://example.org/first", "https://example.org/second"]
+    fetched = []
+    sections = {}
+
+    async def scrape(urls, *args, **kwargs):
+        fetched.extend(urls)
+        return [
+            {"url": url, "raw_content": f"Evidence from {url.rsplit('/', 1)[1]}"}
+            for url in urls
+        ], []
+
+    async def search(conductor, query, *args):
+        assert complement
+        if query == "Topic":
+            conductor.researcher.add_research_sources(
+                [{"url": "https://example.org/other", "raw_content": "Parent only"}]
+            )
+        return f"Web results for {query}"
+
+    async def write(researcher, **kwargs):
+        sections[researcher.query] = researcher.context
+        return "## Findings\n\nSection content."
+
+    monkeypatch.setattr("gpt_researcher.skills.browser.scrape_urls", scrape)
+    monkeypatch.setattr(ResearchConductor, "_get_context_by_web_search", search)
+    monkeypatch.setattr(GPTResearcher, "write_report", write)
     report = DetailedReport(
-        "Topic", "detailed_report", "web", source_urls=[source]
+        "Topic",
+        "detailed_report",
+        "web",
+        source_urls=sources,
+        complement_source_urls=complement,
     )
-    report.global_urls = {source, other}
-    captured = {}
+    result = await report.run()
 
-    class FakeResearcher:
-        def __init__(self, **kwargs):
-            captured.update(kwargs)
-            self.visited_urls = kwargs["visited_urls"]
-            self.cfg = SimpleNamespace(max_search_results_per_query=5)
+    assert set(sections) == {"First section", "Second section"}
+    for query, context in sections.items():
+        assert "Evidence from first" in context
+        assert "Evidence from second" in context
+        assert "Parent only" not in context
+        assert (f"Web results for {query}" in context) == complement
+    assert fetched == sources
+    for url in sources:
+        assert result.count(f"[{url}]({url})") == 1
 
-        async def conduct_research(self):
-            return None
 
-        async def get_draft_section_titles(self, task):
-            return "## Findings"
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sources", [[], ["https://example.org/supplied"]])
+async def test_concurrent_subtopics_deduplicate_discovered_urls(
+    offline_report, monkeypatch, sources
+):
+    discovered = "https://example.org/discovered"
+    claimed = []
+    both_searching = asyncio.Barrier(2)
 
+    async def search(conductor, query, *args):
+        if query != "Topic":
+            # Let both sections start before either claims the same search result.
+            await asyncio.wait_for(both_searching.wait(), timeout=5)
+            claimed.extend(await conductor._get_new_urls([*sources, discovered]))
+        return "Web context"
+
+    monkeypatch.setattr(ResearchConductor, "_get_context_by_web_search", search)
     monkeypatch.setattr(
-        "backend.report_type.detailed_report.detailed_report.GPTResearcher",
-        FakeResearcher,
+        "gpt_researcher.skills.browser.scrape_urls", AsyncMock(return_value=([], []))
     )
-    await report._research_subtopic({"task": "First section"})
-    assert captured["source_urls"] == [source]
-    assert captured["visited_urls"] == {other}
-    assert report.global_urls == {source, other}
+    report = DetailedReport(
+        "Topic",
+        "detailed_report",
+        "web",
+        source_urls=sources,
+        complement_source_urls=bool(sources),
+    )
+    await report.run()
+
+    assert claimed == [discovered]
+    assert report.global_urls == {*sources, discovered}
