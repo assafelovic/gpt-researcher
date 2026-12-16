@@ -815,7 +815,10 @@ class Granite33PromptFamily(PromptFamily):
         doc_content = doc.page_content
         if title := doc.metadata.get("title"):
             doc_content = f"Title: {title}\n{doc_content}"
-        return doc_content.strip()
+        # Only trim surrounding line breaks: strip() would also remove
+        # first-line indentation, changing indentation-sensitive content
+        # (e.g. YAML) in untitled documents.
+        return doc_content.strip("\r\n")
 
     @classmethod
     def pretty_print_docs(cls, docs: list[Document], top_n: int | None = None) -> str:
