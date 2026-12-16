@@ -47,6 +47,7 @@ You MUST return nothing but a JSON in the following format:
         response = await call_model(
             prompt,
             model=task.get("model"),
+            llm_provider=task.get("llm_provider"),
             response_format="json",
         )
         return response

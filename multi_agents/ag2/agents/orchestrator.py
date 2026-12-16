@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from autogen import ConversableAgent, GroupChat, GroupChatManager, UserProxyAgent
 
+from gpt_researcher.config import Config
 from multi_agents.agents.utils.views import print_agent_output
 from multi_agents.agents.utils.utils import sanitize_filename
 from .editor import EditorAgent
@@ -22,6 +23,13 @@ class ChiefEditorAgent:
 
     def __init__(self, task: dict, websocket=None, stream_output=None, tone=None, headers=None):
         self.task = task
+        if not task.get("model"):
+            cfg = Config()
+            self.task = {
+                **task,
+                "model": cfg.strategic_llm_model,
+                "llm_provider": cfg.strategic_llm_provider,
+            }
         self.websocket = websocket
         self.stream_output = stream_output
         self.headers = headers or {}
@@ -40,20 +48,10 @@ class ChiefEditorAgent:
         os.makedirs(output_dir, exist_ok=True)
         return output_dir
 
-    def _llm_config(self) -> Dict[str, Any]:
-        model_name = self.task.get("model") or "gpt-5.4"
-        return {
-            "config_list": [
-                {
-                    "model": model_name,
-                    "api_type": "openai",
-                }
-            ],
-            "temperature": 0,
-        }
-
     def _initialize_ag2_team(self):
-        llm_config = self._llm_config()
+        # AG2 only relays messages (request_reply=False). The workflow agents
+        # call GPT Researcher's provider, so don't create a second OpenAI client.
+        llm_config = False
 
         agents = {
             "chief_editor": ConversableAgent(

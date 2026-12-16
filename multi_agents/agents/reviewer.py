@@ -44,7 +44,9 @@ Guidelines: {guidelines}\nDraft: {draft_state.get("draft")}\n
             {"role": "user", "content": review_prompt},
         ]
 
-        response = await call_model(prompt, model=task.get("model"))
+        response = await call_model(
+            prompt, model=task.get("model"), llm_provider=task.get("llm_provider")
+        )
 
         if task.get("verbose"):
             if self.websocket and self.stream_output:
