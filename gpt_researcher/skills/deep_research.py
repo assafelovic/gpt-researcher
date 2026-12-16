@@ -312,6 +312,7 @@ class DeepResearchSkill:
                 results = await get_search_results(
                     query,
                     retriever,
+                    query_domains=self.researcher.query_domains,
                     researcher=self.researcher
                 )
                 all_search_results.extend(results)
@@ -458,6 +459,7 @@ Return ONLY a JSON object using this exact schema:
                         config_path=self.config_path,
                         headers=self.headers,
                         visited_urls=self.visited_urls,
+                        query_domains=self.researcher.query_domains,
                         # Propagate MCP configuration to nested researchers
                         mcp_configs=self.researcher.mcp_configs,
                         mcp_strategy=self.researcher.mcp_strategy
