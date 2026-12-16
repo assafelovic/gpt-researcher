@@ -40,28 +40,111 @@ async def write_text_to_md(text: str, filename: str = "") -> str:
 
 def _preprocess_images_for_pdf(text: str) -> str:
     """Convert web image URLs to absolute file paths for PDF generation.
-    
+
     Transforms /outputs/images/... URLs to absolute file:// paths that
     weasyprint can resolve.
+
+    Image syntax inside literal code (fenced blocks, indented blocks and
+    inline code spans) is left untouched: it is example text the reader
+    may copy, not an image to embed, and rewriting it would leak the
+    generating machine's absolute paths into the exported report.
     """
     import re
-    
+
     base_path = os.path.abspath(".")
-    
-    # Pattern to find markdown images with /outputs/ URLs
+
     def replace_image_url(match):
         alt_text = match.group(1)
         url = match.group(2)
-        
-        # Convert /outputs/... to absolute path
-        if url.startswith("/outputs/"):
-            abs_path = os.path.join(base_path, url.lstrip("/"))
-            return f"![{alt_text}]({abs_path})"
-        return match.group(0)
-    
+        abs_path = os.path.join(base_path, url.lstrip("/"))
+        return f"![{alt_text}]({abs_path})"
+
     # Match ![alt text](/outputs/images/...)
     pattern = r'!\[([^\]]*)\]\((/outputs/[^)]+)\)'
-    return re.sub(pattern, replace_image_url, text)
+
+    def rewrite(segment: str) -> str:
+        """Rewrite image URLs outside inline code spans in *segment*."""
+        out = []
+        pos = 0
+        while pos < len(segment):
+            start = segment.find("`", pos)
+            if start == -1:
+                out.append(re.sub(pattern, replace_image_url, segment[pos:]))
+                break
+            end = start
+            while end < len(segment) and segment[end] == "`":
+                end += 1
+            ticks = segment[start:end]
+            # A code span closes with a backtick run of exactly the same
+            # length; longer/shorter runs are literal content.
+            close = None
+            scan = end
+            while True:
+                nxt = segment.find("`", scan)
+                if nxt == -1:
+                    break
+                run_end = nxt
+                while run_end < len(segment) and segment[run_end] == "`":
+                    run_end += 1
+                if run_end - nxt == len(ticks):
+                    close = run_end
+                    break
+                scan = run_end
+            if close is None:
+                # Unmatched backticks are literal text, not a code span.
+                out.append(re.sub(pattern, replace_image_url, segment[pos:end]))
+                pos = end
+                continue
+            out.append(re.sub(pattern, replace_image_url, segment[pos:start]))
+            out.append(segment[start:close])
+            pos = close
+        return "".join(out)
+
+    fence_re = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+    parts = []
+    normal = []
+
+    def flush_normal():
+        if normal:
+            parts.append(rewrite("".join(normal)))
+            normal.clear()
+
+    fence = None  # (char, length) while inside a fenced code block
+    prev_blank_or_code = True  # indented code cannot interrupt a paragraph
+    for line in text.splitlines(keepends=True):
+        stripped = line.rstrip("\r\n")
+        if fence is not None:
+            parts.append(line)
+            m = fence_re.match(stripped)
+            if (
+                m
+                and m.group(1)[0] == fence[0]
+                and len(m.group(1)) >= fence[1]
+                and not m.group(2).strip()
+            ):
+                fence = None
+                prev_blank_or_code = True
+            continue
+        m = fence_re.match(stripped)
+        if m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            flush_normal()
+            parts.append(line)
+            fence = (m.group(1)[0], len(m.group(1)))
+            prev_blank_or_code = True
+            continue
+        if not stripped.strip():
+            normal.append(line)
+            prev_blank_or_code = True
+            continue
+        if prev_blank_or_code and (line.startswith("    ") or line.startswith("\t")):
+            flush_normal()
+            parts.append(line)
+            prev_blank_or_code = True
+            continue
+        normal.append(line)
+        prev_blank_or_code = False
+    flush_normal()
+    return "".join(parts)
 
 
 async def write_md_to_pdf(text: str, filename: str = "") -> str:
