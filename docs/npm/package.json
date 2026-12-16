@@ -4,6 +4,7 @@
   "description": "WebSocket client for GPT Researcher",
   "main": "index.js",
   "scripts": {
+    "prepack": "node -e \"require('node:fs').copyFileSync('../../LICENSE', 'LICENSE')\"",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "keywords": [
@@ -20,7 +21,7 @@
     "url": "git+https://github.com/assafelovic/gpt-researcher.git"
   },
   "author": "GPT Researcher Team",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "bugs": {
     "url": "https://github.com/assafelovic/gpt-researcher/issues"
   },

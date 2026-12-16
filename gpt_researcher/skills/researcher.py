@@ -300,7 +300,6 @@ class ResearchConductor:
             context: List of context
         """
         self.logger.info(f"Starting vectorstore search for query: {query}")
-        context = []
         # Generate Sub-Queries including original query
         sub_queries = await self.plan_research(query, search_results=[])
         # If this is not part of a sub researcher, add original query to research for better results
@@ -317,14 +316,21 @@ class ResearchConductor:
                 sub_queries,
             )
 
-        # Using asyncio.gather to process the sub_queries asynchronously
-        context = await asyncio.gather(
-            *[
-                self._process_sub_query_with_vectorstore(sub_query, filter)
-                for sub_query in sub_queries
-            ]
-        )
-        return context
+        tasks = [
+            asyncio.create_task(self._process_sub_query_with_vectorstore(sub_query, filter))
+            for sub_query in sub_queries
+        ]
+        try:
+            return await asyncio.gather(*tasks)
+        finally:
+            # gather can propagate one failure while sibling searches are still running.
+            pending = [task for task in tasks if not task.done()]
+            for task in pending:
+                # Caller cancellation may already have started the child's cleanup.
+                if not task.cancelling():
+                    task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
 
     async def _get_context_by_web_search(self, query, scraped_data: list | None = None, query_domains: list | None = None):
         """

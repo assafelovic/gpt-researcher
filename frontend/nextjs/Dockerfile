@@ -18,7 +18,8 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 # Build Next.js application (produces .next)
 RUN npm run build \
-	&& npm prune --production
+	&& npm prune --production \
+	&& NODE_ENV=production node --input-type=module -e "await import('./next.config.mjs')"
 
 ###############################################
 # 3) Runner layer – production image serving Next.js

@@ -153,7 +153,10 @@ async def generate_sub_queries(
                 **kwargs
             )
 
-    return _normalize_sub_queries(json_repair.loads(response), query)
+    queries = _normalize_sub_queries(json_repair.loads(response), query)
+    # The prompt asks for max_iterations queries, but a model can return more, and
+    # every query becomes a concurrent search. Enforce the configured limit here.
+    return list(dict.fromkeys(queries))[: max(1, cfg.max_iterations or 3)]
 
 async def plan_research_outline(
     query: str,

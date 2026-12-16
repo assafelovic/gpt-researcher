@@ -22,7 +22,7 @@ async def test_zero_queries_preserve_accumulated_state():
         websocket=None,
         tone=None,
         headers={},
-        visited_urls=set(),
+        visited_urls=set(), query_domains=[],
     )
     skill = DeepResearchSkill(researcher)
 
@@ -67,7 +67,7 @@ async def test_repeat_run_publishes_current_sources(monkeypatch, second_result):
             deep_research_concurrency=1,
             config_path=None,
         ),
-        websocket=None, tone=None, headers={}, visited_urls=set(),
+        websocket=None, tone=None, headers={}, visited_urls=set(), query_domains=[],
         mcp_configs=None, mcp_strategy=None, query="topic",
         get_costs=lambda: 0, add_costs=lambda _cost: None,
         log_handler=None, research_sources=[],

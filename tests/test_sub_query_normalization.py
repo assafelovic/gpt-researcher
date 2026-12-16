@@ -7,6 +7,7 @@ and call `.append(...)` / iterate over it, so a non-list response crashes the
 whole research run. `_normalize_sub_queries` guarantees a flat `list[str]`.
 """
 
+import json
 import unittest
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -45,6 +46,64 @@ async def test_generated_queries_ignore_non_string_values(monkeypatch, response,
     )
 
     assert result == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("returned", "max_iterations", "expected"),
+    [
+        (6, 3, ["query 0", "query 1", "query 2"]),
+        (200, 3, ["query 0", "query 1", "query 2"]),
+        (2, 3, ["query 0", "query 1"]),
+        (6, 5, ["query 0", "query 1", "query 2", "query 3", "query 4"]),
+        (6, None, ["query 0", "query 1", "query 2"]),
+    ],
+)
+async def test_generated_queries_respect_max_iterations(
+    monkeypatch, returned, max_iterations, expected
+):
+    """The prompt asks for max_iterations queries; a model that returns more must
+    not get more searches, since each query is searched concurrently."""
+    response = json.dumps([f"query {i}" for i in range(returned)])
+    monkeypatch.setattr(
+        query_processing, "create_chat_completion", AsyncMock(return_value=response)
+    )
+    config = SimpleNamespace(
+        max_iterations=max_iterations,
+        strategic_llm_model="test-model",
+        strategic_llm_provider="test-provider",
+        llm_kwargs={},
+    )
+    prompts = SimpleNamespace(generate_search_queries_prompt=lambda *args, **kwargs: "plan")
+
+    result = await query_processing.generate_sub_queries(
+        "original query", "parent query", "research_report", [], config,
+        prompt_family=prompts,
+    )
+
+    assert result == expected
+
+
+@pytest.mark.asyncio
+async def test_duplicate_generated_queries_are_searched_once(monkeypatch):
+    response = json.dumps(["same", "same", "other", "same"])
+    monkeypatch.setattr(
+        query_processing, "create_chat_completion", AsyncMock(return_value=response)
+    )
+    config = SimpleNamespace(
+        max_iterations=3,
+        strategic_llm_model="test-model",
+        strategic_llm_provider="test-provider",
+        llm_kwargs={},
+    )
+    prompts = SimpleNamespace(generate_search_queries_prompt=lambda *args, **kwargs: "plan")
+
+    result = await query_processing.generate_sub_queries(
+        "original query", "parent query", "research_report", [], config,
+        prompt_family=prompts,
+    )
+
+    assert result == ["same", "other"]
 
 
 class TestNormalizeSubQueries(unittest.TestCase):
