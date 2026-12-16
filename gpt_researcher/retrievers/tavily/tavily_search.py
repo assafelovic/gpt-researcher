@@ -153,14 +153,13 @@ class TavilySearch:
             sources = results.get("results", [])
             if not isinstance(sources, list) or not sources:
                 raise Exception("No results found with Tavily API search.")
-            # Return the results. Guard each source against missing/None
-            # fields so a single malformed hit does not drop the whole page.
+            # A list or object URL would break deduplication for the whole batch.
             search_response = []
             for obj in sources:
                 if not isinstance(obj, dict):
                     continue
                 href = obj.get("url")
-                if not href:
+                if not isinstance(href, str) or not href.strip():
                     continue
                 body = obj.get("content") or obj.get("snippet") or ""
                 search_response.append({"href": href, "body": body})
