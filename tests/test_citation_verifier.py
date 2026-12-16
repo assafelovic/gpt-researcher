@@ -5,6 +5,7 @@ import pytest
 from gpt_researcher import GPTResearcher
 from gpt_researcher.actions import (
     CitationAudit,
+    add_references,
     annotate_unverified_citations,
     extract_cited_urls,
     verify_report_citations,
@@ -33,10 +34,62 @@ def test_extract_cited_urls_handles_inline_reference_autolink_and_bare():
         f"{_SITE_A}/overview",
         f"{_SITE_B}/wiki/Topic_(overview)",
         f"{_SITE_B}/spec/v1",
-        f"{_SITE_B}/reference-style",
         f"{_SITE_B}/auto",
         f"{_SITE_B}/bare-page",
+        f"{_SITE_B}/reference-style",
     ]
+
+
+def test_extract_cited_urls_preserves_first_appearance_across_link_formats():
+    first = f"{_SITE_B}/first"
+    second = f"{_SITE_B}/second"
+    report = (
+        f"{first} then [B]({second}) and <{first}>.\n"
+        f"[ref]: <{_SITE_B}/third>\n"
+        f"<{_SITE_B}/fourth> and [A]({first})."
+    )
+
+    assert extract_cited_urls(report) == [
+        first,
+        second,
+        f"{_SITE_B}/third",
+        f"{_SITE_B}/fourth",
+    ]
+
+
+def test_generated_references_do_not_count_as_body_citations():
+    invented = f"{_SITE_B}/invented"
+    body = f"A claim [with a made-up source]({invented})."
+    visited = {f"{_SITE_A}/a", f"{_SITE_A}/b", f"{_SITE_A}/c"}
+    report = add_references(body, visited)
+
+    audit = verify_report_citations(body, visited)
+    assert audit.cited_urls == audit.unverified_urls == [invented]
+    assert audit.verified_urls == []
+    assert audit.verification_rate == 0.0
+    assert audit.uncited_sources == sorted(visited)
+    assert verify_report_citations(report, visited) == audit
+    assert extract_cited_urls(report) == [invented]
+
+
+def test_generated_references_preserve_real_body_citations_and_are_not_annotated():
+    cited = f"{_SITE_A}/wiki/Topic_(overview)"
+    unused = f"{_SITE_B}/unused"
+    body = f"See [Topic]({cited})."
+    report = add_references(body, {cited, unused})
+
+    audit = verify_report_citations(report, {cited, unused})
+    assert audit.verified_urls == [cited]
+    assert audit.uncited_sources == [unused]
+    assert annotate_unverified_citations(report, set()) == add_references(
+        f"See [Topic]({cited}) [unverified].", {cited, unused}
+    )
+
+
+def test_references_heading_alone_does_not_hide_authored_links():
+    report = f"Notes\n\n\n## References\n\n- [Paper]({_SITE_B}/paper)\n"
+
+    assert extract_cited_urls(report) == [f"{_SITE_B}/paper"]
 
 
 def test_extract_cited_urls_ignores_code_blocks_inline_code_and_images():
