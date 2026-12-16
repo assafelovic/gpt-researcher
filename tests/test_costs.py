@@ -161,6 +161,84 @@ class TestOpenAICachedInputPricing(unittest.TestCase):
         expected = (5000 * 2.5 * 0.5 + 200 * 10.0) / 1_000_000
         self.assertAlmostEqual(cost, expected)
 
+    def test_models_without_cached_price_pay_full_input_rate(self):
+        for model in ("gpt-5.2-pro", "gpt-5-pro", "o3-pro"):
+            with self.subTest(model=model):
+                costs = [
+                    calculate_llm_cost(
+                        llm_provider="openai",
+                        model=model,
+                        input_content="",
+                        output_content="",
+                        usage_metadata={
+                            "input_tokens": 5000,
+                            "output_tokens": 0,
+                            "input_token_details": {"cache_read": cache_read},
+                        },
+                    )
+                    for cache_read in (0, 4000)
+                ]
+                self.assertAlmostEqual(costs[1], costs[0])
+
+    def test_cached_rate_depends_on_model_family(self):
+        # Cached / standard input price per the OpenAI pricing and model pages.
+        cases = {
+            "gpt-6.1-sol": (2.0, 0.10),
+            "gpt-6.1-terra": (1.0, 0.05),
+            "gpt-6-sol": (2.0, 0.20),
+            "gpt-5.4": (2.5, 0.25),
+            "gpt-5.4-mini": (0.75, 0.075),
+            "gpt-5.5-pro": (30.0, 30.0),
+            "gpt-5.4-pro": (30.0, 30.0),
+            "gpt-4.1": (2.0, 0.50),
+            "gpt-4o-mini": (0.15, 0.075),
+            "o4-mini": (1.1, 0.275),
+            "o3-mini": (1.1, 0.55),
+            "o3": (2.0, 0.50),
+        }
+        for model, (input_price, cached_price) in cases.items():
+            with self.subTest(model=model):
+                cost = calculate_llm_cost(
+                    llm_provider="openai",
+                    model=model,
+                    input_content="",
+                    output_content="",
+                    usage_metadata={
+                        "input_tokens": 5000,
+                        "output_tokens": 0,
+                        "input_token_details": {"cache_read": 4000},
+                    },
+                )
+                expected = (1000 * input_price + 4000 * cached_price) / 1_000_000
+                self.assertAlmostEqual(cost, expected, places=12)
+
+    def test_gpt_6_2_sol_and_gpt_6_3_astra_cost(self):
+        # (input, cached input, output) in $/MTok, per the OpenAI pricing page.
+        cases = {
+            "gpt-6.2-sol": (2.0, 0.10, 10.0),
+            "gpt-6.3-astra": (8.0, 0.40, 40.0),
+        }
+        for model, (input_price, cached_price, output_price) in cases.items():
+            for cache_read in (0, 4000):
+                with self.subTest(model=model, cache_read=cache_read):
+                    cost = calculate_llm_cost(
+                        llm_provider="openai",
+                        model=model,
+                        input_content="",
+                        output_content="",
+                        usage_metadata={
+                            "input_tokens": 5000,
+                            "output_tokens": 200,
+                            "input_token_details": {"cache_read": cache_read},
+                        },
+                    )
+                    expected = (
+                        (5000 - cache_read) * input_price
+                        + cache_read * cached_price
+                        + 200 * output_price
+                    ) / 1_000_000
+                    self.assertAlmostEqual(cost, expected, places=12)
+
     def test_unknown_model_fallback_still_applies_cache_discount(self):
         cost = calculate_llm_cost(
             llm_provider="openai",
