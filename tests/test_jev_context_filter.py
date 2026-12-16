@@ -151,6 +151,28 @@ def test_request_shape_and_success(monkeypatch):
     assert "what is x?" in question["instructions"] and len(question["criteria"]) == 4
 
 
+@pytest.mark.parametrize("installed, expected", [
+    ("1.2.3", "gpt-researcher/1.2.3"),
+    (None, "gpt-researcher"),  # source checkout without the package installed, as in Docker
+])
+def test_user_agent_names_gpt_researcher(monkeypatch, installed, expected):
+    def fake_version(name):
+        assert name == "gpt-researcher"
+        if installed is None:
+            raise jev_filter.PackageNotFoundError(name)
+        return installed
+
+    monkeypatch.setattr(jev_filter, "version", fake_version)
+    agents = []
+
+    def handler(request):
+        agents.append(request.headers["User-Agent"])
+        return httpx.Response(200, json=OK)
+
+    _score_with(httpx.MockTransport(handler), monkeypatch)
+    assert agents == [expected]
+
+
 def test_api_url_defaults_to_typesafe_systemone(monkeypatch):
     monkeypatch.delenv("TYPESAFE_BASE_URL", raising=False)
     client = JevClient(api_key="k")
