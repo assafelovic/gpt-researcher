@@ -224,7 +224,7 @@ import os
 async def mcp_research_example():
     # Enable MCP with web search
     os.environ["RETRIEVER"] = "tavily,mcp"
-    
+
     researcher = GPTResearcher(
         query="What are the top open source web research agents?",
         mcp_configs=[
@@ -236,7 +236,7 @@ async def mcp_research_example():
             }
         ]
     )
-    
+
     research_result = await researcher.conduct_research()
     report = await researcher.write_report()
     return report
@@ -439,7 +439,7 @@ export LANGCHAIN_PROJECT="gpt-researcher"
 
 ## 🛡 إخلاء المسؤولية
 
-هذا المشروع، GPT Researcher، تطبيق تجريبي ويُقدَّم «كما هو» دون أي ضمان، صريحًا كان أم ضمنيًا. نشارك الشيفرة البرمجية لأغراض أكاديمية بموجب رخصة Apache 2. لا يُعدّ شيء مما ورد هنا نصيحة أكاديمية، ولا يُعدّ توصيةً باستخدام هذا المشروع في الأوراق الأكاديمية أو البحثية.
+يخضع GPT Researcher لـ[رخصة أباتشي 2.0](https://github.com/assafelovic/gpt-researcher/blob/main/LICENSE). يُقدَّم هذا التطبيق التجريبي «كما هو» دون أي ضمان، صريحًا كان أم ضمنيًا. لا يُعدّ شيء مما ورد هنا نصيحة أكاديمية، ولا توصية باستخدام التطبيق في الأوراق الأكاديمية أو البحثية.
 
 موقفنا من ادعاءات البحث غير المنحاز:
 1. الهدف الرئيسي لـ GPT Researcher هو تقليل الحقائق الخاطئة والمنحازة. كيف؟ نفترض أنه كلما زاد عدد المواقع التي نستخلص منها المحتوى قلّ احتمال وجود بيانات خاطئة. فباستخلاص المحتوى من مواقع متعددة في كل بحث، واختيار المعلومات الأكثر تكرارًا، يصبح احتمال أن تكون جميعها خاطئة ضئيلًا للغاية.
