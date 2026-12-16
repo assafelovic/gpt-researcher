@@ -325,6 +325,28 @@ def test_parse_research_results_response_extracts_inline_legacy_url():
     assert result["citations"]["stuff happened at"] == "https://example.com/api/v1?key=value"
 
 
+@pytest.mark.asyncio
+async def test_run_preserves_shared_visited_set(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    skill = make_skill()
+    parent = skill.researcher
+    parent.query = "topic"
+    parent.get_costs = lambda: 0
+    parent.log_handler = None
+    shared = parent.visited_urls
+    shared.add("https://example.org/seed")
+    monkeypatch.setattr(skill, "generate_research_plan", AsyncMock(return_value=[]))
+    monkeypatch.setattr(skill, "deep_research", AsyncMock(return_value={
+        "learnings": [], "citations": {}, "visited_urls": ["https://example.org/new"],
+    }))
+
+    await skill.run()
+
+    assert parent.visited_urls is shared
+    assert shared == {"https://example.org/seed", "https://example.org/new"}
+
+
 def test_trim_context_to_word_limit_keeps_first_item_when_it_alone_exceeds_cap():
     oversized_item = "word " * (MAX_CONTEXT_WORDS + 500)
 
@@ -383,25 +405,3 @@ def test_research_plan_only_uses_nonempty_string_questions():
         "questions": [None, 42, {"question": "not a string"}, "  What next?  ", "  "],
     })
     assert parse_follow_up_questions_response(response, num_questions=1) == ["What next?"]
-
-
-@pytest.mark.asyncio
-async def test_run_preserves_shared_visited_set(monkeypatch):
-    from unittest.mock import AsyncMock
-
-    skill = make_skill()
-    parent = skill.researcher
-    parent.query = "topic"
-    parent.get_costs = lambda: 0
-    parent.log_handler = None
-    shared = parent.visited_urls
-    shared.add("https://example.org/seed")
-    monkeypatch.setattr(skill, "generate_research_plan", AsyncMock(return_value=[]))
-    monkeypatch.setattr(skill, "deep_research", AsyncMock(return_value={
-        "learnings": [], "citations": {}, "visited_urls": ["https://example.org/new"],
-    }))
-
-    await skill.run()
-
-    assert parent.visited_urls is shared
-    assert shared == {"https://example.org/seed", "https://example.org/new"}
