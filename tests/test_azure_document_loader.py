@@ -1,5 +1,6 @@
 import importlib.util
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -75,6 +76,27 @@ class TestAzureDocumentLoader(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(downloaded_file.read_bytes(), b"hello")
         self.assertIn("reports", downloaded_file.parts)
         self.assertIn("2026", downloaded_file.parts)
+
+    async def test_downloaded_files_get_distinct_citations_without_temp_dir(self):
+        from gpt_researcher.document.document import DocumentLoader
+
+        loader = AzureDocumentLoader.__new__(AzureDocumentLoader)
+        loader.container = _Container({
+            "notes.txt": b"Root",
+            "north/notes.txt": b"North",
+            "south/notes.txt": b"South",
+            "north/summary.txt": b"Summary",
+            "south/summary.txt": b"",
+        })
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.object(azure_document_loader.tempfile, "mkdtemp", return_value=directory):
+                paths = await loader.load()
+            docs = await DocumentLoader(paths).load()
+        self.assertEqual(
+            [(doc["url"], doc["raw_content"]) for doc in docs],
+            [("notes.txt", "Root"), ("north/notes.txt", "North"),
+             ("south/notes.txt", "South"), ("summary.txt", "Summary")],
+        )
 
     async def test_load_rejects_blob_names_that_escape_temp_dir(self):
         loader = AzureDocumentLoader.__new__(AzureDocumentLoader)
