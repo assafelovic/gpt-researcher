@@ -1,5 +1,5 @@
 [build-system]
-requires = ["poetry-core"]
+requires = ["poetry-core>=2.2.0"]
 build-backend = "poetry.core.masonry.api"
 
 [tool.pytest.ini_options]
@@ -17,7 +17,8 @@ name = "gpt-researcher"
 version = "0.17.0"
 description = "GPT Researcher is an autonomous agent designed for comprehensive online research on a variety of tasks."
 authors = [{ name = "Assaf Elovic", email = "assaf.elovic@gmail.com" }]
-license = { text = "MIT" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -163,6 +164,12 @@ dependencies = [
     "zopfli>=0.2.3.post1",
     "zstandard>=0.23.0",
 ]
+
+[project.urls]
+Homepage = "https://gptr.dev"
+Documentation = "https://docs.gptr.dev"
+Repository = "https://github.com/assafelovic/gpt-researcher"
+Changelog = "https://github.com/assafelovic/gpt-researcher/releases"
 
 [project.optional-dependencies]
 test = [

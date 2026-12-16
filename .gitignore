@@ -40,6 +40,8 @@ docs/build
 .next/
 package-lock.json
 !frontend/nextjs/package-lock.json
+/frontend/nextjs/LICENSE
+/docs/npm/LICENSE
 
 #Vim swp files
 *.swp
