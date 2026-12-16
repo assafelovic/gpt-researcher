@@ -53,7 +53,10 @@ class BrowserManager:
             )
 
         scraped_content, images = await scrape_urls(
-            urls, self.researcher.cfg, self.worker_pool
+            urls,
+            self.researcher.cfg,
+            self.worker_pool,
+            event_handler=getattr(self.researcher, "research_observer", None),
         )
         self.researcher.add_research_sources(scraped_content)
         new_images = self.select_top_images(images, k=4)  # Select top 4 images
@@ -96,7 +99,8 @@ class BrowserManager:
         """
         unique_images = []
         seen_hashes = set()
-        current_research_images = self.researcher.get_research_images()
+        # The getter returns a limited list for reports. Check the full history here.
+        current_research_images = set(self.researcher.research_images)
 
         # Process images in descending order of their scores
         for img in sorted(images, key=lambda im: im["score"], reverse=True):

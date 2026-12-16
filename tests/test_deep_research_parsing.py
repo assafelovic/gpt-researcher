@@ -33,12 +33,44 @@ def make_skill() -> DeepResearchSkill:
         tone=None,
         headers={},
         visited_urls=set(),
+        query_domains=[],
         retrievers=[SimpleNamespace()],
         research_sources=[],
         mcp_configs=None,
         mcp_strategy=None,
     )
     return DeepResearchSkill(researcher)
+
+
+@pytest.mark.asyncio
+async def test_query_domains_reach_planning_and_child_researchers(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    skill = make_skill()
+    domains = ["example.org"]
+    skill.researcher.query_domains = domains
+    search = AsyncMock(return_value=[])
+    monkeypatch.setattr(deep_research_module, "get_search_results", search)
+    monkeypatch.setattr(deep_research_module, "create_chat_completion", AsyncMock(return_value="[]"))
+    await skill.generate_research_plan("topic")
+
+    child = Mock()
+    child.conduct_research = AsyncMock(return_value="context")
+    child.visited_urls = set()
+    child.research_sources = []
+    factory = Mock(return_value=child)
+    monkeypatch.setattr("gpt_researcher.GPTResearcher", factory)
+    skill.researcher.add_costs = Mock()
+    monkeypatch.setattr(skill, "generate_search_queries", AsyncMock(return_value=[
+        {"query": "follow-up", "researchGoal": "goal"},
+    ]))
+    monkeypatch.setattr(skill, "process_research_results", AsyncMock(return_value={
+        "learnings": [], "citations": {}, "followUpQuestions": [],
+    }))
+    await skill.deep_research("topic", breadth=1, depth=1)
+
+    assert search.await_args.kwargs["query_domains"] == domains
+    assert factory.call_args.kwargs["query_domains"] == domains
 
 
 def stub_search_results(monkeypatch):
@@ -341,3 +373,62 @@ def test_trim_context_to_word_limit_preserves_recent_context_and_keeps_one_overs
     result = trim_context_to_word_limit([earlier, oversized_latest], max_words=MAX_CONTEXT_WORDS)
 
     assert result == [" ".join(oversized_latest.split()[:MAX_CONTEXT_WORDS])]
+
+
+@pytest.mark.parametrize("field", ["followUpQuestions", "questions"])
+@pytest.mark.parametrize("payload", ["What next?", {"question": "What next?"}, 42])
+@pytest.mark.asyncio
+async def test_process_results_keeps_learnings_with_invalid_question_container(
+    monkeypatch, field, payload
+):
+    skill = make_skill()
+    response = json.dumps({
+        "learnings": [{"insight": "Verified fact", "sourceUrl": "https://example.test/fact"}],
+        field: payload,
+    })
+
+    async def fake_create_chat_completion(**kwargs):
+        return response
+
+    monkeypatch.setattr(deep_research_module, "create_chat_completion", fake_create_chat_completion)
+    result = await skill.process_research_results("topic", "source context")
+
+    assert result == {
+        "learnings": ["Verified fact"],
+        "citations": {"Verified fact": "https://example.test/fact"},
+        "followUpQuestions": [],
+    }
+
+
+def test_research_results_only_use_nonempty_string_questions():
+    response = json.dumps({
+        "learnings": ["Verified fact"],
+        "followUpQuestions": [None, 42, {"question": "not a string"}, "  What next?  ", "  "],
+    })
+    result = parse_research_results_response(response, num_learnings=1)
+    assert result["followUpQuestions"] == ["What next?"]
+    assert result["learnings"] == ["Verified fact"]
+
+
+def test_research_plan_only_uses_nonempty_string_questions():
+    response = json.dumps({
+        "questions": [None, 42, {"question": "not a string"}, "  What next?  ", "  "],
+    })
+    assert parse_follow_up_questions_response(response, num_questions=1) == ["What next?"]
+
+
+@pytest.mark.asyncio
+async def test_zero_concurrency_is_rejected_before_branches_wait(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    researcher = make_skill().researcher
+    researcher.cfg.deep_research_concurrency = 0
+
+    with pytest.raises(ValueError, match="DEEP_RESEARCH_CONCURRENCY must be at least 1"):
+        skill = DeepResearchSkill(researcher)
+        monkeypatch.setattr(
+            skill, "generate_search_queries",
+            AsyncMock(return_value=[{"query": "topic", "researchGoal": "goal"}]),
+        )
+        await asyncio.wait_for(skill.deep_research("topic", breadth=1, depth=1), 0.1)

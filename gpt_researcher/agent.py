@@ -7,6 +7,7 @@ autonomous research and report generation using LLMs and web search.
 import asyncio
 import json
 import os
+from collections.abc import Callable
 from typing import Any, Optional
 
 from .actions import (
@@ -21,6 +22,7 @@ from .actions import (
 from .config import Config
 from .llm_provider import GenericLLMProvider
 from .memory import Memory
+from .observability import ResearchObserver, emit_research_event
 from .prompts import get_prompt_family
 from .skills.browser import BrowserManager
 from .skills.context_manager import ContextManager
@@ -32,6 +34,9 @@ from .skills.writer import ReportGenerator
 from .utils.enum import ReportSource, ReportType, Tone
 from .utils.llm import create_chat_completion
 from .vector_store import VectorStoreWrapper
+
+# Strong references so fire-and-forget log tasks aren't garbage-collected mid-flight.
+_PENDING_LOG_TASKS: set[asyncio.Task] = set()
 
 
 class GPTResearcher:
@@ -74,12 +79,13 @@ class GPTResearcher:
         verbose: bool = True,
         context=None,
         headers: dict | None = None,
-        max_subtopics: int = 5,
+        max_subtopics: int | None = None,
         log_handler=None,
         prompt_family: str | None = None,
         mcp_configs: list[dict] | None = None,
         mcp_max_iterations: int | None = None,
         mcp_strategy: str | None = None,
+        research_observer: ResearchObserver | Callable[..., Any] | None = None,
         **kwargs
     ):
         """
@@ -108,7 +114,10 @@ class GPTResearcher:
             verbose (bool): Whether to output verbose logs.
             context: Pre-loaded research context.
             headers (dict, optional): Additional headers for requests and configuration.
-            max_subtopics (int): Maximum number of subtopics to generate.
+            max_subtopics (int, optional): Maximum number of subtopics to
+                generate for a detailed report. Applied to this instance's
+                config, which is what the subtopic prompt reads. Defaults to
+                the MAX_SUBTOPICS config value.
             log_handler: Handler for logging events.
             prompt_family: Family of prompts to use.
             mcp_configs (list[dict], optional): List of MCP server configurations.
@@ -134,6 +143,8 @@ class GPTResearcher:
                 - "fast" (default): Run MCP once with original query for best performance
                 - "deep": Run MCP for all sub-queries for maximum thoroughness  
                 - "disabled": Skip MCP entirely, use only web retrievers
+            research_observer: Optional callable or object with an ``on_event``
+                method. Observer failures never interrupt research.
         """
         self.kwargs = kwargs
         self.query = query
@@ -142,7 +153,12 @@ class GPTResearcher:
         self.cfg.set_verbose(verbose)
         self.report_source = report_source if report_source else getattr(self.cfg, 'report_source', None)
         self.report_format = report_format
-        self.max_subtopics = max_subtopics
+        # construct_subtopics() renders its prompt from cfg.max_subtopics, so the
+        # per-instance argument has to override the config value here; storing it
+        # on the researcher alone meant the documented option was never applied.
+        if max_subtopics is not None:
+            self.cfg.max_subtopics = max_subtopics
+        self.max_subtopics = getattr(self.cfg, "max_subtopics", max_subtopics)
         self.tone = tone if isinstance(tone, Tone) else Tone.Objective
         self.source_urls = source_urls
         self.document_urls = document_urls
@@ -166,6 +182,7 @@ class GPTResearcher:
         self.step_costs: dict[str, float] = {}
         self._current_step: str = "general"
         self.log_handler = log_handler
+        self.research_observer = research_observer
         self.prompt_family = get_prompt_family(prompt_family or self.cfg.prompt_family, self.cfg)
         
         # Process MCP configurations if provided
@@ -339,6 +356,10 @@ class GPTResearcher:
             except Exception as e:
                 import logging
                 logging.getLogger('research').error(f"Error in _log_event: {e}", exc_info=True)
+
+    async def emit_research_event(self, event: str, **fields: Any) -> None:
+        """Emit an optional structured lifecycle event."""
+        await emit_research_event(self.research_observer, event, **fields)
 
     async def conduct_research(self, on_progress=None):
         """Conduct the research process.
@@ -799,8 +820,14 @@ class GPTResearcher:
         step = self._current_step
         self.step_costs[step] = self.step_costs.get(step, 0.0) + cost
         if self.log_handler:
-            self._log_event("research", step="cost_update", details={
+            try:
+                loop = asyncio.get_running_loop()
+            except RuntimeError:
+                return
+            task = loop.create_task(self._log_event("research", step="cost_update", details={
                 "cost": cost,
                 "total_cost": self.research_costs,
                 "step_name": step,
-            })
+            }))
+            _PENDING_LOG_TASKS.add(task)
+            task.add_done_callback(_PENDING_LOG_TASKS.discard)

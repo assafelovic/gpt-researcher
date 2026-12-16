@@ -1,13 +1,12 @@
 # BoCha Search Retriever
 
 # libraries
+import logging
 import os
 import requests
-import json
-import logging
 
 
-class BoChaSearch():
+class BoChaSearch:
     """
     BoCha Search Retriever
     """
@@ -20,7 +19,22 @@ class BoChaSearch():
         """
         self.query = query
         self.query_domains = query_domains or None
-        self.api_key = os.environ["BOCHA_API_KEY"]
+        self.api_key = self.get_api_key()
+
+    def get_api_key(self):
+        """
+        Gets the BoCha API key
+        Returns:
+
+        """
+        try:
+            api_key = os.environ["BOCHA_API_KEY"]
+        except KeyError:
+            raise Exception(
+                "BoCha API key not found. Please set the BOCHA_API_KEY environment variable. "
+                "Get a key at https://api.bochaai.com"
+            )
+        return api_key
 
     def search(self, max_results=7) -> list[dict[str]]:
         """
@@ -28,6 +42,9 @@ class BoChaSearch():
         Returns:
 
         """
+        if max_results <= 0:
+            return []
+
         url = 'https://api.bochaai.com/v1/web-search'
         headers = {
             'Authorization': f'Bearer {self.api_key}',  # 请替换为你的API密钥
@@ -39,6 +56,14 @@ class BoChaSearch():
             "summary": True,  # 是否返回长文本摘要
             "count": max_results
         }
+        if self.query_domains and len(self.query_domains) > 0:
+            clean_domains = [
+                d.strip()
+                for d in self.query_domains
+                if isinstance(d, str) and d.strip()
+            ]
+            if clean_domains:
+                data["include"] = "|".join(clean_domains)
 
         try:
             response = requests.post(url, headers=headers, json=data, timeout=10)
@@ -61,9 +86,6 @@ class BoChaSearch():
 
         search_results = []
 
-        if not isinstance(results, list):
-            return []
-
         # Normalize the results to match the format of the other search APIs.
         # Skip non-dict rows / empty URLs; default missing fields to "".
         for result in results:
@@ -79,5 +101,7 @@ class BoChaSearch():
                     "body": result.get("snippet") or "",
                 }
             )
+            if len(search_results) >= max_results:
+                break
 
         return search_results

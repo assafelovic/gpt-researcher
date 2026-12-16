@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+message: "If you use GPT Researcher in your research, please cite the version you used."
+type: software
+authors:
+  - family-names: Elovic
+    given-names: Assaf
+  - name: GPT Researcher contributors
+    website: https://github.com/assafelovic/gpt-researcher/graphs/contributors
+title: GPT Researcher
+version: "3.8.0"
+date-released: 2026-11-09
+commit: 597a99e2ef879606229754ec0d575a89eb587464
+license: Apache-2.0
+repository-code: https://github.com/assafelovic/gpt-researcher
+url: https://gptr.dev

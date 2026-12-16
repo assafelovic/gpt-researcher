@@ -14,6 +14,7 @@ from ..actions.agent_creator import choose_agent
 from ..actions.query_processing import get_search_results, plan_research_outline
 from ..actions.utils import stream_output
 from ..document import DocumentLoader, LangChainDocumentLoader, OnlineDocumentLoader
+from ..observability import emit_research_event
 from ..utils.enum import ReportSource, ReportType
 from ..utils.logging_config import get_json_handler
 
@@ -47,7 +48,30 @@ class ResearchConductor:
         # Track MCP query count for balanced mode
         self._mcp_query_count = 0
 
+    async def _emit_research_event(self, event: str, **fields) -> None:
+        """Emit through an optional observer without requiring GPTResearcher."""
+        await emit_research_event(
+            getattr(self.researcher, "research_observer", None),
+            event,
+            **fields,
+        )
+
+    def _get_planning_retrievers(self):
+        retrievers = self.researcher.retrievers
+        if self._get_mcp_strategy() == "disabled":
+            return [
+                retriever
+                for retriever in retrievers
+                if "mcpretriever" not in retriever.__name__.lower()
+            ]
+        return retrievers
+
     async def _get_initial_search_results(self, query, query_domains=None):
+        retrievers = self._get_planning_retrievers()
+        if not retrievers:
+            return []
+        retriever = retrievers[0]
+
         await stream_output(
             "logs",
             "planning_research",
@@ -55,13 +79,22 @@ class ResearchConductor:
             self.researcher.websocket,
         )
 
-        search_results = await get_search_results(
-            query,
-            self.researcher.retrievers[0],
-            query_domains,
-            researcher=self.researcher,
-            max_results=self.researcher.cfg.max_search_results_per_query,
-        )
+        try:
+            search_results = await get_search_results(
+                query,
+                retriever,
+                query_domains,
+                researcher=self.researcher,
+                max_results=self.researcher.cfg.max_search_results_per_query,
+            )
+        except Exception as exc:
+            await self._emit_research_event(
+                "search_failed",
+                query=query,
+                provider=retriever.__name__,
+                reason_code=type(exc).__name__,
+            )
+            raise
         self.logger.info(f"Initial search results obtained: {len(search_results)} results")
         return search_results
 
@@ -77,7 +110,7 @@ class ResearchConductor:
             self.researcher.websocket,
         )
 
-        retriever_names = [r.__name__ for r in self.researcher.retrievers]
+        retriever_names = [r.__name__ for r in self._get_planning_retrievers()]
         # Remove duplicate logging - this will be logged once in conduct_research instead
 
         outline = await plan_research_outline(
@@ -91,6 +124,12 @@ class ResearchConductor:
             retriever_names=retriever_names,  # Pass retriever names for MCP optimization
             **self.researcher.kwargs
         )
+        for position, planned_query in enumerate(outline, start=1):
+            await self._emit_research_event(
+                "query_planned",
+                query=planned_query,
+                position=position,
+            )
         self.logger.info(f"Research outline planned: {outline}")
         return outline
 
@@ -138,7 +177,7 @@ class ResearchConductor:
                 
         # Check if MCP retrievers are configured
         has_mcp_retriever = any("mcpretriever" in r.__name__.lower() for r in self.researcher.retrievers)
-        if has_mcp_retriever:
+        if has_mcp_retriever and self._get_mcp_strategy() != "disabled":
             self.logger.info("MCP retrievers configured and will be used with standard research flow")
 
         # Conduct research based on the source type
@@ -185,7 +224,14 @@ class ResearchConductor:
                 self._get_context_by_web_search(self.researcher.query, document_data, self.researcher.query_domains),
                 self._get_context_by_web_search(self.researcher.query, [], self.researcher.query_domains),
             )
-            research_data = self.researcher.prompt_family.join_local_web_documents(docs_context, web_context)
+            # A pass that finds nothing returns [] rather than a string. Joining
+            # that would put "[]" in the prompt (or raise for the Granite
+            # families), and a context made only of labels would defeat the
+            # empty-context check when the report is written.
+            if docs_context or web_context:
+                research_data = self.researcher.prompt_family.join_local_web_documents(
+                    docs_context or "", web_context or ""
+                )
         elif self.researcher.report_source == ReportSource.Azure.value:
             from ..document.azure_document_loader import AzureDocumentLoader
             azure_loader = AzureDocumentLoader(
@@ -269,9 +315,8 @@ class ResearchConductor:
             context: List of context
         """
         self.logger.info(f"Starting vectorstore search for query: {query}")
-        context = []
         # Generate Sub-Queries including original query
-        sub_queries = await self.plan_research(query)
+        sub_queries = await self.plan_research(query, search_results=[])
         # If this is not part of a sub researcher, add original query to research for better results
         if self.researcher.report_type != "subtopic_report":
             sub_queries.append(query)
@@ -286,14 +331,21 @@ class ResearchConductor:
                 sub_queries,
             )
 
-        # Using asyncio.gather to process the sub_queries asynchronously
-        context = await asyncio.gather(
-            *[
-                self._process_sub_query_with_vectorstore(sub_query, filter)
-                for sub_query in sub_queries
-            ]
-        )
-        return context
+        tasks = [
+            asyncio.create_task(self._process_sub_query_with_vectorstore(sub_query, filter))
+            for sub_query in sub_queries
+        ]
+        try:
+            return await asyncio.gather(*tasks)
+        finally:
+            # gather can propagate one failure while sibling searches are still running.
+            pending = [task for task in tasks if not task.done()]
+            for task in pending:
+                # Caller cancellation may already have started the child's cleanup.
+                if not task.cancelling():
+                    task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
 
     async def _get_context_by_web_search(self, query, scraped_data: list | None = None, query_domains: list | None = None):
         """
@@ -696,9 +748,17 @@ class ResearchConductor:
                     self.researcher.websocket,
                 )
             
-            # Execute the two-stage MCP search
-            results = retriever_instance.search(
-                max_results=self.researcher.cfg.max_search_results_per_query
+            # MCPRetriever.search() is the synchronous interface: it starts its
+            # own thread and waits for it (future.result(timeout=300)), so it
+            # holds its caller for the whole MCP round -- LLM tool selection
+            # plus every remote tool call. Run it on a worker thread, as the
+            # other retriever call sites do; called from here directly, it
+            # freezes the event loop for that whole round: websocket log
+            # streaming cannot flush and the sibling sub-queries gathered by
+            # _get_context_by_web_search cannot make progress.
+            results = await asyncio.to_thread(
+                retriever_instance.search,
+                max_results=self.researcher.cfg.max_search_results_per_query,
             )
             
             if results:
@@ -835,7 +895,8 @@ class ResearchConductor:
 
     async def _get_context_from_initial_results(self, query, query_domains, initial_results):
         """Fetch planning sources through normal retrieval; never treat snippets as pages."""
-        if "mcpretriever" in self.researcher.retrievers[0].__name__.lower():
+        retrievers = self._get_planning_retrievers()
+        if not retrievers or "mcpretriever" in retrievers[0].__name__.lower():
             return ""
         try:
             data = await self._scrape_data_by_urls(
@@ -856,9 +917,11 @@ class ResearchConductor:
 
         # Iterate through the currently set retrievers
         # This allows the method to work when retrievers are temporarily modified
-        # Initial results came from the first retriever only. Reuse its content
+        # Initial results came from the first planning retriever. Reuse its content
         # contract without issuing another search or attributing results to others.
-        retrievers = self.researcher.retrievers if initial_results is None else self.researcher.retrievers[:1]
+        retrievers = self.researcher.retrievers
+        if initial_results is not None:
+            retrievers = self._get_planning_retrievers()[:1]
         for retriever_class in retrievers:
             # Skip MCP retrievers as they don't provide URLs for scraping
             if "mcpretriever" in retriever_class.__name__.lower():
@@ -877,6 +940,11 @@ class ResearchConductor:
                     search_results = initial_results
 
                 if not search_results:
+                    await self._emit_research_event(
+                        "search_empty",
+                        query=query,
+                        provider=retriever_class.__name__,
+                    )
                     continue
 
                 # Does this retriever return URLs to scrape, or content it
@@ -887,12 +955,20 @@ class ResearchConductor:
                 requires_scraping = getattr(retriever, "requires_scraping", None)
 
                 # Separate results that already have content from those needing scraping
-                for result in search_results:
+                for rank, result in enumerate(search_results, start=1):
                     url = result.get("href") or result.get("url")
                     raw_content = result.get("raw_content")
 
                     if not url:
                         continue
+
+                    await self._emit_research_event(
+                        "candidate_discovered",
+                        query=query,
+                        provider=retriever_class.__name__,
+                        url=url,
+                        rank=rank,
+                    )
 
                     if requires_scraping is True:
                         # Declared: anything alongside the URL is a preview,
@@ -911,6 +987,14 @@ class ResearchConductor:
                             # #2100: prefetched URLs must join visited_urls like scraped
                             # ones do in _get_new_urls, or repeats re-merge and references vanish.
                             self.researcher.visited_urls.add(url)
+                            await self._emit_research_event(
+                                "content_prefetched",
+                                query=query,
+                                provider=retriever_class.__name__,
+                                url=url,
+                                rank=rank,
+                                content_length=len(raw_content),
+                            )
                         else:
                             new_search_urls.append(url)
                     elif raw_content and len(raw_content) > 100:
@@ -922,13 +1006,43 @@ class ResearchConductor:
                         self.researcher.add_research_sources([{"url": url}])
                         # #2100: same visited_urls bookkeeping as above.
                         self.researcher.visited_urls.add(url)
+                        await self._emit_research_event(
+                            "content_prefetched",
+                            query=query,
+                            provider=retriever_class.__name__,
+                            url=url,
+                            rank=rank,
+                            content_length=len(raw_content),
+                        )
                     else:
                         new_search_urls.append(url)
             except Exception as e:
                 self.logger.error(f"Error searching with {retriever_class.__name__}: {e}")
+                await self._emit_research_event(
+                    "search_failed",
+                    query=query,
+                    provider=retriever_class.__name__,
+                    reason_code=type(e).__name__,
+                )
 
         # Get unique URLs
+        requested_urls = list(dict.fromkeys(new_search_urls))
         new_search_urls = await self._get_new_urls(new_search_urls)
+        selected = set(new_search_urls)
+        for url in requested_urls:
+            if url in selected:
+                await self._emit_research_event(
+                    "selected_for_fetch",
+                    query=query,
+                    url=url,
+                )
+            else:
+                await self._emit_research_event(
+                    "candidate_deduplicated",
+                    query=query,
+                    url=url,
+                    reason_code="ALREADY_VISITED",
+                )
         random.shuffle(new_search_urls)
 
         return new_search_urls, prefetched_content
@@ -1145,4 +1259,3 @@ class ResearchConductor:
                     "progress": progress
                 }
             )
-

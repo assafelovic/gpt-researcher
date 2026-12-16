@@ -25,6 +25,7 @@ import logging
 import hashlib
 
 from .multi_agent_runner import run_multi_agent_task
+from .ws_security import restrict_client_mcp_configs
 
 # Import chat agent
 try:
@@ -147,6 +148,8 @@ async def handle_start_command(websocket, data: str, manager):
         mcp_configs,
         max_search_results,
     ) = extract_command_data(json_data)
+    # No-op unless the operator sets RESTRICT_CLIENT_MCP_STDIO=true.
+    mcp_configs = restrict_client_mcp_configs(mcp_configs)
 
     if not task or not report_type:
         print("Error: Missing task or report_type")
@@ -332,8 +335,18 @@ async def execute_multi_agents(manager) -> Any:
         return JSONResponse(status_code=400, content={"message": "No active WebSocket connection"})
 
 
+def is_human_feedback_message(data: str) -> bool:
+    try:
+        return json.loads(data).get("type") == "human_feedback"
+    except (ValueError, AttributeError):
+        return False
+
+
 async def handle_websocket_communication(websocket, manager):
     running_task: asyncio.Task | None = None
+    # This loop is the socket's only reader, so plan feedback for the
+    # multi agent HumanAgent is handed over through this queue.
+    websocket.state.human_feedback = asyncio.Queue()
 
     def run_long_running_task(awaitable: Awaitable) -> asyncio.Task:
         async def safe_run():
@@ -362,6 +375,8 @@ async def handle_websocket_communication(websocket, manager):
                 
                 if data == "ping":
                     await websocket.send_text("pong")
+                elif running_task and not running_task.done() and is_human_feedback_message(data):
+                    await websocket.state.human_feedback.put(data)
                 elif running_task and not running_task.done():
                     # discard any new request if a task is already running
                     logger.warning(

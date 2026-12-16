@@ -51,13 +51,26 @@ class ExaSearch:
         Returns:
             A list of search results.
         """
+        if max_results <= 0:
+            return []
+
+        if self.query_domains:
+            clean_domains = [
+                d.strip()
+                for d in self.query_domains
+                if isinstance(d, str) and d.strip()
+            ]
+            include_domains = list(dict.fromkeys(clean_domains)) or None
+        else:
+            include_domains = None
+
         try:
             results = self.client.search(
                 self.query,
                 type=search_type,
                 use_autoprompt=use_autoprompt,
                 num_results=max_results,
-                include_domains=self.query_domains,
+                include_domains=include_domains,
                 **filters
             )
         except Exception as e:
@@ -74,7 +87,7 @@ class ExaSearch:
                 continue
             body = getattr(result, "text", None) or getattr(result, "summary", None) or ""
             search_response.append({"href": href, "body": body})
-        return search_response
+        return search_response[:max_results]
 
     def find_similar(self, url, exclude_source_domain=False, **filters):
         """
@@ -86,12 +99,24 @@ class ExaSearch:
         Returns:
             A list of similar documents.
         """
-        results = self.client.find_similar(
-            url, exclude_source_domain=exclude_source_domain, **filters
-        )
+        # Mirror search()'s hardening: any failure here previously propagated
+        # into the research run, and a client that returned ``None`` instead of
+        # a results object raised AttributeError on the ``.results`` access.
+        try:
+            results = self.client.find_similar(
+                url, exclude_source_domain=exclude_source_domain, **filters
+            )
+        except Exception as e:
+            print(
+                f"Error: {e}. Failed fetching similar sources from Exa. Empty response."
+            )
+            return []
 
         similar_response = []
-        for result in results.results or []:
+        rows = getattr(results, "results", None) or []
+        if not isinstance(rows, list):
+            return []
+        for result in rows:
             href = getattr(result, "url", None)
             if not href:
                 continue
@@ -108,10 +133,19 @@ class ExaSearch:
         Returns:
             A list of document contents.
         """
-        results = self.client.get_contents(ids, **options)
+        try:
+            results = self.client.get_contents(ids, **options)
+        except Exception as e:
+            print(
+                f"Error: {e}. Failed fetching contents from Exa. Empty response."
+            )
+            return []
 
         contents_response = []
-        for result in results.results or []:
+        rows = getattr(results, "results", None) or []
+        if not isinstance(rows, list):
+            return []
+        for result in rows:
             result_id = getattr(result, "id", None)
             if result_id is None:
                 continue

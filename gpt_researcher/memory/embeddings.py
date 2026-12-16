@@ -25,6 +25,8 @@ Supported providers:
 import os
 from typing import Any
 
+from gpt_researcher.llm_provider.minimax import get_minimax_base_url
+
 OPENAI_EMBEDDING_MODEL = os.environ.get(
     "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"
 )
@@ -144,11 +146,12 @@ class Memory:
             case "ollama":
                 from langchain_ollama import OllamaEmbeddings
 
-                _embeddings = OllamaEmbeddings(
-                    model=model,
-                    base_url=os.environ["OLLAMA_BASE_URL"],
-                    **embedding_kwargs,
-                )
+                if "base_url" not in embedding_kwargs:
+                    embedding_kwargs["base_url"] = os.environ.get(
+                        "OLLAMA_BASE_URL", "http://localhost:11434"
+                    )
+
+                _embeddings = OllamaEmbeddings(model=model, **embedding_kwargs)
             case "together":
                 from langchain_together import TogetherEmbeddings
 
@@ -209,7 +212,7 @@ class Memory:
                 _embeddings = OpenAIEmbeddings(
                     model=model,
                     openai_api_key=os.getenv("MINIMAX_API_KEY"),
-                    openai_api_base="https://api.minimax.io/v1",
+                    openai_api_base=get_minimax_base_url("openai"),
                     **embedding_kwargs,
                 )
             case "nebius":

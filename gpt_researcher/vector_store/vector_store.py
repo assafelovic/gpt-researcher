@@ -17,10 +17,13 @@ class VectorStoreWrapper:
     def load(self, documents):
         """
         Load the documents into vector_store
-        Translate to langchain doc type, split to chunks then load
+        Translate to langchain doc type, split to chunks then load.
+        Empty chunk batches leave the vector store unchanged.
         """
         langchain_documents = self._create_langchain_documents(documents)
         splitted_documents = self._split_documents(langchain_documents)
+        if not splitted_documents:
+            return
         self.vector_store.add_documents(splitted_documents)
     
     def _create_langchain_documents(self, data: List[Dict[str, str]]) -> List[Document]:
@@ -38,12 +41,11 @@ class VectorStoreWrapper:
             content = item.get("raw_content")
             if content is None:
                 continue
-            docs.append(
-                Document(
-                    page_content=str(content),
-                    metadata={"source": item.get("url") or ""},
-                )
-            )
+            metadata = {"source": item.get("url") or ""}
+            title = item.get("title")
+            if isinstance(title, str) and title.strip():
+                metadata["title"] = title
+            docs.append(Document(page_content=str(content), metadata=metadata))
         return docs
 
     def _split_documents(self, documents: List[Document], chunk_size: int = 1000, chunk_overlap: int = 200) -> List[Document]:

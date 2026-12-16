@@ -13,13 +13,13 @@ class DetailedReport:
         query: str,
         report_type: str,
         report_source: str,
-        source_urls: List[str] = [],
-        document_urls: List[str] = [],
-        query_domains: List[str] = [],
+        source_urls: Optional[List[str]] = None,
+        document_urls: Optional[List[str]] = None,
+        query_domains: Optional[List[str]] = None,
         config_path: str = None,
         tone: Any = "",
         websocket: WebSocket = None,
-        subtopics: List[Dict] = [],
+        subtopics: Optional[List[Dict]] = None,
         headers: Optional[Dict] = None,
         complement_source_urls: bool = False,
         mcp_configs=None,
@@ -29,13 +29,13 @@ class DetailedReport:
         self.query = query
         self.report_type = report_type
         self.report_source = report_source
-        self.source_urls = source_urls
-        self.document_urls = document_urls
-        self.query_domains = query_domains
+        self.source_urls = source_urls if source_urls is not None else []
+        self.document_urls = document_urls if document_urls is not None else []
+        self.query_domains = query_domains if query_domains is not None else []
         self.config_path = config_path
         self.tone = tone
         self.websocket = websocket
-        self.subtopics = subtopics
+        self.subtopics = subtopics if subtopics is not None else []
         self.headers = headers or {}
         self.complement_source_urls = complement_source_urls
         self.max_search_results = max_search_results
@@ -56,6 +56,7 @@ class DetailedReport:
             "websocket": self.websocket,
             "headers": self.headers,
             "complement_source_urls": self.complement_source_urls,
+            "subtopics": self.subtopics,
         }
 
         # Add MCP parameters if provided
@@ -70,7 +71,6 @@ class DetailedReport:
         if max_search_results is not None:
             self.gpt_researcher.cfg.max_search_results_per_query = int(max_search_results)
         self.existing_headers: List[Dict] = []
-        self.global_context: List[str] = []
         self.global_written_sections: List[str] = []
         self.global_urls: Set[str] = set(
             self.source_urls) if self.source_urls else set()
@@ -92,7 +92,6 @@ class DetailedReport:
 
     async def _initial_research(self) -> None:
         await self.gpt_researcher.conduct_research()
-        self.global_context = self.gpt_researcher.context
         self.global_urls = self.gpt_researcher.visited_urls
 
     async def _get_all_subtopics(self) -> List[Dict]:
@@ -111,31 +110,34 @@ class DetailedReport:
         subtopic_reports = []
         subtopics_report_body = ""
 
-        for subtopic in subtopics:
-            result = await self._get_subtopic_report(subtopic)
+        # Research is independent per subtopic, but each write must see the sections written before it :-)
+        tasks = [asyncio.create_task(self._research_subtopic(subtopic)) for subtopic in subtopics]
+        try:
+            researched = await asyncio.gather(*tasks)
+        except BaseException:
+            # gather can propagate an error before the other researchers finish.
+            # Caller cancellation may already have started their cleanup.
+            for task in tasks:
+                if not task.done() and not task.cancelling():
+                    task.cancel()
+            cleanup = asyncio.gather(*tasks, return_exceptions=True)
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                # A disconnect during error handling must not cancel finalizers again.
+                await cleanup
+                raise
+            raise
+
+        for subtopic, (subtopic_assistant, draft_section_titles) in zip(subtopics, researched):
+            result = await self._write_subtopic_report(subtopic, subtopic_assistant, draft_section_titles)
             if result["report"]:
                 subtopic_reports.append(result)
                 subtopics_report_body += f"\n\n\n{result['report']}"
 
         return subtopic_reports, subtopics_report_body
 
-    def _hashable_context(self, input_context: List[str] | List[dict]):
-        # Convert context to strings to ensure hashability (handle both strings and dicts from MCP)
-        context_items = []
-        
-        for item in input_context:
-            if isinstance(item, dict):
-                # Convert dict context to string format
-                title = item.get("title", "No title")
-                content = item.get("body", item.get("content", ""))
-                context_str = f"Title: {title}\nContent: {content}"
-                context_items.append(context_str)
-            else:
-                context_items.append(str(item))
-        
-        return context_items
-
-    async def _get_subtopic_report(self, subtopic: Dict) -> Dict[str, str]:
+    async def _research_subtopic(self, subtopic: Dict) -> tuple:
         current_subtopic_task = subtopic.get("task")
         subtopic_assistant = GPTResearcher(
             query=current_subtopic_task,
@@ -152,6 +154,8 @@ class DetailedReport:
             tone=self.tone,
             complement_source_urls=self.complement_source_urls,
             source_urls=self.source_urls,
+            document_urls=self.document_urls,
+            config_path=self.config_path,
             # Propagate MCP configuration so follow-up researchers can use MCP
             mcp_configs=self.gpt_researcher.mcp_configs,
             mcp_strategy=self.gpt_researcher.mcp_strategy
@@ -161,20 +165,28 @@ class DetailedReport:
         if self.max_search_results is not None:
             subtopic_assistant.cfg.max_search_results_per_query = int(self.max_search_results)
 
-        subtopic_assistant.context = list(set(self._hashable_context(self.global_context)))
         await subtopic_assistant.conduct_research()
 
         draft_section_titles = await subtopic_assistant.get_draft_section_titles(current_subtopic_task)
 
-        if not isinstance(draft_section_titles, str):
+        # get_draft_section_titles() returns the markdown split into lines. :-)
+        if isinstance(draft_section_titles, (list, tuple)):
+            draft_section_titles = "\n".join(str(title) for title in draft_section_titles)
+        elif not isinstance(draft_section_titles, str):
             draft_section_titles = str(draft_section_titles)
 
         parse_draft_section_titles = self.gpt_researcher.extract_headers(draft_section_titles)
         parse_draft_section_titles_text = [header.get(
             "text", "") for header in parse_draft_section_titles]
 
+        return subtopic_assistant, parse_draft_section_titles_text
+
+    async def _write_subtopic_report(
+        self, subtopic: Dict, subtopic_assistant: GPTResearcher, draft_section_titles: List[str]
+    ) -> Dict[str, str]:
+        current_subtopic_task = subtopic.get("task")
         relevant_contents = await subtopic_assistant.get_similar_written_contents_by_draft_section_titles(
-            current_subtopic_task, parse_draft_section_titles_text, self.global_written_sections
+            current_subtopic_task, draft_section_titles, self.global_written_sections
         )
 
         # Write subtopic report (images are pre-generated at the main research level)
@@ -183,8 +195,8 @@ class DetailedReport:
             relevant_written_contents=relevant_contents,
         )
 
+        self.gpt_researcher.add_costs(subtopic_assistant.get_costs())
         self.global_written_sections.extend(self.gpt_researcher.extract_sections(subtopic_report))
-        self.global_context = list(set(self._hashable_context(subtopic_assistant.context)))
         self.global_urls.update(subtopic_assistant.visited_urls)
 
         self.existing_headers.append({

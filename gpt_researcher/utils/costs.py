@@ -27,8 +27,16 @@ logger = logging.getLogger(__name__)
 
 # (patterns, input $/MTok, output $/MTok) - first match wins, so more
 # specific patterns (e.g. "-mini") must come before their base model.
-# Prices as of July 2026: https://openai.com/api/pricing/
+# Prices as of November 2026: https://developers.openai.com/api/docs/pricing
 OPENAI_MODEL_PRICING = (
+    (("gpt-6.1-sol",), 2.0, 10.0),
+    (("gpt-6.1-terra",), 1.0, 5.0),
+    (("gpt-6-astra",), 10.0, 50.0),
+    (("gpt-6-sol",), 2.0, 10.0),
+    (("gpt-6-luna",), 0.1, 0.5),
+    (("gpt-5.6-sol",), 4.0, 20.0),
+    (("gpt-5.6-terra",), 2.0, 12.0),
+    (("gpt-5.6-luna",), 0.2, 1.2),
     (("gpt-5.5-pro",), 30.0, 180.0),
     (("gpt-5.5",), 5.0, 30.0),
     (("gpt-5.4-pro",), 30.0, 180.0),
@@ -91,8 +99,8 @@ def estimate_llm_cost(input_content: str, output_content: str) -> float:
     if not isinstance(output_content, str):
         output_content = str(output_content)
     encoding = tiktoken.get_encoding(ENCODING_MODEL)
-    input_tokens = encoding.encode(input_content)
-    output_tokens = encoding.encode(output_content)
+    input_tokens = encoding.encode_ordinary(input_content)
+    output_tokens = encoding.encode_ordinary(output_content)
     input_costs = len(input_tokens) * INPUT_COST_PER_TOKEN
     output_costs = len(output_tokens) * OUTPUT_COST_PER_TOKEN
     return input_costs + output_costs
@@ -166,7 +174,33 @@ def _extract_anthropic_usage(
             return parsed
 
     usage = _mapping_to_dict(usage_metadata)
-    return _from_usage(usage)
+    parsed = _from_usage(usage)
+    if (
+        parsed is None
+        or "cache_read_input_tokens" in usage
+        or "cache_creation_input_tokens" in usage
+    ):
+        return parsed
+
+    # LangChain stream chunks include cache reads and writes in the input total.
+    details = _mapping_to_dict(usage.get("input_token_details"))
+    if not details:
+        return parsed
+
+    read = details.get("cache_read") or 0
+    created = details.get("cache_creation") or 0
+    five_min = details.get("ephemeral_5m_input_tokens") or 0
+    one_hour = details.get("ephemeral_1h_input_tokens") or 0
+    if not all(type(n) is int and n >= 0 for n in (read, created, five_min, one_hour)):
+        return parsed
+
+    # LangChain can report writes by cache lifetime instead of a single count.
+    created = five_min + one_hour or created
+    if read + created <= parsed["input_tokens"]:
+        parsed["input_tokens"] -= read + created
+        parsed["cache_read_input_tokens"] = read
+        parsed["cache_creation_input_tokens"] = created
+    return parsed
 
 
 def _get_anthropic_pricing(model_name: str) -> tuple[float, float] | None:
@@ -326,13 +360,23 @@ def estimate_embedding_cost(model: str, docs: list) -> float:
     Returns:
         The estimated embedding cost in USD.
     """
-    try:
-        encoding = tiktoken.encoding_for_model(model)
-    except KeyError:
-        # tiktoken only knows OpenAI model names. Non-OpenAI embedding
-        # providers (Ollama, Cohere, Nomic, HuggingFace, ...) raise KeyError
-        # here, which would otherwise abort cost tracking mid-research. Fall
-        # back to the default OpenAI encoding for a best-effort token estimate.
+    if not docs:
+        return 0.0
+
+    if not model or not isinstance(model, str):
         encoding = tiktoken.get_encoding(ENCODING_MODEL)
-    total_tokens = sum(len(encoding.encode(str(doc))) for doc in docs)
+    else:
+        try:
+            encoding = tiktoken.encoding_for_model(model)
+        except (KeyError, ValueError):
+            # tiktoken only knows OpenAI model names. Non-OpenAI embedding
+            # providers (Ollama, Cohere, Nomic, HuggingFace, ...) raise KeyError
+            # here, which would otherwise abort cost tracking mid-research. Fall
+            # back to the default OpenAI encoding for a best-effort token estimate.
+            encoding = tiktoken.get_encoding(ENCODING_MODEL)
+
+    if isinstance(docs, (str, bytes)) or not hasattr(docs, "__iter__"):
+        docs = [docs]
+
+    total_tokens = sum(len(encoding.encode_ordinary(str(doc))) for doc in docs)
     return total_tokens * EMBEDDING_COST

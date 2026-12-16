@@ -86,6 +86,50 @@ def _transport(responses):
 OK = {"answers": {"usefulness": {"type": "score", "score": 2.5}}, "usage": {"input_tokens": 42}}
 
 
+@pytest.mark.parametrize("failure", ["http", "cancelled_chunk", "cancel_during_cleanup"])
+async def test_rank_drains_requests_before_closing_session(monkeypatch, failure):
+    monkeypatch.setenv("JEV_CONCURRENCY", "2")
+    started = asyncio.Event()
+    release = asyncio.Event()
+    requests = []
+    closed_during_cleanup = []
+
+    async def handler(request):
+        if json.loads(request.content)["state"] == "slow":
+            requests.append(asyncio.current_task())
+            started.set()
+            try:
+                await release.wait()
+            finally:
+                if failure == "cancel_during_cleanup":
+                    ranking.cancel()
+                await asyncio.sleep(0)
+                closed_during_cleanup.append(http.is_closed)
+            return httpx.Response(200, json=OK)
+        await started.wait()
+        if failure == "cancelled_chunk":
+            raise asyncio.CancelledError
+        return httpx.Response(400, json={})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = JevClient(api_key="test")
+    monkeypatch.setattr(client, "session", lambda: http)
+    compressor = JevContextCompressor([], client=client)
+    chunks = [SimpleNamespace(page_content=name) for name in ("slow", "fail")]
+    monkeypatch.setattr(compressor, "_chunks", lambda: chunks)
+
+    ranking = asyncio.create_task(compressor.rank("q"))
+    try:
+        error = JevError if failure == "http" else asyncio.CancelledError
+        with pytest.raises(error):
+            await asyncio.wait_for(ranking, timeout=5)
+        assert closed_during_cleanup == [False]
+        assert http.is_closed
+    finally:
+        release.set()
+        await asyncio.gather(*requests, return_exceptions=True)
+
+
 def _score_with(transport, monkeypatch):
     real_sleep = asyncio.sleep
     monkeypatch.setattr(jev_filter.asyncio, "sleep", lambda s: real_sleep(0))
@@ -105,6 +149,43 @@ def test_request_shape_and_success(monkeypatch):
     question = seen[0]["questions"]["usefulness"]
     assert seen[0]["state"] == "x is y" and question["type"] == "score"
     assert "what is x?" in question["instructions"] and len(question["criteria"]) == 4
+
+
+def test_api_url_defaults_to_typesafe_systemone(monkeypatch):
+    monkeypatch.delenv("TYPESAFE_BASE_URL", raising=False)
+    client = JevClient(api_key="k")
+    assert client.base_url == "https://api.typesafe.ai/v1"
+    assert client.api_url == "https://api.typesafe.ai/v1/systemone"
+
+
+def test_base_url_from_env_is_used(monkeypatch):
+    urls = []
+
+    def handler(request):
+        urls.append(str(request.url))
+        return httpx.Response(200, json=OK)
+
+    monkeypatch.setenv("TYPESAFE_BASE_URL", "https://jev.internal.example/v1")
+    client = JevClient(api_key="k")
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            return await client.score_relevance(http, "q", "p")
+
+    assert _run(go()) == 2.5
+    assert urls == ["https://jev.internal.example/v1/systemone"]
+
+
+def test_explicit_base_url_beats_env(monkeypatch):
+    monkeypatch.setenv("TYPESAFE_BASE_URL", "https://env.example/v1")
+    client = JevClient(api_key="k", base_url="https://arg.example/v1")
+    assert client.api_url == "https://arg.example/v1/systemone"
+
+
+def test_trailing_slash_on_base_url(monkeypatch):
+    monkeypatch.delenv("TYPESAFE_BASE_URL", raising=False)
+    client = JevClient(api_key="k", base_url="https://proxy.example/v1/")
+    assert client.api_url == "https://proxy.example/v1/systemone"
 
 
 def test_retries_rate_limits(monkeypatch):

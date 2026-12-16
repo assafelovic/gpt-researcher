@@ -1,7 +1,7 @@
 """Web scraper module for GPT Researcher.
 
 This module provides the Scraper class that extracts content from URLs
-using various scraping backends (BeautifulSoup, PyMuPDF, Browser, etc.).
+using various scraping backends (BeautifulSoup, PDF, Browser, etc.).
 """
 
 import asyncio
@@ -14,8 +14,9 @@ from urllib.parse import urlparse
 import requests
 from colorama import Fore, init
 
+from gpt_researcher.observability import emit_research_event
 from gpt_researcher.utils.workers import WorkerPool
-from gpt_researcher.utils.url_security import UnsafeURLError, validate_url
+from gpt_researcher.utils.url_security import UnsafeURLError, validate_url, validate_redirect_hook
 
 from . import (
     ArxivScraper,
@@ -23,7 +24,7 @@ from . import (
     BrowserScraper,
     FireCrawl,
     NoDriverScraper,
-    PyMuPDFScraper,
+    PDFScraper,
     TavilyExtract,
     WebBaseLoaderScraper,
 )
@@ -46,6 +47,12 @@ _BLOCK_PAGE_MARKERS = (
     "please verify you are a human",
     "attention required! | cloudflare",
     "sorry, you have been blocked",
+    # "Client Challenge" interstitial (e.g. wikiHow, Clas Ohlson): served to
+    # plain HTTP clients in place of the page, ~300 chars, so it clears the
+    # 100-char minimum. Its sentences sit on separate lines, so the marker is
+    # one sentence, in both apostrophe styles.
+    "a required part of this site couldn\u2019t load",
+    "a required part of this site couldn't load",
 )
 
 # Block pages are the entire response body -- a "please wait" message, not
@@ -111,7 +118,14 @@ class Scraper:
     Scraper class to extract the content from the links
     """
 
-    def __init__(self, urls, user_agent, scraper, worker_pool: WorkerPool):
+    def __init__(
+        self,
+        urls,
+        user_agent,
+        scraper,
+        worker_pool: WorkerPool,
+        event_handler=None,
+    ):
         """
         Initialize the Scraper class.
         Args:
@@ -123,6 +137,7 @@ class Scraper:
 
         self.urls = unique_urls
         self.session = requests.Session()
+        self.session.hooks["response"].append(validate_redirect_hook)
         self.session.headers.update({"User-Agent": user_agent})
         self.scraper = scraper
         if self.scraper == "tavily_extract":
@@ -131,6 +146,7 @@ class Scraper:
             self._check_pkg(self.scraper)
         self.logger = logging.getLogger(__name__)
         self.worker_pool = worker_pool
+        self.event_handler = event_handler
 
         # Log deduplication results if duplicates were found
         if duplicates_removed > 0:
@@ -146,6 +162,26 @@ class Scraper:
         contents = await asyncio.gather(
             *(self.extract_data_from_url(url, self.session) for url in self.urls)
         )
+
+        for content in contents:
+            if not isinstance(content, dict):
+                continue
+            raw_content = content.get("raw_content")
+            event = "fetch_succeeded" if raw_content is not None else "fetch_failed"
+            fields = {
+                "url": content.get("url") or "",
+                "scraper": self.scraper,
+                "content_length": len(raw_content or ""),
+            }
+            if raw_content is None:
+                fields["reason_code"] = (
+                    content.get("failure_reason") or "CONTENT_UNAVAILABLE"
+                )
+            await emit_research_event(
+                self.event_handler,
+                event,
+                **fields,
+            )
 
         # extract_data_from_url is expected to return a dict, but a buggy backend
         # or cancelled worker can still yield None / non-dict. Indexing those with
@@ -230,7 +266,10 @@ class Scraper:
                     )
 
                 if not content or len(content) < 100:
-                    return self._reject(link, title, "Content too short or empty")
+                    reason = getattr(scraper, "failure_reason", None)
+                    return self._reject(
+                        link, title, reason or "Content too short or empty"
+                    )
 
                 # Log results
                 self.logger.info(f"\nTitle: {title}")
@@ -245,16 +284,16 @@ class Scraper:
                 if _looks_like_word_list(content):
                     return self._reject(link, title, "Word-list-like content detected")
 
-                if _looks_like_unextracted_pdf(content) and Scraper is not PyMuPDFScraper:
+                if _looks_like_unextracted_pdf(content) and Scraper is not PDFScraper:
                     self.logger.warning(
                         f"{link} looks like unextracted PDF binary via {scraper_name} "
                         f"(no .pdf suffix, so get_scraper() didn't route it to "
-                        f"PyMuPDFScraper) -- retrying with PyMuPDFScraper"
+                        f"PDFScraper) -- retrying with PDFScraper"
                     )
                     retried = await self._retry_as_pdf(link, session)
                     if retried is not None:
                         return retried
-                    self.logger.warning(f"PyMuPDFScraper retry also failed for {link}")
+                    self.logger.warning(f"PDFScraper retry also failed for {link}")
                     return {
                         "url": link,
                         "raw_content": None,
@@ -276,13 +315,23 @@ class Scraper:
     def _reject(self, link, title, reason):
         """Treat a fetched-but-unusable page as a scrape failure, in the same
         shape a raised exception or too-short content already returns --
-        downstream code (Scraper.run) drops any raw_content: None entry."""
+        downstream code (Scraper.run) drops any raw_content: None entry.
+
+        ``failure_reason`` is additive metadata for callers that inspect a
+        failed row before that filtering step.
+        """
         self.logger.warning(f"{reason} for {link}, treating as fetch failure")
-        return {"url": link, "raw_content": None, "image_urls": [], "title": title}
+        return {
+            "url": link,
+            "raw_content": None,
+            "image_urls": [],
+            "title": title,
+            "failure_reason": reason,
+        }
 
 
     async def _retry_as_pdf(self, link, session):
-        """Re-fetch link with PyMuPDFScraper after the scraper get_scraper()
+        """Re-fetch link with PDFScraper after the scraper get_scraper()
         originally picked returned unextracted PDF binary.
 
         Returns the normal extract_data_from_url result dict on success, or
@@ -290,13 +339,23 @@ class Scraper:
         caller falls back to treating this as an ordinary fetch failure
         instead of passing binary through).
         """
-        scraper = PyMuPDFScraper(link, session)
+        scraper = PDFScraper(link, session)
         content, image_urls, title = await asyncio.get_running_loop().run_in_executor(
             self.worker_pool.executor, scraper.scrape
         )
         if not content or len(content) < 100:
             return None
-        self.logger.info(f"PyMuPDFScraper retry recovered {len(content)} characters for {link}")
+        if (
+            _looks_like_unextracted_pdf(content)
+            or _looks_like_block_page(content)
+            or _looks_like_word_list(content)
+        ):
+            self.logger.warning(
+                f"PDFScraper retry for {link} recovered content that still "
+                f"fails quality checks -- treating as failed recovery"
+            )
+            return None
+        self.logger.info(f"PDFScraper retry recovered {len(content)} characters for {link}")
         return {
             "url": link,
             "raw_content": content,
@@ -318,11 +377,12 @@ class Scraper:
           The `get_scraper` method returns the scraper class based on the provided link. The method
         checks the link to determine the appropriate scraper class to use based on predefined mappings
         in the `SCRAPER_CLASSES` dictionary. If the link ends with ".pdf", it selects the
-        `PyMuPDFScraper` class. If the link contains "arxiv.org", it selects the `ArxivScraper
+        `PDFScraper` class. URLs hosted by arxiv.org or its subdomains
+        select `ArxivScraper`.
         """
 
         SCRAPER_CLASSES = {
-            "pdf": PyMuPDFScraper,
+            "pdf": PDFScraper,
             "arxiv": ArxivScraper,
             "bs": BeautifulSoupScraper,
             "web_base_loader": WebBaseLoaderScraper,
@@ -337,10 +397,13 @@ class Scraper:
         # Inspect only the path component so query strings / fragments don't
         # hide the extension (e.g. signed CDN/S3 links like "…/doc.pdf?sig=…").
         # Match case-insensitively because ".PDF" is a perfectly valid suffix.
-        path = urlparse(link).path
+        parsed_url = urlparse(link)
+        path = parsed_url.path
+        # A trailing DNS root dot still identifies the same host.
+        hostname = (parsed_url.hostname or "").removesuffix(".")
         if path.lower().endswith(".pdf"):
             scraper_key = "pdf"
-        elif "arxiv.org" in link:
+        elif hostname == "arxiv.org" or hostname.endswith(".arxiv.org"):
             scraper_key = "arxiv"
         else:
             scraper_key = self.scraper

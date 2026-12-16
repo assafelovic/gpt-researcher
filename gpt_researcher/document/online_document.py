@@ -1,10 +1,12 @@
 import os
 import aiohttp
 import tempfile
+from urllib.parse import urljoin, urlsplit
 
+from gpt_researcher.document.document import detect_utf8
+from gpt_researcher.document.pdf_loader import PDFLoader
 from gpt_researcher.utils.url_security import UnsafeURLError, validate_url
 from langchain_community.document_loaders import (
-    PyMuPDFLoader,
     TextLoader,
     UnstructuredCSVLoader,
     UnstructuredExcelLoader,
@@ -25,9 +27,14 @@ class OnlineDocumentLoader:
             pages = await self._download_and_process(url)
             for page in pages:
                 if page.page_content:
+                    # Loaders occasionally omit metadata["source"] (custom loaders,
+                    # some HTML partitions). Prefer source, then fall back to path,
+                    # so the url stays a string the way DocumentLoader keeps it.
+                    meta = getattr(page, "metadata", None) or {}
+                    source = meta.get("source") or meta.get("file_path") or ""
                     docs.append({
                         "raw_content": page.page_content,
-                        "url": page.metadata.get("source")
+                        "url": source
                     })
 
         if not docs:
@@ -48,17 +55,39 @@ class OnlineDocumentLoader:
                 "User-Agent": "Mozilla/5.0"
             }
             async with aiohttp.ClientSession() as session:
-                async with session.get(url, headers=headers, timeout=6) as response:
-                    if response.status != 200:
-                        print(f"Failed to download {url}: HTTP {response.status}")
-                        return []
+                current_url = url
+                for redirects in range(6):
+                    async with session.get(current_url, headers=headers, timeout=6, allow_redirects=False) as response:
+                        if response.status in (301, 302, 303, 307, 308) and "Location" in response.headers:
+                            if redirects == 5:
+                                print(f"Too many redirects downloading {url}")
+                                return []
+                            current_url = urljoin(current_url, response.headers["Location"])
+                            validate_url(current_url)
+                            continue
+                        if response.status != 200:
+                            print(f"Failed to download {url}: HTTP {response.status}")
+                            return []
 
-                    content = await response.read()
-                    with tempfile.NamedTemporaryFile(delete=False, suffix=self._get_extension(url)) as tmp_file:
-                        tmp_file.write(content)
-                        tmp_file_path = tmp_file.name
+                        content = await response.read()
+                        extension = self._get_extension(current_url)
+                        # A redirect to a download handler (e.g. download.php)
+                        # can still serve the original document type.
+                        if extension not in {".pdf", ".txt", ".doc", ".docx", ".pptx", ".csv", ".xls", ".xlsx", ".md"}:
+                            extension = self._get_extension(url)
+                        with tempfile.NamedTemporaryFile(delete=False, suffix=extension) as tmp_file:
+                            tmp_file.write(content)
+                            tmp_file_path = tmp_file.name
 
-                    return await self._load_document(tmp_file_path, self._get_extension(url).strip('.'))
+                        pages = await self._load_document(tmp_file_path, extension.strip('.'))
+                        for page in pages:
+                            meta = getattr(page, "metadata", None)
+                            if isinstance(meta, dict):
+                                meta["source"] = url
+                        return pages
+        except UnsafeURLError as e:
+            print(f"Skipping document {url}: unsafe redirect: {e}")
+            return []
         except aiohttp.ClientError as e:
             print(f"Failed to process {url}")
             print(e)
@@ -71,9 +100,10 @@ class OnlineDocumentLoader:
     async def _load_document(self, file_path: str, file_extension: str) -> list:
         ret_data = []
         try:
+            encoding = detect_utf8(file_path) if file_extension == "txt" else None
             loader_dict = {
-                "pdf": PyMuPDFLoader(file_path),
-                "txt": TextLoader(file_path),
+                "pdf": PDFLoader(file_path),
+                "txt": TextLoader(file_path, encoding=encoding),
                 "doc": UnstructuredWordDocumentLoader(file_path),
                 "docx": UnstructuredWordDocumentLoader(file_path),
                 "pptx": UnstructuredPowerPointLoader(file_path),
@@ -97,8 +127,6 @@ class OnlineDocumentLoader:
 
     @staticmethod
     def _get_extension(url: str) -> str:
-        # Lower-case the extension so loader lookup (whose keys are lower-case,
-        # e.g. "pdf"/"docx") matches URLs that use upper-case extensions like
-        # "report.PDF" or "doc.DOCX". The leading "?" split drops query strings
-        # (signed CDN/S3 URLs) before extracting the suffix.
-        return os.path.splitext(url.split("?")[0])[1].lower()
+        # Only the URL path identifies the document type. Query strings and
+        # fragments (e.g. PDF page anchors) must not become part of the suffix.
+        return os.path.splitext(urlsplit(url).path)[1].lower()

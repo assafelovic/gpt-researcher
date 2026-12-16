@@ -28,6 +28,7 @@ from server.server_utils import (
     execute_multi_agents, handle_websocket_communication
 )
 from server.agent_discovery import build_agent_discovery_document
+from server.ws_security import is_ws_origin_allowed
 
 from server.websocket_manager import run_agent
 from utils import write_md_to_word, write_md_to_pdf
@@ -216,6 +217,8 @@ async def create_or_update_report(request: Request):
             "chatMessages": data.get("chatMessages") or [],
             "timestamp": timestamp,
         }
+        if isinstance(data.get("brief"), dict):
+            report["brief"] = data["brief"]
 
         await report_store.upsert_report(research_id, report)
         return {"success": True, "id": research_id}
@@ -346,10 +349,15 @@ async def write_report(research_request: ResearchRequest, research_id: str = Non
         return_researcher=True
     )
 
-    docx_path = await write_md_to_word(report_information[0], research_id)
-    pdf_path = await write_md_to_pdf(report_information[0], research_id)
-    if research_request.report_type != "multi_agents":
+    # multi_agents returns a bare report string; the other types return (report, researcher). :-)
+    if isinstance(report_information, tuple):
         report, researcher = report_information
+    else:
+        report, researcher = report_information, None
+
+    docx_path = await write_md_to_word(report, research_id)
+    pdf_path = await write_md_to_pdf(report, research_id)
+    if researcher is not None:
         response = {
             "research_id": research_id,
             "research_information": {
@@ -364,7 +372,7 @@ async def write_report(research_request: ResearchRequest, research_id: str = Non
             "pdf_path": pdf_path
         }
     else:
-        response = { "research_id": research_id, "report": "", "docx_path": docx_path, "pdf_path": pdf_path }
+        response = { "research_id": research_id, "report": report, "docx_path": docx_path, "pdf_path": pdf_path }
 
     return response
 
@@ -407,6 +415,12 @@ async def delete_file(filename: str):
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    # CORS does not cover WebSockets, so check the browser-supplied Origin here.
+    origin = websocket.headers.get("origin")
+    if not is_ws_origin_allowed(origin, ALLOWED_ORIGINS):
+        logger.warning("Rejected WebSocket from origin %r; add it to ALLOWED_WS_ORIGINS to allow it", origin)
+        await websocket.close(code=1008)
+        return
     await manager.connect(websocket)
     try:
         await handle_websocket_communication(websocket, manager)

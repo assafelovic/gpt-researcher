@@ -76,15 +76,13 @@ class ReportGenerator:
 
         context = ext_context or self.researcher.context
 
-        # Guard against fabricating a report from nothing: if no research content was
-        # gathered (every retriever returned empty / was blocked / rate-limited), don't
-        # silently write a confident, sourced-looking report - abstain so it is visible.
+        # Search results can still leave the writer without usable context
+        # after fetching or filtering. Abstain without guessing why.
         _ctx = "\n".join(context) if isinstance(context, list) else str(context or "")
         if not _ctx.strip():
             return (
-                f'I could not gather any source material for "{self.researcher.query}". '
-                "No sources were retrieved (searches may have returned nothing or been "
-                "blocked), so I am not able to produce a reliable, sourced report."
+                f'No usable source material was available for "{self.researcher.query}", '
+                "so I could not write a reliable, sourced report."
             )
         
         # Log image availability
@@ -105,6 +103,14 @@ class ReportGenerator:
             )
 
         report_params = self.research_params.copy()
+        # self.research_params["websocket"] was captured once in __init__,
+        # at GPTResearcher construction time -- a caller that sets
+        # researcher.websocket after construction (e.g. to stream progress
+        # only during conduct_research(), then disable it before
+        # write_report() so a report-writing retry isn't treated as an
+        # unreplayable live stream) would otherwise have that change
+        # silently ignored here. Re-read the live attribute instead.
+        report_params["websocket"] = self.researcher.websocket
         if not report_params["agent_role_prompt"]:
             report_params["agent_role_prompt"] = self.researcher.cfg.agent_role or self.researcher.role
         report_params["context"] = context

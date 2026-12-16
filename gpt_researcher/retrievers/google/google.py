@@ -1,10 +1,10 @@
-# Tavily API Retriever
+# Google Custom Search Retriever
 
 # libraries
 import os
 import requests
 import json
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlparse
 
 
 class GoogleSearch:
@@ -57,11 +57,18 @@ class GoogleSearch:
         Returns:
             list: List of search results with title, href and body
         """
+        if max_results <= 0:
+            return []
+
         # Build query with domain restrictions if specified
         search_query = self.query
-        if self.query_domains and len(self.query_domains) > 0:
-            domain_query = " OR ".join([f"site:{domain}" for domain in self.query_domains])
-            search_query = f"({domain_query}) {self.query}"
+        if self.query_domains:
+            valid_domains = [
+                d.strip() for d in self.query_domains if isinstance(d, str) and d.strip()
+            ]
+            if valid_domains:
+                domain_query = " OR ".join([f"site:{domain}" for domain in valid_domains])
+                search_query = f"({domain_query}) {self.query}"
 
         print("Searching with query {0}...".format(search_query))
 
@@ -101,7 +108,10 @@ class GoogleSearch:
             if not isinstance(result, dict):
                 continue
             link = result.get("link") or ""
-            if not link or "youtube.com" in link.lower():
+            if not link:
+                continue
+            hostname = urlparse(link).hostname or ""
+            if hostname == "youtube.com" or hostname.endswith(".youtube.com"):
                 continue
             search_response.append(
                 {

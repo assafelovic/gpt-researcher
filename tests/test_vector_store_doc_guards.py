@@ -7,13 +7,15 @@ import sys
 import types
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = ROOT / "gpt_researcher" / "vector_store" / "vector_store.py"
 
 
+# Drop the stubs below once loaded, so they can't leak into later tests.
+@patch.dict(sys.modules)
 def _load():
     # stub langchain pieces imported at module level
     lc_docs = types.ModuleType("langchain_core.documents")
@@ -51,6 +53,27 @@ def _load():
 
 
 class VectorStoreDocGuards(unittest.TestCase):
+    def test_load_keeps_page_titles_with_their_sources(self):
+        store = MagicMock()
+        wrap = _load().VectorStoreWrapper(store)
+        wrap.load([
+            {"url": "https://a", "title": "Page A", "raw_content": "first"},
+            {"url": "https://b", "raw_content": "second"},
+        ])
+
+        first, second = store.add_documents.call_args.args[0]
+        self.assertEqual(first.metadata, {"source": "https://a", "title": "Page A"})
+        self.assertEqual(second.metadata, {"source": "https://b"})
+
+    def test_ignores_blank_or_non_text_titles(self):
+        wrap = _load().VectorStoreWrapper(MagicMock())
+        for title in ("", "  ", None, ["invalid"]):
+            with self.subTest(title=title):
+                docs = wrap._create_langchain_documents(
+                    [{"title": title, "raw_content": "body"}]
+                )
+                self.assertEqual(docs[0].metadata, {"source": ""})
+
     def test_skips_non_dict_and_none_content(self):
         mod = _load()
         wrap = mod.VectorStoreWrapper(MagicMock())

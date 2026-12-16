@@ -10,6 +10,7 @@ import asyncio
 import hashlib
 import logging
 import os
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -61,8 +62,10 @@ class ModelsLabImageGeneratorProvider:
         return path
 
     def _generate_filename(self, prompt: str, index: int = 0) -> str:
+        # Prompt hash + per-call index collide across independent calls
+        # that share a prompt; the random suffix keeps each image separate.
         prompt_hash = hashlib.md5(prompt.encode()).hexdigest()[:8]
-        return f"img_{prompt_hash}_{index}.png"
+        return f"img_{prompt_hash}_{index}_{uuid.uuid4().hex[:8]}.png"
 
     async def _download_image(self, url: str) -> bytes:
         """Download image from URL asynchronously."""
@@ -234,9 +237,9 @@ class ModelsLabImageGeneratorProvider:
     @classmethod
     def from_config(cls, config) -> Optional["ModelsLabImageGeneratorProvider"]:
         """Create a ModelsLabImageGeneratorProvider from a Config object."""
-        enabled = getattr(config, "IMAGE_GENERATION_ENABLED", False)
-        provider = getattr(config, "IMAGE_GENERATION_PROVIDER", "google")
+        enabled = getattr(config, "image_generation_enabled", False)
+        provider = getattr(config, "image_generation_provider", "google")
         if not enabled or provider != "modelslab":
             return None
-        model = getattr(config, "IMAGE_GENERATION_MODEL", None)
+        model = getattr(config, "image_generation_model", None)
         return cls(model_id=model or cls.DEFAULT_MODEL)

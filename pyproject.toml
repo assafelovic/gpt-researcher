@@ -1,13 +1,5 @@
-[tool.poetry]
-name = "gpt-researcher"
-version = "0.16.0"
-description = "GPT Researcher is an autonomous agent designed for comprehensive online research on a variety of tasks."
-authors = ["Assaf Elovic <assaf.elovic@gmail.com>"]
-license = "MIT"
-readme = "README.md"
-
 [build-system]
-requires = ["poetry-core"]
+requires = ["poetry-core>=2.2.0"]
 build-backend = "poetry.core.masonry.api"
 
 [tool.pytest.ini_options]
@@ -22,10 +14,11 @@ gpt-researcher = { workspace = true }
 
 [project]
 name = "gpt-researcher"
-version = "0.16.0"
+version = "0.17.0"
 description = "GPT Researcher is an autonomous agent designed for comprehensive online research on a variety of tasks."
 authors = [{ name = "Assaf Elovic", email = "assaf.elovic@gmail.com" }]
-license = { text = "MIT" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -109,7 +102,7 @@ dependencies = [
     "mypy-extensions>=1.1.0",
     "nest-asyncio>=1.6.0",
     "nltk>=3.9.1",
-    "numpy>=2.0.0,<2.5.0",
+    "numpy>=2.0.0,<2.6.0",
     "olefile>=0.47",
     "ollama>=0.4.8",
     "openai>=1.82.0",
@@ -125,8 +118,8 @@ dependencies = [
     "pydantic-core>=2.33.2",
     "pydantic-settings>=2.9.1",
     "pydyf>=0.11.0",
-    "pymupdf>=1.26.0",
     "pypdf>=5.5.0",
+    "pypdfium2>=4.30.0",
     "pyphen>=0.17.2",
     "python-docx>=1.1.2",
     "python-dotenv>=1.1.0",
@@ -172,12 +165,17 @@ dependencies = [
     "zstandard>=0.23.0",
 ]
 
+[project.urls]
+Homepage = "https://gptr.dev"
+Documentation = "https://docs.gptr.dev"
+Repository = "https://github.com/assafelovic/gpt-researcher"
+Changelog = "https://github.com/assafelovic/gpt-researcher/releases"
+
 [project.optional-dependencies]
 test = [
-    "pytest>=8.0",
+    "pytest>=8.0,<9.3",
     "pytest-asyncio>=0.24",
     "pytest-timeout>=2.3",
-    "pytest-forked>=1.6",
 ]
 requirements-txt = [
     "ag2[openai]>=0.11.2",

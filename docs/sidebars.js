@@ -24,6 +24,7 @@
         'gpt-researcher/getting-started/cli',
         'gpt-researcher/getting-started/getting-started-with-docker',
         'gpt-researcher/getting-started/linux-deployment',
+        'gpt-researcher/getting-started/deploy-on-render',
       ]
     },
     {
@@ -40,6 +41,7 @@
         'gpt-researcher/gptr/image_generation',
         'gpt-researcher/gptr/ai-development',
         'gpt-researcher/gptr/config',
+        'gpt-researcher/gptr/costs',
         'gpt-researcher/gptr/context-filter',
         'gpt-researcher/gptr/scraping',
         'gpt-researcher/gptr/querying-the-backend',
@@ -84,7 +86,8 @@
       items: [
         'gpt-researcher/handling-logs/all-about-logs',
         'gpt-researcher/handling-logs/simple-logs-example',
-        'gpt-researcher/handling-logs/langsmith-logs'
+        'gpt-researcher/handling-logs/langsmith-logs',
+        'gpt-researcher/handling-logs/research-observer'
         ]
     },
     {

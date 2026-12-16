@@ -1,0 +1,109 @@
+const LINK_START = /\[([^\]]+)\]\((https?:\/\/)/y;
+
+interface Link {
+  label: string;
+  url: string;
+  end: number;
+}
+
+// A page name like Mercury_(planet) has its own closing parenthesis before the link's.
+function readLink(markdown: string, start: number): Link | undefined {
+  LINK_START.lastIndex = start;
+  const match = LINK_START.exec(markdown);
+  if (!match) return;
+
+  const urlStart = LINK_START.lastIndex - match[2].length;
+  let depth = 1;
+  for (let i = LINK_START.lastIndex; i < markdown.length; i++) {
+    const ch = markdown[i];
+    if (/\s/.test(ch)) return;
+    if (ch === '\\' && /[\\()]/.test(markdown[i + 1])) {
+      i++;
+    } else if (ch === '(') {
+      depth++;
+    } else if (ch === ')' && --depth === 0) {
+      if (i === LINK_START.lastIndex) return;
+      const url = markdown.slice(urlStart, i).replace(/\\([\\()])/g, '$1');
+      return { label: match[1], url, end: i + 1 };
+    }
+  }
+}
+
+function* citationGroups(markdown: string) {
+  const opening = /\s*\(\s*(?=\[)/g;
+  const separator = /\s*(\)|[;,]\s*)/y;
+  let match;
+  while ((match = opening.exec(markdown))) {
+    const links: Link[] = [];
+    let link = readLink(markdown, opening.lastIndex);
+    while (link) {
+      links.push(link);
+      separator.lastIndex = link.end;
+      const next = separator.exec(markdown);
+      if (!next) break;
+      if (next[1] === ')') {
+        opening.lastIndex = separator.lastIndex;
+        yield { start: match.index, end: opening.lastIndex, links };
+        break;
+      }
+      link = readLink(markdown, separator.lastIndex);
+    }
+  }
+}
+
+/** Identifies a page regardless of protocol, `www.`, fragment or trailing slash. */
+export function sourceKey(url: string): string {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+    return `${host}${u.pathname.replace(/\/+$/, '')}${u.search}`;
+  } catch {
+    return url;
+  }
+}
+
+/** URLs the report cites, in the order they first appear. */
+export function citedUrls(markdown: string): string[] {
+  const seen = new Map<string, string>();
+  for (let i = 0; i < markdown.length; i++) {
+    if (markdown[i] !== '[') continue;
+    const link = readLink(markdown, i);
+    if (!link) continue;
+    i = link.end - 1;
+    const { url } = link;
+    const key = sourceKey(url);
+    if (!seen.has(key)) seen.set(key, url);
+  }
+  return Array.from(seen.values());
+}
+
+/** How often each source is cited inline, keyed by `sourceKey`. Links in the reference list do not count. */
+export function citationCounts(markdown: string): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const { links } of citationGroups(markdown)) {
+    for (const { url } of links) {
+      const key = sourceKey(url);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  }
+  return counts;
+}
+
+/**
+ * Turns the writer's inline citations, e.g. `([Diaz, 2026](https://...))`,
+ * into numbered marks that point at the run's source list.
+ */
+export function numberCitations(markdown: string, numberFor: (url: string) => number | undefined): string {
+  let result = '';
+  let offset = 0;
+  for (const { start, end, links } of citationGroups(markdown)) {
+    const marks = links.map(({ label, url }) => {
+      const n = numberFor(url);
+      const safeLabel = label.replace(/"/g, '&quot;');
+      return `<a class="cite" href="${url}" data-cite="${n ?? ''}" data-label="${safeLabel}" aria-label="Source ${n ?? ''}: ${safeLabel}">${n ?? '•'}</a>`;
+    });
+    result += markdown.slice(offset, start) + `<sup class="cites">${marks.join('')}</sup>`;
+    offset = end;
+  }
+  return result + markdown.slice(offset);
+}

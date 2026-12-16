@@ -3,7 +3,7 @@
 ### How do I get started?
 It really depends on what you're aiming for. 
 
-If you're looking to connect your AI application to the internet with Tavily tailored API, check out the [Tavily API](https://docs.tavily.com/docs/tavily-api/introductionn) documentation. 
+If you're looking to connect your AI application to the internet with Tavily tailored API, check out the [Tavily API](https://docs.tavily.com/documentation/api-reference/introduction) documentation. 
 If you're looking to build and deploy our open source autonomous research agent GPT Researcher, please see [GPT Researcher](/docs/gpt-researcher/getting-started/introduction) documentation.
 You can also check out demos and examples for inspiration [here](/docs/examples/examples).
 
@@ -17,7 +17,7 @@ To learn more about GPT Researcher, check out the [documentation page](/docs/gpt
 
 ### How much does each research run cost?
 
-A research task using GPT Researcher costs around $0.01 per a single run (for GPT-4 usage). We're constantly optimizing LLM calls to reduce costs and improve performance. 
+It depends on the models you configure and the report type. With the default models and settings (measured November 2026), a standard research report costs about \$0.08 and takes about a minute, and a [deep research](/docs/gpt-researcher/gptr/deep_research) run costs about \$1.30 and takes 7–12 minutes. Search API usage (such as Tavily) is billed separately. Every run tracks its own LLM spend, so you can check the exact cost with `researcher.get_costs()` after it finishes. See [Costs](/docs/gpt-researcher/gptr/costs) for the full breakdown and ways to lower it.
 
 ### How do you ensure the report is factual and accurate?
 

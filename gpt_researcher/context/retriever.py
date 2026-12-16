@@ -13,6 +13,11 @@ from langchain_core.retrievers import BaseRetriever
 _MAX_CONTENT_CHARS = int(os.environ.get("MAX_CONTENT_CHARS", 50000))
 
 
+def page_content_for_embedding(page: dict) -> str:
+    """Limit the text to embed, treating failed scrapes with raw_content=None as empty."""
+    return (page.get("raw_content") or "")[:_MAX_CONTENT_CHARS]
+
+
 class SearchAPIRetriever(BaseRetriever):
     """Search API retriever."""
     pages: List[Dict] = []
@@ -23,13 +28,10 @@ class SearchAPIRetriever(BaseRetriever):
 
         docs = [
             Document(
-                # ``raw_content`` may be explicitly None (the scraper sets it to
-                # None for pages that failed to scrape), and slicing None raises
-                # TypeError. Coerce to a string before truncating.
-                page_content=(page.get("raw_content") or "")[:_MAX_CONTENT_CHARS],
+                page_content=page_content_for_embedding(page),
                 metadata={
                     "title": page.get("title", ""),
-                    "source": page.get("url", ""),
+                    "source": page.get("source") or page.get("url") or "",
                 },
             )
             for page in self.pages

@@ -24,7 +24,7 @@ async def test_stops_when_all_query_processors_return_none():
         websocket=None,
         tone=None,
         headers={},
-        visited_urls=set(),
+        visited_urls=set(), query_domains=[],
         mcp_configs=None,
         mcp_strategy=None,
     )

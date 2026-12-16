@@ -34,7 +34,7 @@ def _normalize_sub_queries(parsed: Any, fallback_query: str) -> List[str]:
     if not isinstance(parsed, list):
         parsed = []
 
-    queries = [str(item).strip() for item in parsed if str(item).strip()]
+    queries = [item.strip() for item in parsed if isinstance(item, str) and item.strip()]
     if not queries and fallback_query.strip():
         return [fallback_query.strip()]
     return queries
@@ -153,7 +153,10 @@ async def generate_sub_queries(
                 **kwargs
             )
 
-    return _normalize_sub_queries(json_repair.loads(response), query)
+    queries = _normalize_sub_queries(json_repair.loads(response), query)
+    # The prompt asks for max_iterations queries, but a model can return more, and
+    # every query becomes a concurrent search. Enforce the configured limit here.
+    return list(dict.fromkeys(queries))[: max(1, cfg.max_iterations or 3)]
 
 async def plan_research_outline(
     query: str,

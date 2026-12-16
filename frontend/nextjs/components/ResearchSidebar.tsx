@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { ResearchHistoryItem } from '../types/data';
 import { formatDistanceToNow } from 'date-fns';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, MotionStyle } from 'framer-motion';
 
 interface ResearchSidebarProps {
   history: ResearchHistoryItem[];
@@ -96,7 +96,7 @@ const ResearchSidebar: React.FC<ResearchSidebarProps> = ({
         style={{
           '--sidebar-width': 'min(300px, 85vw)',
           '--sidebar-min-width': '12px'
-        } as React.CSSProperties}
+        } as MotionStyle}
       >
         {/* Sidebar content */}
         <div 
@@ -201,7 +201,7 @@ const ResearchSidebar: React.FC<ResearchSidebarProps> = ({
                         >
                           
                           <Link
-                            href={`/research/${item.id}`}
+                            href={`/classic/research/${item.id}`}
                             className="block w-full text-left p-3 sm:p-4 pr-10 min-h-[56px] relative"
                             onClick={(e) => {
                               // Only prevent default if we're just closing the sidebar
