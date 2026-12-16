@@ -108,7 +108,7 @@ export HELVE_API_KEY="your-helve-api-key"
 Create an API key at [helve.dev](https://helve.dev). Optional settings:
 
 - `HELVE_SEARCH_PROVIDER`: `auto` (default), `fusion`, `tavily`, `exa`, `brave`,
-  or `serper` (also configurable per request via `helve_provider` in `headers`).
+  or `serper`.
 - Combine with a built-in retriever, e.g. `RETRIEVER=helve,duckduckgo`.
 
 Domains in `query_domains` are passed as `include_domains`. Each result returns
