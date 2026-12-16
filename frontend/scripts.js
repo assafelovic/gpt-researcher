@@ -41,6 +41,11 @@ const GPTResearcher = (() => {
       return false;
     });
 
+    const stopButton = document.getElementById('stopButton');
+    if (stopButton) {
+      stopButton.addEventListener('click', stopResearch);
+    }
+
     document
       .getElementById('copyToClipboard')
       .addEventListener('click', copyToClipboard)
@@ -776,6 +781,40 @@ const GPTResearcher = (() => {
     }
   };
 
+  // While a run is active, "Begin Research" is disabled and "Stop" is shown,
+  // so a run always ends in a state where the user can start a new one.
+  const setRunControls = (running) => {
+    const submitButton = document.getElementById('submitButton');
+    if (submitButton) {
+      submitButton.disabled = running;
+    }
+    const stopButton = document.getElementById('stopButton');
+    if (stopButton) {
+      stopButton.style.display = running ? 'inline-block' : 'none';
+      stopButton.disabled = false;
+    }
+  };
+
+  const stopResearch = () => {
+    if (!isResearchActive) return;
+    const stopButton = document.getElementById('stopButton');
+    if (stopButton) {
+      stopButton.disabled = true;
+    }
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      // The server cancels the run and replies with a "stopped" log, which
+      // moves the UI to the stopped state (see onmessage).
+      socket.send('stop');
+      document.getElementById('status').innerHTML = 'Stopping...';
+      return;
+    }
+    // No open connection: closing the socket already ends the run server-side.
+    dispose_socket?.();
+    dispose_socket = null;
+    addAgentResponse({ output: '⏹️ Research stopped.' });
+    updateState('stopped');
+  };
+
   const startResearch = () => {
     document.getElementById('output').innerHTML = ''
     document.getElementById('reportContainer').innerHTML = ''
@@ -873,6 +912,18 @@ const GPTResearcher = (() => {
           displaySubQuestions(data.metadata)
         }
         addAgentResponse(data)
+        // A failed or stopped run sends no "path" message, so these logs are
+        // what ends it (the Next.js app treats logs/error the same way).
+        if (data.content === 'error' && isResearchActive) {
+          updateState('error')
+        } else if (data.content === 'stopped' && isResearchActive) {
+          updateState('stopped')
+        }
+      } else if (data.type === 'error') {
+        addAgentResponse(data)
+        if (isResearchActive) {
+          updateState('error')
+        }
       } else if (data.type === 'images') {
         console.log("Received images:", data);  // Debug log
         displaySelectedImages(data)
@@ -1192,6 +1243,7 @@ const GPTResearcher = (() => {
         status = 'Research in progress...'
         setReportActionsStatus('disabled')
         isResearchActive = true;
+        setRunControls(true);
         // Make the research icon spin
         updateResearchIcon(true);
         // Hide chat container during research
@@ -1214,6 +1266,7 @@ const GPTResearcher = (() => {
         status = 'Research finished!'
         setReportActionsStatus('enabled')
         isResearchActive = false;
+        setRunControls(false);
         // Stop the research icon spinning
         updateResearchIcon(false);
 
@@ -1251,13 +1304,22 @@ const GPTResearcher = (() => {
         status = 'Research failed!'
         setReportActionsStatus('disabled')
         isResearchActive = false;
+        setRunControls(false);
         // Stop the research icon spinning
+        updateResearchIcon(false);
+        break
+      case 'stopped':
+        status = 'Research stopped.'
+        setReportActionsStatus('disabled')
+        isResearchActive = false;
+        setRunControls(false);
         updateResearchIcon(false);
         break
       case 'initial':
         status = ''
         setReportActionsStatus('hidden')
         isResearchActive = false;
+        setRunControls(false);
         // Make sure the research icon is not spinning initially
         updateResearchIcon(false);
         // Hide the copy button in the header
@@ -1848,6 +1910,9 @@ const GPTResearcher = (() => {
     if (reconnectAttempts >= maxReconnectAttempts) {
       console.error(`Failed to reconnect after ${maxReconnectAttempts} attempts`);
       addChatMessage(`Unable to reconnect after ${maxReconnectAttempts} attempts. Please refresh the page.`, false);
+      if (isResearchActive) {
+        updateState('error');
+      }
       return false;
     }
 
@@ -2459,6 +2524,7 @@ const GPTResearcher = (() => {
   return {
     init,
     startResearch,
+    stopResearch,
     addTag,
     copyToClipboard,
     displaySelectedImages,
