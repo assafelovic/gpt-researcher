@@ -174,7 +174,33 @@ def _extract_anthropic_usage(
             return parsed
 
     usage = _mapping_to_dict(usage_metadata)
-    return _from_usage(usage)
+    parsed = _from_usage(usage)
+    if (
+        parsed is None
+        or "cache_read_input_tokens" in usage
+        or "cache_creation_input_tokens" in usage
+    ):
+        return parsed
+
+    # LangChain stream chunks include cache reads and writes in the input total.
+    details = _mapping_to_dict(usage.get("input_token_details"))
+    if not details:
+        return parsed
+
+    read = details.get("cache_read") or 0
+    created = details.get("cache_creation") or 0
+    five_min = details.get("ephemeral_5m_input_tokens") or 0
+    one_hour = details.get("ephemeral_1h_input_tokens") or 0
+    if not all(type(n) is int and n >= 0 for n in (read, created, five_min, one_hour)):
+        return parsed
+
+    # LangChain can report writes by cache lifetime instead of a single count.
+    created = five_min + one_hour or created
+    if read + created <= parsed["input_tokens"]:
+        parsed["input_tokens"] -= read + created
+        parsed["cache_read_input_tokens"] = read
+        parsed["cache_creation_input_tokens"] = created
+    return parsed
 
 
 def _get_anthropic_pricing(model_name: str) -> tuple[float, float] | None:

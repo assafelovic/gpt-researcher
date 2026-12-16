@@ -22,7 +22,7 @@ The agent can produce detailed, factual and unbiased research reports, with cust
 
 ## Architecture
 The main idea is to run "planner" and "execution" agents, whereas the planner generates questions to research, and the execution agents seek the most related information based on each generated research question. Finally, the planner filters and aggregates all related information and creates a research report. <br /> <br /> 
-The agents use a fast model for summarizing, a reasoning model for planning and a smart model for writing (by default `gpt-5.4-mini`, `gpt-5.4` and `gpt-6-sol`). We optimize for costs using each only when necessary. **The average research task takes about a minute to complete, and costs ~$0.08.**
+The agents use a reasoning model for planning and a smart model for writing (by default `gpt-5.4` and `gpt-6-sol`), plus a fast model (`gpt-5.4-mini`) for light tasks such as planning images. We optimize for costs using each only when necessary. **The average research task takes about a minute to complete, and costs ~$0.08.** See [Costs](/docs/gpt-researcher/gptr/costs) for every report type, where the money goes and how to spend less.
 
 <div align="center">
 <img align="center" height="600" src="https://github.com/assafelovic/gpt-researcher/assets/13554167/4ac896fd-63ab-4b77-9688-ff62aafcc527" />
@@ -37,7 +37,7 @@ More specifically:
 * Finally, filter and aggregate all summarized sources and generate a final research report.
 
 ## Demo
-<iframe height="400" width="700" src="https://github.com/assafelovic/gpt-researcher/assets/13554167/a00c89a6-a295-4dd0-b58d-098a31c40fda" frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+<iframe title="GPT Researcher demo" width="700" style={{maxWidth: "100%", aspectRatio: "7 / 4"}} src="https://github.com/assafelovic/gpt-researcher/assets/13554167/a00c89a6-a295-4dd0-b58d-098a31c40fda" frameBorder="0" allow="autoplay; encrypted-media" allowFullScreen></iframe>
 
 ## Tutorials
  - [Video Tutorial Series](https://www.youtube.com/playlist?list=PLUGOUZPIB0F-qv6MvKq3HGr0M_b3U2ATv)

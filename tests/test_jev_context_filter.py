@@ -86,6 +86,50 @@ def _transport(responses):
 OK = {"answers": {"usefulness": {"type": "score", "score": 2.5}}, "usage": {"input_tokens": 42}}
 
 
+@pytest.mark.parametrize("failure", ["http", "cancelled_chunk", "cancel_during_cleanup"])
+async def test_rank_drains_requests_before_closing_session(monkeypatch, failure):
+    monkeypatch.setenv("JEV_CONCURRENCY", "2")
+    started = asyncio.Event()
+    release = asyncio.Event()
+    requests = []
+    closed_during_cleanup = []
+
+    async def handler(request):
+        if json.loads(request.content)["state"] == "slow":
+            requests.append(asyncio.current_task())
+            started.set()
+            try:
+                await release.wait()
+            finally:
+                if failure == "cancel_during_cleanup":
+                    ranking.cancel()
+                await asyncio.sleep(0)
+                closed_during_cleanup.append(http.is_closed)
+            return httpx.Response(200, json=OK)
+        await started.wait()
+        if failure == "cancelled_chunk":
+            raise asyncio.CancelledError
+        return httpx.Response(400, json={})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = JevClient(api_key="test")
+    monkeypatch.setattr(client, "session", lambda: http)
+    compressor = JevContextCompressor([], client=client)
+    chunks = [SimpleNamespace(page_content=name) for name in ("slow", "fail")]
+    monkeypatch.setattr(compressor, "_chunks", lambda: chunks)
+
+    ranking = asyncio.create_task(compressor.rank("q"))
+    try:
+        error = JevError if failure == "http" else asyncio.CancelledError
+        with pytest.raises(error):
+            await asyncio.wait_for(ranking, timeout=5)
+        assert closed_during_cleanup == [False]
+        assert http.is_closed
+    finally:
+        release.set()
+        await asyncio.gather(*requests, return_exceptions=True)
+
+
 def _score_with(transport, monkeypatch):
     real_sleep = asyncio.sleep
     monkeypatch.setattr(jev_filter.asyncio, "sleep", lambda s: real_sleep(0))

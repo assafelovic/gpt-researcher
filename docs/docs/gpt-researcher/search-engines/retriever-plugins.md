@@ -22,6 +22,7 @@ Install them in the same Python environment as GPT Researcher.
 | --- | --- | --- |
 | Autom | [`gpt-researcher-autom`](https://pypi.org/project/gpt-researcher-autom/) | [automdev/gpt-researcher-autom](https://github.com/automdev/gpt-researcher-autom) · [Issues](https://github.com/automdev/gpt-researcher-autom/issues) |
 | cloro | [`gpt-researcher-cloro`](https://pypi.org/project/gpt-researcher-cloro/) | [cloro-dev/gpt-researcher-cloro](https://github.com/cloro-dev/gpt-researcher-cloro) · [Issues](https://github.com/cloro-dev/gpt-researcher-cloro/issues) |
+| DeepSeek | [`gpt-researcher-deepseek`](https://github.com/SSStray/gpt-researcher-deepseek/tree/v0.1.0) | [SSStray/gpt-researcher-deepseek](https://github.com/SSStray/gpt-researcher-deepseek) · [Issues](https://github.com/SSStray/gpt-researcher-deepseek/issues) |
 | Helve | [`gpt-researcher-helve`](https://pypi.org/project/gpt-researcher-helve/) | [helve-dev/gpt-researcher-helve](https://github.com/helve-dev/gpt-researcher-helve) · [Issues](https://github.com/helve-dev/gpt-researcher-helve/issues) |
 | Keenable | [`gpt-researcher-keenable`](https://pypi.org/project/gpt-researcher-keenable/) | [PyPI project page](https://pypi.org/project/gpt-researcher-keenable/) |
 | Piloterr | [`gpt-researcher-piloterr`](https://pypi.org/project/gpt-researcher-piloterr/) | [piloterr/gpt-researcher-piloterr](https://github.com/piloterr/gpt-researcher-piloterr) · [Issues](https://github.com/piloterr/gpt-researcher-piloterr/issues) |
@@ -57,17 +58,18 @@ for details. API access and integration support are provided by Autom.
 ### cloro
 
 [cloro](https://cloro.dev) returns live Google and Bing results and AI answers with their
-sources. The package registers four retrievers:
+sources. The package registers five retrievers:
 
 - `cloro`: Google organic results (about 10 per search). GPT Researcher scrapes each page.
 - `cloro_bing`: Bing organic results (one page per search). GPT Researcher scrapes each page.
 - `cloro_aimode`: the Google AI Mode answer under `raw_content`, then the sources it cites.
 - `cloro_bing_aimode`: the Bing AI Mode answer under `raw_content`, then the sources it cites.
+- `cloro_meta_ai`: the Meta AI answer under `raw_content`, then the sources it cites.
 
 ```bash
 pip install gpt-researcher-cloro
 export CLORO_API_KEY="your-cloro-key"
-export RETRIEVER=cloro            # or cloro_bing, cloro_aimode, cloro_bing_aimode
+export RETRIEVER=cloro            # or cloro_bing, cloro_aimode, cloro_bing_aimode, cloro_meta_ai
 ```
 
 Get an API key at [dashboard.cloro.dev](https://dashboard.cloro.dev/api-keys). `CLORO_COUNTRY`
@@ -75,6 +77,20 @@ sets the country (default `US`). Each search is one cloro request and costs cred
 user's cloro plan. Requires GPT Researcher 0.16.1+. See the
 [plugin README](https://github.com/cloro-dev/gpt-researcher-cloro#readme) for the result
 shapes and limits. Support is provided by the plugin maintainer.
+
+### DeepSeek
+
+The `deepseek` retriever uses the [DeepSeek Web Search API](https://api-docs.deepseek.com/guides/search/).
+It returns the original source URLs so GPT Researcher can fetch the pages and cite them in reports.
+Install the plugin in the same Python environment as GPT Researcher (Python 3.12+, GPT Researcher 0.16.1+).
+
+```bash
+python -m pip install "gpt-researcher-deepseek @ git+https://github.com/SSStray/gpt-researcher-deepseek.git@v0.1.0"
+export RETRIEVER=deepseek
+export DEEPSEEK_API_KEY="your-deepseek-api-key"
+```
+
+DeepSeek accepts up to 128 characters per query, including any `site:` filters supplied through `query_domains`.
 
 ### Helve
 

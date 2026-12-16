@@ -794,13 +794,27 @@ class Granite3PromptFamily(PromptFamily):
 
     @classmethod
     def join_local_web_documents(cls, docs_context: str | list, web_context: str | list) -> str:
-        """Joins local web documents using Granite's preferred format"""
-        if isinstance(docs_context, str) and docs_context.startswith(cls._DOCUMENTS_PREFIX):
-            docs_context = docs_context[len(cls._DOCUMENTS_PREFIX):]
-        if isinstance(web_context, str) and web_context.endswith(cls._DOCUMENTS_SUFFIX):
-            web_context = web_context[:-len(cls._DOCUMENTS_SUFFIX)]
-        all_documents = "\n\n".join([docs_context, web_context])
-        return "".join([cls._DOCUMENTS_PREFIX, all_documents, cls._DOCUMENTS_SUFFIX])
+        """Keep existing Granite document blocks intact across hybrid passes."""
+        contexts = [text for text in (docs_context, web_context) if text]
+        if not contexts:
+            return ""
+
+        def is_formatted(text: str | list) -> bool:
+            if not isinstance(text, str):
+                return False
+            # An MCP-only query can precede the first document block, and
+            # citations can follow the last one.
+            start = 0 if text.startswith(cls._DOCUMENTS_PREFIX) else text.find(
+                "* " + cls._DOCUMENTS_PREFIX + "Document "
+            )
+            return start >= 0 and text.find(cls._DOCUMENTS_SUFFIX, start) >= 0
+
+        def wrap(text: str) -> str:
+            return cls._DOCUMENTS_PREFIX + text + cls._DOCUMENTS_SUFFIX
+
+        if not any(is_formatted(text) for text in contexts):
+            return wrap("\n\n".join(contexts))
+        return "\n\n".join(text if is_formatted(text) else wrap(text) for text in contexts)
 
 
 class Granite33PromptFamily(PromptFamily):
@@ -815,7 +829,10 @@ class Granite33PromptFamily(PromptFamily):
         doc_content = doc.page_content
         if title := doc.metadata.get("title"):
             doc_content = f"Title: {title}\n{doc_content}"
-        return doc_content.strip()
+        # Only trim surrounding line breaks: strip() would also remove
+        # first-line indentation, changing indentation-sensitive content
+        # (e.g. YAML) in untitled documents.
+        return doc_content.strip("\r\n")
 
     @classmethod
     def pretty_print_docs(cls, docs: list[Document], top_n: int | None = None) -> str:
