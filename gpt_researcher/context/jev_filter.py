@@ -35,11 +35,6 @@ SYSTEMONE_PATH = "/systemone"
 #: USD per million input tokens; output tokens are free.
 JEV_INPUT_PRICE_PER_MTOK = 0.042
 
-try:
-    USER_AGENT = f"gpt-researcher/{version('gpt-researcher')}"
-except PackageNotFoundError:  # run from a source checkout without installing the package
-    USER_AGENT = "gpt-researcher"
-
 RELEVANCE_LEVELS = [
     "Unrelated to the question",
     "Same topic, but does not help answer the question",
@@ -58,6 +53,14 @@ def _concurrency() -> asyncio.Semaphore:
     if loop not in _SEMAPHORES:
         _SEMAPHORES[loop] = asyncio.Semaphore(int(os.environ.get("JEV_CONCURRENCY", "64")))
     return _SEMAPHORES[loop]
+
+
+def _user_agent() -> str:
+    """``gpt-researcher/<version>``, or the bare name when the package isn't installed (e.g. Docker)."""
+    try:
+        return f"gpt-researcher/{version('gpt-researcher')}"
+    except PackageNotFoundError:
+        return "gpt-researcher"
 
 
 class JevError(RuntimeError):
@@ -88,6 +91,7 @@ class JevClient:
         self.timeout = timeout
         self.max_retries = max_retries
         self.input_tokens = 0
+        self.user_agent = _user_agent()
 
     def session(self) -> httpx.AsyncClient:
         """HTTP session shared by one batch of scoring calls."""
@@ -106,7 +110,7 @@ class JevClient:
                 }
             },
         }
-        headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": USER_AGENT}
+        headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": self.user_agent}
         for attempt in range(self.max_retries + 1):
             async with _concurrency():
                 try:

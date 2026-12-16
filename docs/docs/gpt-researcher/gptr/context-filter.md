@@ -41,17 +41,18 @@ Jev is a *System One* model: instead of generating text, it answers typed questi
 
 The base URL defaults to `https://api.typesafe.ai/v1`; `/systemone` is appended. Set `TYPESAFE_BASE_URL` to point at a self-hosted or proxied deployment, matching the `OPENAI_BASE_URL` convention (include the path up to `/v1`).
 
-Other providers that serve the same System One API work through the same settings. Set `JEV_MODEL` to one of their models, since `jev-latest` is TypeSafe's. For example, [Drex](https://nace.ai) by Nace, with an API key from the [Nace console](https://console.nace.ai/dashboard):
+Another provider that serves the same System One API works through the same settings. Set `JEV_MODEL` to one of its models as well, since `jev-latest` is TypeSafe's:
 
 ```bash
-export TYPESAFE_API_KEY=...
-export TYPESAFE_BASE_URL=https://console.nace.ai/v1
-export JEV_MODEL=drex-latest
+export TYPESAFE_API_KEY=<provider key>
+export TYPESAFE_BASE_URL=https://systemone.example.com/v1
+export JEV_MODEL=<provider model>
 ```
 
 ```http
 POST https://api.typesafe.ai/v1/systemone
 Authorization: Bearer $TYPESAFE_API_KEY
+User-Agent: gpt-researcher/<version>
 
 {
   "state": "<the 1,000-character chunk>",
