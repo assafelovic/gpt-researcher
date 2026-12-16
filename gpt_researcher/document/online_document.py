@@ -70,7 +70,11 @@ class OnlineDocumentLoader:
                             return []
 
                         content = await response.read()
-                        extension = self._get_extension(current_url) or self._get_extension(url)
+                        extension = self._get_extension(current_url)
+                        # A redirect to a download handler (e.g. download.php)
+                        # can still serve the original document type.
+                        if extension not in {".pdf", ".txt", ".doc", ".docx", ".pptx", ".csv", ".xls", ".xlsx", ".md"}:
+                            extension = self._get_extension(url)
                         with tempfile.NamedTemporaryFile(delete=False, suffix=extension) as tmp_file:
                             tmp_file.write(content)
                             tmp_file_path = tmp_file.name

@@ -56,6 +56,7 @@ def test_downloaded_document_cites_original_url(tmp_path, monkeypatch):
         ("https://example.com/download", "/notes.TXT?download=1#section"),
         ("https://example.com/download", "https://cdn.example.com/notes.txt"),
         ("https://example.com/notes.txt", "/download"),
+        ("https://example.com/notes.txt", "/download.php?id=7"),
     ],
 )
 def test_redirected_document_uses_available_extension(tmp_path, monkeypatch, url, target):
