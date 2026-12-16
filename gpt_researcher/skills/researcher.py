@@ -295,8 +295,20 @@ class ResearchConductor:
         new_search_urls = await self._get_new_urls(urls)
         self.logger.info(f"New URLs to process: {new_search_urls}")
 
-        scraped_content = await self.researcher.scraper_manager.browse_urls(new_search_urls)
-        self.logger.info(f"Scraped content from {len(scraped_content)} URLs")
+        # Detailed report sections can already have the parent's raw pages.
+        # Include only requested pages that aren't being fetched in this pass.
+        scraped_content = []
+        if self.researcher.report_type == ReportType.SubtopicReport.value:
+            visited = set(urls).difference(new_search_urls)
+            scraped_content = [
+                page for page in self.researcher.get_research_sources()
+                if page.get("url") in visited and page.get("raw_content")
+            ]
+        if new_search_urls:
+            scraped_content.extend(
+                await self.researcher.scraper_manager.browse_urls(new_search_urls)
+            )
+        self.logger.info(f"Collected content from {len(scraped_content)} URLs")
 
         if self.researcher.vector_store:
             self.researcher.vector_store.load(scraped_content)
