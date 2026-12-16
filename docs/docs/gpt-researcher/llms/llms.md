@@ -415,6 +415,7 @@ STRATEGIC_LLM=minimax_anthropic:MiniMax-M3.1-Flash
 ```
 
 Recommended models:
+- `MiniMax-M4`: choose this model explicitly on either MiniMax route. It supports text, image and video inputs, a 1,000,000-token context and up to 262,144 output tokens. Set `LLM_KWARGS='{"reasoning_effort":"xhigh"}'` to choose `low`, `medium`, `high`, `xhigh` or `max`. Requests without an effort use MiniMax’s `max` default. During tool calls, the original assistant message carries the model’s reasoning into the next request.
 - `MiniMax-M3.1-Flash` (default): 1,000,000-token context, up to 524,288 output tokens, adaptive thinking only.
 - `MiniMax-M3`: 1,000,000-token context; text, image, and video input; adaptive or disabled thinking.
 

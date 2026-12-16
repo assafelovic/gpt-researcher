@@ -139,6 +139,8 @@ SUPPORT_REASONING_EFFORT_MODELS = [
 ]
 
 class ReasoningEfforts(Enum):
+    Max = "max"
+    XHigh = "xhigh"
     High = "high"
     Medium = "medium"
     Low = "low"
@@ -398,7 +400,11 @@ class GenericLLMProvider:
 
             if "model" not in kwargs and "model_name" not in kwargs:
                 kwargs["model"] = MINIMAX_DEFAULT_MODEL
-            llm = ChatOpenAI(openai_api_base=get_minimax_base_url("openai"),
+            chat_class = ChatOpenAI
+            if (kwargs.get("model") or kwargs.get("model_name")) == "MiniMax-M4":
+                from gpt_researcher.llm_provider.minimax_openai import MiniMaxM4Chat
+                chat_class = MiniMaxM4Chat
+            llm = chat_class(openai_api_base=get_minimax_base_url("openai"),
                      openai_api_key=os.environ["MINIMAX_API_KEY"],
                      **kwargs
                 )
@@ -408,6 +414,10 @@ class GenericLLMProvider:
 
             if "model" not in kwargs and "model_name" not in kwargs:
                 kwargs["model"] = MINIMAX_DEFAULT_MODEL
+            if (kwargs.get("model") or kwargs.get("model_name")) == "MiniMax-M4" and "reasoning_effort" in kwargs:
+                effort = kwargs.pop("reasoning_effort")
+                if effort is not None:
+                    kwargs["output_config"] = {"effort": effort, **(kwargs.get("output_config") or {})}
             llm = ChatAnthropic(
                 base_url=get_minimax_base_url("anthropic"),
                 api_key=os.environ["MINIMAX_API_KEY"],
