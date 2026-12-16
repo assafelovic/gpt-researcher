@@ -65,6 +65,34 @@ def offline_report(monkeypatch):
     return researchers, document_loads
 
 
+def test_default_inputs_are_local_to_each_report(offline_report):
+    first = DetailedReport("First", "detailed_report", "web")
+    second = DetailedReport("Second", "detailed_report", "web")
+
+    first.source_urls.append("https://example.org/first")
+    first.document_urls.append("https://example.org/notes.txt")
+    first.query_domains.append("example.org")
+    first.subtopics.append({"task": "First only"})
+
+    for report in (second, DetailedReport("Third", "detailed_report", "web")):
+        assert report.source_urls == []
+        assert report.document_urls == []
+        assert report.query_domains == []
+        assert report.subtopics == []
+        assert report.gpt_researcher.source_urls == []
+        assert report.global_urls == set()
+
+
+def test_explicit_source_list_can_be_populated_after_construction(offline_report):
+    sources = []
+    report = DetailedReport("Topic", "detailed_report", "web", source_urls=sources)
+
+    sources.append("https://example.org/topic")
+
+    assert report.source_urls == sources
+    assert report.gpt_researcher.source_urls == sources
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "configuration", ["explicit", "environment", "defaults", "override"]
