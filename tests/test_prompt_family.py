@@ -7,7 +7,14 @@ import pytest
 import gpt_researcher.agent as agent_module
 from gpt_researcher.config.config import Config
 from gpt_researcher.config.variables.default import DEFAULT_CONFIG
-from gpt_researcher.prompts import PromptFamily, get_prompt_family, prompt_family_mapping
+from langchain_core.documents import Document
+
+from gpt_researcher.prompts import (
+    Granite33PromptFamily,
+    PromptFamily,
+    get_prompt_family,
+    prompt_family_mapping,
+)
 from gpt_researcher.utils.enum import PromptFamily as PromptFamilyEnum
 
 
@@ -60,3 +67,12 @@ def test_researcher_initializes_with_invalid_prompt_family(monkeypatch, tmp_path
 
     assert type(researcher.prompt_family) is PromptFamily
     assert researcher.prompt_family.cfg is researcher.cfg
+
+
+@pytest.mark.parametrize("metadata", [{}, {"title": "Settings"}])
+def test_granite33_preserves_first_line_indentation(metadata):
+    source = "    primary:\n    replicas: 2"
+    rendered = Granite33PromptFamily.pretty_print_docs(
+        [Document(page_content=source, metadata=metadata)]
+    )
+    assert source in rendered

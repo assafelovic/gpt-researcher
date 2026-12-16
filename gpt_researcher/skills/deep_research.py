@@ -260,6 +260,8 @@ class DeepResearchSkill:
         self.breadth = getattr(researcher.cfg, 'deep_research_breadth', 4)
         self.depth = getattr(researcher.cfg, 'deep_research_depth', 2)
         self.concurrency_limit = getattr(researcher.cfg, 'deep_research_concurrency', 2)
+        if self.concurrency_limit < 1:
+            raise ValueError("DEEP_RESEARCH_CONCURRENCY must be at least 1")
         self.websocket = researcher.websocket
         self.tone = researcher.tone
         self.config_path = researcher.cfg.config_path if hasattr(researcher.cfg, 'config_path') else None
@@ -312,6 +314,7 @@ class DeepResearchSkill:
                 results = await get_search_results(
                     query,
                     retriever,
+                    query_domains=self.researcher.query_domains,
                     researcher=self.researcher
                 )
                 all_search_results.extend(results)
@@ -458,6 +461,7 @@ Return ONLY a JSON object using this exact schema:
                         config_path=self.config_path,
                         headers=self.headers,
                         visited_urls=self.visited_urls,
+                        query_domains=self.researcher.query_domains,
                         # Propagate MCP configuration to nested researchers
                         mcp_configs=self.researcher.mcp_configs,
                         mcp_strategy=self.researcher.mcp_strategy

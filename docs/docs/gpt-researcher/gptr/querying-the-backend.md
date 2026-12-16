@@ -104,3 +104,41 @@ async function main() {
   console.log('Response:', response);
 }
 ```
+
+## Ask follow-up questions about a saved report
+
+For a trusted local client, send **only the new user message** on each turn.
+The backend loads the saved conversation, adds the report context as a system
+message for the model, and saves your question and the assistant's reply.
+Resending the history duplicates those turns.
+
+Replace `REPORT_ID` with the ID of a report saved on your backend. Ask the
+first question with a JSON body containing `role` and `content`.
+
+```bash
+chat_url="http://localhost:8000/api/reports/REPORT_ID/chat"
+curl -sS "$chat_url" -H 'Content-Type: application/json' \
+  -d '{"role":"user","content":"What is the main finding?"}'
+```
+
+When the response has `"success": true`, read the answer from `response.content`.
+Send the follow-up to the same URL, then use GET to read `chatMessages`.
+
+```bash
+curl -sS "$chat_url" -H 'Content-Type: application/json' \
+  -d '{"role":"user","content":"Which sources support it?"}'
+curl -sS "$chat_url"
+```
+
+If the conversation started empty and both questions succeeded, the four
+saved roles are `user`, `assistant`, `user`, `assistant`. The system message
+is added for each model call and stays out of the saved history.
+
+The route does not reject unsupported roles up front. The tool-enabled chat
+path skips messages with roles other than `system`, `user`, and `assistant`
+when preparing model input. A successful POST can still save those skipped
+messages. The plain chat fallback receives the original roles and may fail.
+
+A missing report returns HTTP 404. If the chat call raises an exception,
+the POST can return HTTP 200 with an `error` field. Check the JSON before
+sending the next question.

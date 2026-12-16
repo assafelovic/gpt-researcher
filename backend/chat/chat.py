@@ -181,8 +181,13 @@ class ChatAgentWithMemory:
             try:
                 docs = self.retriever.invoke(user_message)
                 chunks = [str(getattr(d, "page_content", "") or "") for d in docs or []]
-                if any(chunks):
-                    return "\n\n".join(c for c in chunks if c)
+                # Whitespace-only chunks (e.g. a loader's "\n" for a page
+                # with no extractable text) carry no report content; treat
+                # them like empty results so the fallback below still runs
+                # instead of returning a blank report section.
+                chunks = [c for c in chunks if c.strip()]
+                if chunks:
+                    return "\n\n".join(chunks)
             except Exception as exc:  # noqa: BLE001 - retrieval must not break chat
                 logger.warning(f"Report retrieval failed, using the context filter: {exc}")
         try:
@@ -206,7 +211,7 @@ class ChatAgentWithMemory:
         except Exception as exc:  # noqa: BLE001 - chat must keep working
             logger.warning(f"Report context selection failed, using full report: {exc}")
             return self.report
-        return context or self.report
+        return context if context and context.strip() else self.report
 
     async def chat(self, messages, websocket=None):
         """Chat with configured LLM provider (supports OpenAI, Google Gemini, Anthropic, etc.)
