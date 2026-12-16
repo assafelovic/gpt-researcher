@@ -64,3 +64,13 @@ CURSOR_RULES.md
 
 # Local context filter benchmark inputs (scraped pages)
 /evals/context_filter/runs/
+
+# PDF fixtures for tests/pdf: kept locally, not committed
+tests/pdf/fixtures/*
+!tests/pdf/fixtures/.gitkeep
+# ...except the expectations for the public papers (fetch_fixtures.py) and the format example
+!tests/pdf/fixtures/expected.example.json
+!tests/pdf/fixtures/two-column-paper.expected.json
+!tests/pdf/fixtures/borderless-table.expected.json
+# Output written by tests/pdf/examples/load_document.py
+tests/pdf/examples/output/

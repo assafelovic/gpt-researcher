@@ -8,7 +8,7 @@ from .tavily_extract.tavily_extract import TavilyExtract
 from .firecrawl.firecrawl import FireCrawl
 from .scraper import Scraper
 
-PyMuPDFScraper = PDFScraper  # Backward-compatible name from before PyMuPDF was dropped. :-)
+PyMuPDFScraper = PDFScraper  # @TODO: Safe to remove. Backward-compatible name from before PyMuPDF was dropped. :-)
 
 __all__ = [
     "BeautifulSoupScraper",
