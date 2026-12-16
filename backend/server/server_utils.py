@@ -47,20 +47,35 @@ class CustomLogsHandler:
         sanitized_filename = sanitize_filename(f"task_{int(time.time())}_{task}")
         self.log_file = os.path.join("outputs", f"{sanitized_filename}.json")
         self.timestamp = datetime.now().isoformat()
-        # Initialize log file with metadata
+        # Initialize log file with metadata. A single research request
+        # creates two handlers for the same task (handle_start_command
+        # saves the query, then run_agent creates its own handler); when
+        # both land in the same second they resolve to the same file, so
+        # re-initializing here would wipe the saved query and any events
+        # already recorded. Preserve an existing valid log instead.
         os.makedirs("outputs", exist_ok=True)
-        with open(self.log_file, 'w') as f:
-            json.dump({
-                "timestamp": self.timestamp,
-                "events": [],
-                "content": {
-                    "query": "",
-                    "sources": [],
-                    "context": [],
-                    "report": "",
-                    "costs": 0.0
-                }
-            }, f, indent=2)
+        existing = None
+        if os.path.exists(self.log_file):
+            try:
+                with open(self.log_file, 'r') as f:
+                    existing = json.load(f)
+            except (OSError, ValueError):
+                existing = None
+        if not (isinstance(existing, dict)
+                and isinstance(existing.get("events"), list)
+                and isinstance(existing.get("content"), dict)):
+            with open(self.log_file, 'w') as f:
+                json.dump({
+                    "timestamp": self.timestamp,
+                    "events": [],
+                    "content": {
+                        "query": "",
+                        "sources": [],
+                        "context": [],
+                        "report": "",
+                        "costs": 0.0
+                    }
+                }, f, indent=2)
 
     async def send_json(self, data: Dict[str, Any]) -> None:
         """Store log data and send to websocket"""
