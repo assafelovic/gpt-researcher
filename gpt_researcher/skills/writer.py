@@ -256,6 +256,7 @@ class ReportGenerator:
             websocket=self.researcher.websocket,
             config=self.researcher.cfg,
             cost_callback=self.researcher.add_costs,
+            research_budget_exceeded=getattr(self.researcher, "is_budget_exceeded", None),
             prompt_family=self.researcher.prompt_family,
             **self.researcher.kwargs
         )
