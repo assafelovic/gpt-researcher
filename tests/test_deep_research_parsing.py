@@ -415,4 +415,3 @@ def test_research_plan_only_uses_nonempty_string_questions():
         "questions": [None, 42, {"question": "not a string"}, "  What next?  ", "  "],
     })
     assert parse_follow_up_questions_response(response, num_questions=1) == ["What next?"]
-
