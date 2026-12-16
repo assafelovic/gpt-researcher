@@ -18,11 +18,14 @@ from .draft_review import (
 class EditorAgent:
     """Agent responsible for editing and managing code."""
 
-    def __init__(self, websocket=None, stream_output=None, tone=None, headers=None):
+    def __init__(self, websocket=None, stream_output=None, tone=None, headers=None,
+                 mcp_configs=None, mcp_strategy=None):
         self.websocket = websocket
         self.stream_output = stream_output
         self.tone = tone
         self.headers = headers or {}
+        self.mcp_configs = mcp_configs
+        self.mcp_strategy = mcp_strategy
 
     async def plan_research(self, research_state: Dict[str, any]) -> Dict[str, any]:
         """
@@ -123,7 +126,8 @@ class EditorAgent:
     def _initialize_agents(self) -> Dict[str, any]:
         """Initialize the research, reviewer, and reviser skills."""
         return {
-            "research": ResearchAgent(self.websocket, self.stream_output, self.tone, self.headers),
+            "research": ResearchAgent(self.websocket, self.stream_output, self.tone, self.headers,
+                                      mcp_configs=self.mcp_configs, mcp_strategy=self.mcp_strategy),
             "reviewer": ReviewerAgent(self.websocket, self.stream_output, self.headers),
             "reviser": ReviserAgent(self.websocket, self.stream_output, self.headers),
         }

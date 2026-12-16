@@ -4,18 +4,22 @@ from .utils.views import print_agent_output
 
 
 class ResearchAgent:
-    def __init__(self, websocket=None, stream_output=None, tone=None, headers=None):
+    def __init__(self, websocket=None, stream_output=None, tone=None, headers=None,
+                 mcp_configs=None, mcp_strategy=None):
         self.websocket = websocket
         self.stream_output = stream_output
         self.headers = headers or {}
         self.tone = tone
+        self.mcp_configs = mcp_configs
+        self.mcp_strategy = mcp_strategy
 
     async def research(self, query: str, research_report: str = "research_report",
                        parent_query: str = "", verbose=True, source="web", tone=None, headers=None,
                        existing_headers=None):
         # Initialize the researcher
         researcher = GPTResearcher(query=query, report_type=research_report, parent_query=parent_query,
-                                   verbose=verbose, report_source=source, tone=tone, websocket=self.websocket, headers=self.headers)
+                                   verbose=verbose, report_source=source, tone=tone, websocket=self.websocket, headers=self.headers,
+                                   mcp_configs=self.mcp_configs, mcp_strategy=self.mcp_strategy)
         # Conduct research on the given query
         await researcher.conduct_research()
         # Write the report
