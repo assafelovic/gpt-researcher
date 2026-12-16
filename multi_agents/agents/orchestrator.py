@@ -54,8 +54,12 @@ class ChiefEditorAgent:
     def _initialize_agents(self):
         return {
             "writer": WriterAgent(self.websocket, self.stream_output, self.headers),
-            "editor": EditorAgent(self.websocket, self.stream_output, self.tone, self.headers),
-            "research": ResearchAgent(self.websocket, self.stream_output, self.tone, self.headers),
+            "editor": EditorAgent(self.websocket, self.stream_output, self.tone, self.headers,
+                                  mcp_configs=self.task.get("mcp_configs"),
+                                  mcp_strategy=self.task.get("mcp_strategy")),
+            "research": ResearchAgent(self.websocket, self.stream_output, self.tone, self.headers,
+                                      mcp_configs=self.task.get("mcp_configs"),
+                                      mcp_strategy=self.task.get("mcp_strategy")),
             "publisher": PublisherAgent(self.output_dir, self.websocket, self.stream_output, self.headers),
             "human": HumanAgent(self.websocket, self.stream_output, self.headers),
             "fact_checker": FactCheckerAgent(self.websocket, self.stream_output, self.headers),
