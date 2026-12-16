@@ -45,7 +45,7 @@ class DocumentLoader:
             tasks.append(self._load_document(file_path_str, file_extension))
 
         def add_path(p: Union[str, bytes, os.PathLike]):
-            p_str = os.fspath(p) if not isinstance(p, bytes) else os.fsdecode(p)
+            p_str = os.fsdecode(p)
             if os.path.isfile(p_str):
                 add_file(p_str)
             elif os.path.isdir(p_str):
