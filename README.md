@@ -348,7 +348,7 @@ We welcome contributions! See the [contributing guide](https://github.com/assafe
 
 Please check out our [roadmap](https://trello.com/b/3O7KBePw/gpt-researcher-roadmap) page and reach out to us via our [Discord community](https://discord.gg/QgZXvJAccX) if you're interested in joining our mission.
 
-Special thanks to key contributors [Rotem Weiss](https://github.com/rotemweiss57), [Elisha Kramer](https://github.com/ElishaKay), [Kelly Abbott](https://github.com/kga245), [Xian Zhang](https://github.com/xian0x5a), and [Bartok](https://github.com/Bartok9), and to everyone who has helped shape GPT Researcher.
+Special thanks to key contributors [Rotem Weiss](https://github.com/rotemweiss57), [Elisha Kramer](https://github.com/ElishaKay), and [Greg Alelov](https://github.com/gregdrizz), and to everyone who has helped shape GPT Researcher.
 
 <a href="https://github.com/assafelovic/gpt-researcher/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=assafelovic/gpt-researcher&max=1000" alt="GPT Researcher contributors" />
