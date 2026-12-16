@@ -74,6 +74,7 @@ class SourceCurator:
                 llm_provider=self.researcher.cfg.smart_llm_provider,
                 llm_kwargs=self.researcher.cfg.llm_kwargs,
                 cost_callback=self.researcher.add_costs,
+                research_budget_exceeded=getattr(self.researcher, "is_budget_exceeded", None),
             )
 
             # LLMs frequently wrap the JSON in ```json fences or add prose

@@ -56,6 +56,8 @@ class GPTResearcher:
         step_costs: Per-step cost breakdown dictionary.
     """
 
+    _budget_parent: Optional["GPTResearcher"] = None
+
     def __init__(
         self,
         query: str,
@@ -191,7 +193,12 @@ class GPTResearcher:
         # Pop max_cost from kwargs so it is accepted as a keyword option without
         # shifting existing positional parameters or leaking into LLM kwargs.
         max_cost = self.kwargs.pop("max_cost", None)
-        self.max_cost: float | None = self._resolve_max_cost(max_cost)
+        parent = self.kwargs.pop("_budget_parent", None)
+        if getattr(parent, "max_cost", None) is not None:
+            self._budget_parent = parent
+            self.max_cost = parent.max_cost
+        else:
+            self.max_cost = self._resolve_max_cost(max_cost)
         self._budget_exceeded_notified: bool = False
         self.log_handler = log_handler
         self.research_observer = research_observer
@@ -392,6 +399,9 @@ class GPTResearcher:
             "role": self.role
         })
 
+        if self.is_budget_exceeded():
+            return self.context
+
         # Handle deep research separately
         if self.report_type == ReportType.DeepResearch.value and self.deep_researcher:
             self._current_step = "deep_research"
@@ -407,6 +417,7 @@ class GPTResearcher:
                 cfg=self.cfg,
                 parent_query=self.parent_query,
                 cost_callback=self.add_costs,
+                research_budget_exceeded=self.is_budget_exceeded,
                 headers=self.headers,
                 prompt_family=self.prompt_family,
                 **self.kwargs,
@@ -422,7 +433,8 @@ class GPTResearcher:
             "role": self.role
         })
         self._current_step = "research"
-        self.context = await self.research_conductor.conduct_research()
+        if not self.is_budget_exceeded():
+            self.context = await self.research_conductor.conduct_research()
 
         await self._log_event("research", step="research_completed", details={
             "context_length": len(self.context)
@@ -817,13 +829,12 @@ class GPTResearcher:
 
     def is_budget_exceeded(self) -> bool:
         """Return True when an active cost budget has been reached or exceeded."""
-        max_cost = getattr(self, "max_cost", None)
-        if max_cost is None:
-            return False
-        return self.research_costs >= max_cost
+        return self.get_remaining_budget() == 0.0
 
     def get_remaining_budget(self) -> float | None:
         """Return remaining USD budget, or None when no budget is configured."""
+        if self._budget_parent is not None:
+            return self._budget_parent.get_remaining_budget()
         max_cost = getattr(self, "max_cost", None)
         if max_cost is None:
             return None
@@ -880,6 +891,11 @@ class GPTResearcher:
                     "step_name": step,
                 })
             )
+        if self._budget_parent is not None:
+            # Publish the charge before another coroutine can schedule work.
+            # Only the run owner emits the budget event.
+            self._budget_parent.add_costs(cost)
+            return
         if self.is_budget_exceeded() and not getattr(self, "_budget_exceeded_notified", False):
             self._budget_exceeded_notified = True
             max_cost = getattr(self, "max_cost", None)

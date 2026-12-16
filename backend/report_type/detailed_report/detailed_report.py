@@ -86,10 +86,14 @@ class DetailedReport:
 
     async def run(self) -> str:
         await self._initial_research()
+        if self._is_budget_exceeded():
+            return await self.gpt_researcher.write_report()
         subtopics = await self._get_all_subtopics()
         report_introduction = await self.gpt_researcher.write_introduction()
         _, report_body = await self._generate_subtopic_reports(subtopics)
         self.gpt_researcher.visited_urls.update(self.global_urls)
+        if not report_body and self._is_budget_exceeded():
+            return await self.gpt_researcher.write_report()
         report = await self._construct_detailed_report(report_introduction, report_body)
         return report
 
@@ -110,12 +114,9 @@ class DetailedReport:
         return all_subtopics
 
     def _is_budget_exceeded(self) -> bool:
-        checker = getattr(self.gpt_researcher, "is_budget_exceeded", None)
+        researcher = getattr(self, "gpt_researcher", None)
+        checker = getattr(researcher, "is_budget_exceeded", None)
         return bool(checker()) if callable(checker) else False
-
-    def _remaining_budget(self) -> Optional[float]:
-        getter = getattr(self.gpt_researcher, "get_remaining_budget", None)
-        return getter() if callable(getter) else None
 
     async def _generate_subtopic_reports(self, subtopics: List[Dict]) -> tuple:
         subtopic_reports = []
@@ -144,10 +145,22 @@ class DetailedReport:
             raise
 
         for subtopic, (subtopic_assistant, draft_section_titles) in zip(subtopics, researched):
+            if self._is_budget_exceeded():
+                break
             result = await self._write_subtopic_report(subtopic, subtopic_assistant, draft_section_titles)
             if result["report"]:
                 subtopic_reports.append(result)
                 subtopics_report_body += f"\n\n\n{result['report']}"
+
+        if not subtopic_reports and self._is_budget_exceeded():
+            # No section was written. Let the parent synthesize a single report
+            # from the original context and any completed subtopic research.
+            context = []
+            for researcher in [self.gpt_researcher, *(child for child, _ in researched)]:
+                data = researcher.get_research_context()
+                if data:
+                    context.extend(data if isinstance(data, list) else [data])
+            self.gpt_researcher.context = context
 
         return subtopic_reports, subtopics_report_body
 
@@ -170,10 +183,9 @@ class DetailedReport:
             source_urls=self.source_urls,
             document_urls=self.document_urls,
             config_path=self.config_path,
-            # Propagate MCP configuration and remaining cost budget to follow-up researchers
             mcp_configs=self.gpt_researcher.mcp_configs,
             mcp_strategy=self.gpt_researcher.mcp_strategy,
-            max_cost=self._remaining_budget(),
+            _budget_parent=self.gpt_researcher,
         )
 
         # Re-rank the supplied pages for each section without re-fetching them
@@ -190,6 +202,8 @@ class DetailedReport:
             subtopic_assistant.cfg.max_search_results_per_query = int(self.max_search_results)
 
         await subtopic_assistant.conduct_research()
+        if self._is_budget_exceeded():
+            return subtopic_assistant, []
 
         draft_section_titles = await subtopic_assistant.get_draft_section_titles(current_subtopic_task)
 
@@ -212,6 +226,8 @@ class DetailedReport:
         relevant_contents = await subtopic_assistant.get_similar_written_contents_by_draft_section_titles(
             current_subtopic_task, draft_section_titles, self.global_written_sections
         )
+        if self._is_budget_exceeded():
+            return {"topic": subtopic, "report": ""}
 
         # Write subtopic report (images are pre-generated at the main research level)
         subtopic_report = await subtopic_assistant.write_report(
@@ -219,7 +235,8 @@ class DetailedReport:
             relevant_written_contents=relevant_contents,
         )
 
-        self.gpt_researcher.add_costs(subtopic_assistant.get_costs())
+        if getattr(subtopic_assistant, "_budget_parent", None) is not self.gpt_researcher:
+            self.gpt_researcher.add_costs(subtopic_assistant.get_costs())
         self.global_written_sections.extend(self.gpt_researcher.extract_sections(subtopic_report))
         self.global_urls.update(subtopic_assistant.visited_urls)
 

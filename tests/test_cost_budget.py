@@ -11,12 +11,11 @@ Covers:
 
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 import backend.report_type.detailed_report.detailed_report as detailed_report
-import gpt_researcher
 from gpt_researcher import GPTResearcher
 from gpt_researcher.config import Config
 from gpt_researcher.config.variables.default import DEFAULT_CONFIG
@@ -200,6 +199,36 @@ async def test_web_search_skips_immediately_when_budget_exhausted():
     conductor.plan_research.assert_not_awaited()
 
 
+async def test_billed_empty_plan_does_not_trigger_another_llm_call(monkeypatch):
+    provider = MagicMock()
+    provider.get_chat_response = AsyncMock(side_effect=["", '["unexpected retry"]'])
+    monkeypatch.setattr("gpt_researcher.utils.llm.get_llm", lambda *args, **kwargs: provider)
+    monkeypatch.setattr("gpt_researcher.utils.llm.calculate_llm_cost", lambda **kwargs: 0.05)
+    researcher = GPTResearcher("root", max_cost=0.05, verbose=False)
+    conductor = researcher.research_conductor
+    conductor._get_initial_search_results = AsyncMock(return_value=[])
+    conductor._process_sub_query = AsyncMock()
+
+    assert await conductor._get_context_by_web_search("root") == []
+    provider.get_chat_response.assert_awaited_once()
+    conductor._process_sub_query.assert_not_awaited()
+    assert researcher.get_costs() == pytest.approx(0.05)
+
+
+async def test_image_planning_can_exhaust_budget_before_generation():
+    researcher = GPTResearcher("root", max_cost=0.05, verbose=False)
+    generator = researcher.image_generator
+    generator.image_provider = SimpleNamespace(is_available=lambda: True, generate_image=AsyncMock())
+
+    async def plan(context, query):
+        researcher.add_costs(0.05)
+        return [{"title": "Illustration", "prompt": "diagram"}]
+
+    generator._plan_image_concepts = plan
+    assert await generator.plan_and_generate_images("evidence", "topic") == []
+    generator.image_provider.generate_image.assert_not_awaited()
+
+
 async def test_web_search_converges_after_planning_exhausts_budget():
     researcher = _bare_researcher(max_cost=0.05)
     conductor = ResearchConductor(researcher)
@@ -217,6 +246,22 @@ async def test_web_search_converges_after_planning_exhausts_budget():
     result = await conductor._get_context_by_web_search("test query")
 
     assert result == []
+    conductor._process_sub_query.assert_not_awaited()
+
+
+async def test_budget_hit_reading_planning_sources_keeps_context_without_fanout():
+    researcher = _bare_researcher(max_cost=0.05)
+    conductor = ResearchConductor(researcher)
+    conductor._get_initial_search_results = AsyncMock(return_value=[{"body": "snippet"}])
+    conductor.plan_research = AsyncMock(return_value=["another query"])
+    conductor._process_sub_query = AsyncMock()
+
+    async def read_sources(*args):
+        researcher.add_costs(0.05)
+        return "collected evidence"
+
+    conductor._get_context_from_initial_results = read_sources
+    assert await conductor._get_context_by_web_search("topic") == "collected evidence"
     conductor._process_sub_query.assert_not_awaited()
 
 
@@ -280,7 +325,68 @@ async def test_deep_research_stops_before_query_generation_when_budget_exhausted
     assert result["visited_urls"] == {"https://example.com/existing"}
 
 
-async def test_deep_research_propagates_remaining_budget_and_halts_recursion():
+@pytest.mark.parametrize("mode", ["deep", "detailed"])
+async def test_concurrent_children_stop_on_one_shared_budget(monkeypatch, mode):
+    """Both plans are in flight before the first one spends the remaining budget."""
+    monkeypatch.setattr("gpt_researcher.agent.get_retrievers", lambda headers, cfg: [])
+    monkeypatch.setattr("gpt_researcher.agent.choose_agent", AsyncMock(return_value=("Agent", "Role")))
+    report = detailed_report.DetailedReport("root", "detailed_report", "web", max_cost=0.10)
+    parent = report.gpt_researcher
+    parent.log_handler = _RecordingLogHandler()
+    parent.research_observer = _RecordingObserver()
+    parent.add_costs(0.02)
+    both_planning = asyncio.Barrier(2)
+    exhausted = asyncio.Event()
+    remaining = {}
+
+    async def plan(conductor, query, *args, **kwargs):
+        child = conductor.researcher
+        await both_planning.wait()
+        if query == "first":
+            child.add_costs(0.08)
+            exhausted.set()
+        else:
+            await exhausted.wait()
+            # An already dispatched request still incurs its own charge.
+            child.add_costs(0.01)
+        remaining[query] = child.get_remaining_budget()
+        # Both children must see the stop before either returns to its parent.
+        await both_planning.wait()
+        return ["more work"]
+
+    monkeypatch.setattr(ResearchConductor, "plan_research", plan)
+    subquery = AsyncMock(return_value="unexpected work")
+    monkeypatch.setattr(ResearchConductor, "_process_sub_query", subquery)
+    draft = AsyncMock(return_value=[])
+    monkeypatch.setattr(GPTResearcher, "get_draft_section_titles", draft)
+    names = ["first", "second"]
+    async with asyncio.timeout(5):
+        if mode == "deep":
+            skill = DeepResearchSkill(parent)
+            skill.concurrency_limit = 2
+            skill.generate_search_queries = AsyncMock(return_value=[
+                {"query": name, "researchGoal": name} for name in names
+            ])
+            skill.process_research_results = AsyncMock()
+            await skill.deep_research("root", breadth=2, depth=2)
+            skill.generate_search_queries.assert_awaited_once()
+            skill.process_research_results.assert_not_awaited()
+        else:
+            report._write_subtopic_report = AsyncMock(return_value={"report": ""})
+            await report._generate_subtopic_reports([{"task": name} for name in names])
+            report._write_subtopic_report.assert_not_awaited()
+
+    await asyncio.sleep(0)
+    assert remaining == {"first": 0.0, "second": 0.0}
+    subquery.assert_not_awaited()
+    draft.assert_not_awaited()
+    assert parent.get_costs() == pytest.approx(0.11)
+    for events in (parent.log_handler.steps, parent.research_observer.events):
+        hits = [fields["total_cost"] for event, fields in events if event == "budget_exceeded"]
+        assert hits == pytest.approx([0.10])
+
+
+async def test_deep_research_propagates_remaining_budget_and_halts_recursion(monkeypatch):
     researcher = _bare_researcher(max_cost=0.10, research_costs=0.02)
     researcher.tone = "Objective"
     skill = DeepResearchSkill(researcher)
@@ -300,74 +406,84 @@ async def test_deep_research_propagates_remaining_budget_and_halts_recursion():
         }
     )
 
-    spawned_calls = []
+    remaining = []
 
-    class _FakeChildResearcher:
-        def __init__(self, **kwargs):
-            spawned_calls.append(kwargs)
-            self.visited_urls = {"https://example.com/branch-1"}
-            self.research_sources = [{"url": "https://example.com/branch-1"}]
+    async def research(child):
+        remaining.append(child.get_remaining_budget())
+        child.visited_urls.add("https://example.com/branch-1")
+        child.add_costs(0.09)
+        return "collected branch-1 context"
 
-        async def conduct_research(self):
-            return "collected branch-1 context"
-
-        def get_costs(self):
-            return 0.09
-
-    with patch.object(gpt_researcher, "GPTResearcher", _FakeChildResearcher):
-        result = await skill.deep_research(query="root", breadth=2, depth=2)
+    monkeypatch.setattr(GPTResearcher, "conduct_research", research)
+    result = await skill.deep_research(query="root", breadth=2, depth=2)
 
     # First child received remaining budget (0.08), exhausted parent budget (0.02 + 0.09 = 0.11),
     # so second branch, learning extraction, and depth-1 recursion were all skipped.
-    assert len(spawned_calls) == 1
-    assert spawned_calls[0]["max_cost"] == pytest.approx(0.08)
+    assert remaining == pytest.approx([0.08])
+    assert researcher.get_costs() == pytest.approx(0.11)
     skill.process_research_results.assert_not_awaited()
     assert researcher.is_budget_exceeded() is True
     assert "collected branch-1 context" in result["context"]
     assert "https://example.com/branch-1" in result["visited_urls"]
 
 
-async def test_detailed_report_skips_subtopics_when_budget_exceeded_and_propagates_remaining():
-    report = detailed_report.DetailedReport.__new__(detailed_report.DetailedReport)
-    report.query = "main topic"
-    report.query_domains = []
-    report.report_source = "web"
-    report.websocket = None
-    report.headers = {}
-    report.subtopics = []
-    report.global_urls = set()
-    report.tone = "Objective"
-    report.complement_source_urls = False
-    report.source_urls = []
-    report.document_urls = []
-    report.config_path = None
-    report.max_search_results = None
-
-    # Case 1: budget already exhausted -> skip all subtopics
-    report.gpt_researcher = _bare_researcher(max_cost=0.10, research_costs=0.10)
+async def test_detailed_report_skips_subtopics_when_budget_exceeded():
+    report = detailed_report.DetailedReport("root", "detailed_report", "web", max_cost=0.10)
+    report.gpt_researcher.add_costs(0.10)
     report._research_subtopic = AsyncMock()
     reports, body = await report._generate_subtopic_reports([{"task": "Subtopic A"}])
     assert reports == []
     assert body == ""
     report._research_subtopic.assert_not_awaited()
 
-    # Case 2: remaining budget is propagated to subtopic GPTResearcher
-    report.gpt_researcher = _bare_researcher(max_cost=0.25, research_costs=0.05)
-    report.gpt_researcher.extract_headers = lambda text: []
-    captured = {}
 
-    class _FakeSubtopicResearcher:
-        def __init__(self, **kwargs):
-            captured.update(kwargs)
-            self.cfg = SimpleNamespace(max_search_results_per_query=5)
+async def test_subtopic_research_and_writing_are_charged_once(monkeypatch):
+    report = detailed_report.DetailedReport("root", "detailed_report", "web", max_cost=0.25)
+    parent = report.gpt_researcher
+    parent.add_costs(0.05)
 
-        async def conduct_research(self):
-            return "subtopic context"
+    async def research(child):
+        assert child.get_remaining_budget() == pytest.approx(0.20)
+        assert "_budget_parent" not in child.kwargs
+        child.add_costs(0.02)
 
-        async def get_draft_section_titles(self, task):
-            return ["## Overview"]
+    async def write(child, **kwargs):
+        assert parent.get_costs() == pytest.approx(0.07)
+        child.add_costs(0.03)
+        assert child.get_costs() == pytest.approx(0.05)
+        return "## Findings"
 
-    with patch.object(detailed_report, "GPTResearcher", _FakeSubtopicResearcher):
-        await detailed_report.DetailedReport._research_subtopic(report, {"task": "Subtopic A"})
+    monkeypatch.setattr(GPTResearcher, "conduct_research", research)
+    monkeypatch.setattr(GPTResearcher, "get_draft_section_titles", AsyncMock(return_value=[]))
+    monkeypatch.setattr(
+        GPTResearcher, "get_similar_written_contents_by_draft_section_titles", AsyncMock(return_value=[])
+    )
+    monkeypatch.setattr(GPTResearcher, "write_report", write)
+    await report._generate_subtopic_reports([{"task": "A"}])
+    assert parent.get_costs() == pytest.approx(0.10)
 
-    assert captured["max_cost"] == pytest.approx(0.20)
+
+async def test_detailed_report_preserves_context_for_billable_final_write(monkeypatch):
+    report = detailed_report.DetailedReport("root", "detailed_report", "web", max_cost=0.10)
+    parent = report.gpt_researcher
+    parent.research_observer = _RecordingObserver()
+    parent.context = "root evidence"
+    parent.conduct_research = AsyncMock()
+    parent.write_introduction = AsyncMock(return_value="Introduction")
+    report._get_all_subtopics = AsyncMock(return_value=[{"task": "A"}])
+
+    async def research(child):
+        child.context = ["subtopic evidence"]
+        child.add_costs(0.10)
+
+    async def write():
+        assert parent.context == ["root evidence", "subtopic evidence"]
+        parent.add_costs(0.03)
+        return "Final report"
+
+    monkeypatch.setattr(GPTResearcher, "conduct_research", research)
+    parent.write_report = write
+    assert await report.run() == "Final report"
+    await asyncio.sleep(0)
+    assert parent.get_costs() == pytest.approx(0.13)
+    assert [name for name, _ in parent.research_observer.events] == ["budget_exceeded"]
