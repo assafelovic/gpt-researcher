@@ -31,8 +31,14 @@ class EditorAgent:
         plan = await call_model(
             prompt=prompt,
             model=task.get("model"),
+            llm_provider=task.get("llm_provider"),
             response_format="json",
         )
+        if not isinstance(plan, dict):
+            raise RuntimeError(
+                "The AG2 editor model returned no research plan. "
+                "Check STRATEGIC_LLM and multi_agents/ag2/task.json."
+            )
 
         return {
             "title": plan.get("title"),

@@ -6,6 +6,7 @@ import uuid
 import json
 
 from multi_agents.ag2.agents import ChiefEditorAgent
+from gpt_researcher.config import Config
 from gpt_researcher.utils.enum import Tone
 
 
@@ -26,8 +27,7 @@ def open_task() -> dict:
 
     strategic_llm = os.environ.get("STRATEGIC_LLM")
     if strategic_llm and ":" in strategic_llm:
-        model_name = strategic_llm.split(":", 1)[1]
-        task["model"] = model_name
+        task["llm_provider"], task["model"] = Config.parse_llm(strategic_llm)
     elif strategic_llm:
         task["model"] = strategic_llm
 

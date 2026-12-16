@@ -45,7 +45,7 @@ To change the research query and customize the report, edit `multi_agents/ag2/ta
 
 ### Task.json contains the following fields:
 - `query` - The research query or task.
-- `model` - The OpenAI LLM to use for the agents.
+- `model` - Model ID for planning, writing and optional review/revision. By default it uses the provider from `SMART_LLM`, so choose an ID that provider serves. Set `STRATEGIC_LLM=provider:model` to override both for these steps. If `model` is missing, the workflow uses GPT Researcher's configured strategic provider and model.
 - `max_sections` - The maximum number of sections in the report. Each section is a subtopic of the research query.
 - `max_revisions` - Maximum reviewer/reviser loops per section.
 - `include_human_feedback` - If true, the user can provide feedback to the agents. If false, the agents will work autonomously.
