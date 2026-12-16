@@ -143,17 +143,25 @@ pip install gpt-researcher
 
 ```
 ### Пример:
+
+Настройте ключи API, как описано выше, сохраните код в файл `research.py` и выполните `python research.py`.
+
 ```python
-...
+import asyncio
+
 from gpt_researcher import GPTResearcher
 
-query = "why is Nvidia stock going up?"
-researcher = GPTResearcher(query=query)
-# Conduct research on the given query
-research_result = await researcher.conduct_research()
-# Write the report
-report = await researcher.write_report()
-...
+
+async def main():
+    query = "why is Nvidia stock going up?"
+    researcher = GPTResearcher(query=query)
+    await researcher.conduct_research()
+    report = await researcher.write_report()
+    print(report)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
 ```
 
 **Больше примеров и настроек — в [документации PIP](https://docs.gptr.dev/docs/gpt-researcher/gptr/pip-package).**
