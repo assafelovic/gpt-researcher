@@ -61,11 +61,17 @@ async def choose_agent(
             agent_dict = json_repair.loads(response) if response is not None else None
         except Exception:
             agent_dict = None
-        if not isinstance(agent_dict, dict):
-            agent_dict = json.loads(response)
-        if not isinstance(agent_dict, dict):
-            raise ValueError("agent JSON was not an object")
-        return agent_dict["server"], agent_dict["agent_role_prompt"]
+        # json_repair returns a list when a valid agent object is followed
+        # by extra JSON (e.g. trailing metadata); recover the agent from it
+        # instead of discarding the selection and falling back to default.
+        recovered = _agent_pair_from_payload(agent_dict)
+        if recovered is not None:
+            return recovered
+        agent_dict = json.loads(response)
+        recovered = _agent_pair_from_payload(agent_dict)
+        if recovered is None:
+            raise ValueError("agent JSON was not a complete object")
+        return recovered
 
     except Exception as e:
         return await handle_json_error(response)
@@ -99,6 +105,13 @@ async def handle_json_error(response: str | None):
         if response:
             logger.debug(f"LLM response that failed to parse: {response[:500]}...")
 
+    # A greedy regex spans from the first "{" to the last "}", so it cannot
+    # isolate the agent object when extra JSON follows it. Decode each
+    # object in turn and take the first complete agent payload.
+    recovered = _agent_pair_from_response_text(response)
+    if recovered is not None:
+        return recovered
+
     json_string = extract_json_with_regex(response)
     if json_string:
         try:
@@ -120,13 +133,43 @@ async def handle_json_error(response: str | None):
 
 
 def _agent_pair_from_payload(payload):
-    """Return (server, agent_role_prompt) only for complete dict payloads."""
+    """Return (server, agent_role_prompt) only for complete dict payloads.
+
+    A list/tuple payload (json_repair's result for several JSON objects in
+    one response) is scanned for the first complete agent object, so
+    trailing metadata does not discard a valid selection.
+    """
+    if isinstance(payload, (list, tuple)):
+        for item in payload:
+            recovered = _agent_pair_from_payload(item)
+            if recovered is not None:
+                return recovered
+        return None
     if not isinstance(payload, dict):
         return None
     server = payload.get("server")
     role = payload.get("agent_role_prompt")
     if server and role:
         return server, role
+    return None
+
+
+def _agent_pair_from_response_text(response: str | None):
+    """Decode JSON objects in *response* in order, first complete agent wins."""
+    if not response:
+        return None
+    decoder = json.JSONDecoder()
+    index = response.find("{")
+    while index != -1:
+        try:
+            payload, _end = decoder.raw_decode(response, index)
+        except json.JSONDecodeError:
+            index = response.find("{", index + 1)
+            continue
+        recovered = _agent_pair_from_payload(payload)
+        if recovered is not None:
+            return recovered
+        index = response.find("{", index + 1)
     return None
 
 
