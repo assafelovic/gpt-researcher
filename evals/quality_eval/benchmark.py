@@ -33,8 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
-
+from evals.grader import build_grader_model
 from evals.quality_eval.metrics import evaluate_report, is_skipped as _is_skipped
 
 # ---------------------------------------------------------------------------
@@ -59,7 +58,6 @@ CONFIGS = [
     {"name": "multi-gpt4o-mini",  "arch": "multi",  "model": "gpt-4o-mini"},
 ]
 
-GRADER_MODEL_NAME = "gpt-4-turbo"
 LOGS_DIR = Path(__file__).parent / "logs"
 
 # High-authority topics — tagged HIGH in the per-topic summary (others shown "low").
@@ -84,15 +82,14 @@ def _get_git_commit() -> str:
 # Researcher runners
 # ---------------------------------------------------------------------------
 
-def _set_token_limit(model: str):
-    """gpt-4-turbo caps completion at 4096; default SMART_TOKEN_LIMIT (6000) errors."""
-    os.environ["SMART_TOKEN_LIMIT"] = "4000" if model == "gpt-4-turbo" else "6000"
+def _set_token_limit():
+    os.environ["SMART_TOKEN_LIMIT"] = "6000"
 
 
 async def _run_single_agent(query: str, model: str):
     """Run GPTResearcher and return (report, sources, context)."""
     os.environ["SMART_LLM"] = f"openai:{model}"
-    _set_token_limit(model)
+    _set_token_limit()
 
     from gpt_researcher.agent import GPTResearcher
     from gpt_researcher.utils.enum import ReportType, ReportSource, Tone
@@ -125,7 +122,7 @@ async def _run_multi_agent(query: str, model: str):
     """
     os.environ["SMART_LLM"]     = f"openai:{model}"
     os.environ["STRATEGIC_LLM"] = f"openai:{model}"
-    _set_token_limit(model)
+    _set_token_limit()
 
     from multi_agents.agents.orchestrator import ChiefEditorAgent
     from gpt_researcher import GPTResearcher
@@ -191,7 +188,7 @@ async def _evaluate_query(
             report, sources, context, cost = await _run_multi_agent(query, model)
     except Exception as e:
         print(f"      [ERROR] researcher failed: {e}")
-        return {"topic": topic, "query": query, "error": str(e)}
+        return {"topic": topic, "query": query, "grader_model": grader_model.model_name, "error": str(e)}
 
     latency = round(time.perf_counter() - t0, 2)
     print(f"      report={len(report)} chars  sources={len(sources)}  latency={latency}s")
@@ -235,6 +232,7 @@ async def _evaluate_query(
     return {
         "topic":             topic,
         "query":             query,
+        "grader_model":      grader_model.model_name,
         "latency_seconds":   latency,
         "cost":              cost,
         "source_count":      len(sources),
@@ -281,7 +279,7 @@ async def run_config(config: dict, grader_model, run_llm_metrics: bool, max_topi
             r = await _evaluate_query(topic, query, config, grader_model, run_llm_metrics)
         except Exception as e:
             print(f"      [ERROR] unexpected: {e}")
-            r = {"topic": topic, "query": query, "error": str(e)}
+            r = {"topic": topic, "query": query, "grader_model": grader_model.model_name, "error": str(e)}
         results.append(r)
 
     successful = [r for r in results if "error" not in r]
@@ -313,7 +311,7 @@ async def run_config(config: dict, grader_model, run_llm_metrics: bool, max_topi
             "config_name":        name,
             "arch":               config["arch"],
             "researcher_model":   config["model"],
-            "grader_model":       GRADER_MODEL_NAME,
+            "grader_model":       grader_model.model_name,
             "llm_metrics_enabled": run_llm_metrics,
             "num_topics":         len(QUERIES),
             "total_duration_seconds": round(time.perf_counter() - t_start, 2),
@@ -504,11 +502,7 @@ async def main(
     os.environ["TAVILY_API_KEY"]  = tavily_key
     os.environ["RETRIEVER"]       = "tavily"
 
-    grader_model = ChatOpenAI(
-        temperature=0,
-        model_name=GRADER_MODEL_NAME,
-        openai_api_key=openai_key,
-    )
+    grader_model = build_grader_model()
 
     selected = [c for c in CONFIGS if c["name"] in config_names]
 

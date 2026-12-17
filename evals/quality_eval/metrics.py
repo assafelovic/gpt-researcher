@@ -22,6 +22,8 @@ import re
 from collections import Counter
 from urllib.parse import urlparse
 
+from gpt_researcher.llm_provider.generic.base import _message_text
+
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -238,7 +240,7 @@ async def _llm_score_domains(domains: list[str], grader_model) -> list[dict]:
     )
     try:
         resp    = await grader_model.ainvoke(prompt)
-        results = _parse_json(resp.content)
+        results = _parse_json(_message_text(resp))
         return [
             {"domain": r["domain"], "score": float(r["score"]), "tier": f"llm:{r.get('reason','')}"}
             for r in results
@@ -337,7 +339,7 @@ async def _check_one_subtopic(subtopic: str, report: str, grader_model) -> bool:
     try:
         resp   = await grader_model.ainvoke(
             _COVERAGE_ONE_PROMPT.format(subtopic=subtopic, report=report[:12000]))
-        result = _parse_json(resp.content)
+        result = _parse_json(_message_text(resp))
         return bool(result.get("covered", False))
     except Exception:
         return False
@@ -358,7 +360,7 @@ async def subtopic_coverage(query: str, report: str, grader_model, subtopics=Non
     if subtopics is None:
         try:
             resp1     = await grader_model.ainvoke(_SUBTOPICS_PROMPT.format(query=query))
-            subtopics = _parse_json(resp1.content)
+            subtopics = _parse_json(_message_text(resp1))
         except Exception:
             return {
                 "expected_subtopics":     [],
@@ -457,7 +459,7 @@ async def _verify_one_claim(claim: str, context_text: str, grader_model) -> dict
                 context=context_text[:4000],
             )
         )
-        result = _parse_json(resp.content)
+        result = _parse_json(_message_text(resp))
         if isinstance(result, list) and result:
             return result[0]
         if isinstance(result, dict):
@@ -489,7 +491,7 @@ async def unsupported_claim(report: str, context, grader_model, claims=None) -> 
     if claims is None:
         try:
             resp1  = await grader_model.ainvoke(_EXTRACT_CLAIMS_PROMPT.format(report=report[:12000]))
-            claims = _parse_json(resp1.content)
+            claims = _parse_json(_message_text(resp1))
         except Exception as e:
             return {
                 "total_claims": 0, "avg_claim_score": None,
