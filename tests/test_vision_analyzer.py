@@ -230,6 +230,77 @@ async def test_one_failed_image_does_not_break_the_others(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_zero_global_cap_is_preserved_and_skips_all_work(monkeypatch):
+    analyzer = _make_analyzer(
+        monkeypatch,
+        VISION_ENABLED="true",
+        VISION_MAX_IMAGES="0",
+        VISION_MAX_IMAGES_PER_SOURCE="2",
+    )
+    # An explicit 0 must not fall back to the default cap of 3.
+    assert analyzer.max_images == 0
+    monkeypatch.setattr(
+        "gpt_researcher.skills.vision_analyzer.validate_url", lambda url: url
+    )
+    downloads = []
+    vlm_calls = []
+
+    async def fake_download(url):
+        downloads.append(url)
+        return b"img", "image/png"
+
+    async def fake_vlm(**kwargs):
+        vlm_calls.append(kwargs)
+        return {"url": kwargs["url"], "caption": "c", "text": "", "relevant": True}
+
+    analyzer.image_downloader = fake_download
+    analyzer.vlm_caller = fake_vlm
+
+    sources = _scraped_data()
+    result = await analyzer.analyze(sources, "q")
+    assert result is sources
+    assert downloads == []
+    assert vlm_calls == []
+    assert "image_captions" not in sources[0]
+    assert sources[0]["raw_content"] == "Body A"
+
+
+@pytest.mark.asyncio
+async def test_zero_per_source_cap_is_preserved_and_skips_all_work(monkeypatch):
+    analyzer = _make_analyzer(
+        monkeypatch,
+        VISION_ENABLED="true",
+        VISION_MAX_IMAGES="4",
+        VISION_MAX_IMAGES_PER_SOURCE="0",
+    )
+    assert analyzer.max_images_per_source == 0
+    monkeypatch.setattr(
+        "gpt_researcher.skills.vision_analyzer.validate_url", lambda url: url
+    )
+    downloads = []
+    vlm_calls = []
+
+    async def fake_download(url):
+        downloads.append(url)
+        return b"img", "image/png"
+
+    async def fake_vlm(**kwargs):
+        vlm_calls.append(kwargs)
+        return {"url": kwargs["url"], "caption": "c", "text": "", "relevant": True}
+
+    analyzer.image_downloader = fake_download
+    analyzer.vlm_caller = fake_vlm
+
+    sources = _scraped_data()
+    result = await analyzer.analyze(sources, "q")
+    assert result is sources
+    assert downloads == []
+    assert vlm_calls == []
+    assert "image_captions" not in sources[0]
+    assert sources[1]["raw_content"] == "Body B"
+
+
+@pytest.mark.asyncio
 async def test_no_images_is_a_noop(monkeypatch):
     analyzer = _make_analyzer(monkeypatch, VISION_ENABLED="true")
     sources = [{"url": "u", "title": "t", "raw_content": "text", "image_urls": []}]

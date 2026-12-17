@@ -77,8 +77,8 @@ images.
 | --- | --- | --- |
 | `VISION_ENABLED` | `false` | Master switch for image understanding. |
 | `VISION_LLM` | `openai:gpt-5.4-mini` | Provider:model used for VLM calls, same convention as `FAST_LLM`. |
-| `VISION_MAX_IMAGES` | `3` | Images analyzed per sub-query (global cap). |
-| `VISION_MAX_IMAGES_PER_SOURCE` | `2` | Images analyzed per scraped page. |
+| `VISION_MAX_IMAGES` | `3` | Images analyzed per sub-query (global cap). `0` = analyze none. |
+| `VISION_MAX_IMAGES_PER_SOURCE` | `2` | Images analyzed per scraped page. `0` = analyze none. |
 | `VISION_MAX_IMAGE_BYTES` | `8000000` | Streamed downloads abort once the image exceeds this. |
 | `VISION_TIMEOUT` | `60.0` | Per-request timeout in seconds. |
 | `VISION_EMBED_IN_CONTEXT` | `true` | Append captions to the source content; the `image_captions` field is always stored. |
@@ -100,6 +100,9 @@ Each enriched source gains an `image_captions` list and, when
   irrelevant are dropped and never reach the research context.
 - Images that are blocked by hotlink protection or served behind cookies are
   skipped; the page text is still used.
+- An explicit `VISION_MAX_IMAGES=0` (or `VISION_MAX_IMAGES_PER_SOURCE=0`) keeps
+  the feature configured but analyzes no images: nothing is downloaded and no
+  billable VLM call is made.
 - OCR quality depends on the VLM; small axis labels may be missed.
 - The analyzer shares the SSRF guard used for page scraping, so it will not
   fetch private or internal addresses unless `ALLOW_PRIVATE_URLS=true`.

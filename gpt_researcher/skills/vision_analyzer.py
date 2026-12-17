@@ -85,12 +85,14 @@ class VisionAnalyzer:
         # VISION_LLM is parsed by Config into provider + model, like FAST_LLM.
         self.provider = getattr(cfg, "vision_llm_provider", None)
         self.model = getattr(cfg, "vision_llm_model", None)
-        self.max_images = int(getattr(cfg, "vision_max_images", 3) or 3)
-        self.max_images_per_source = int(
-            getattr(cfg, "vision_max_images_per_source", 2) or 2
+        # None-aware defaults: an explicit 0 is preserved (0 = analyze nothing),
+        # whereas "0 or default" would silently turn the cap back into the default.
+        self.max_images = _int_setting(getattr(cfg, "vision_max_images", None), 3)
+        self.max_images_per_source = _int_setting(
+            getattr(cfg, "vision_max_images_per_source", None), 2
         )
-        self.max_image_bytes = int(
-            getattr(cfg, "vision_max_image_bytes", 8000000) or 8000000
+        self.max_image_bytes = _int_setting(
+            getattr(cfg, "vision_max_image_bytes", None), 8000000
         )
         self.timeout = float(getattr(cfg, "vision_timeout", 60.0) or 60.0)
         self.embed_in_context = bool(
@@ -405,6 +407,17 @@ class VisionAnalyzer:
         if len(block) > _CAPTION_BLOCK_MAX_CHARS:
             block = block[: _CAPTION_BLOCK_MAX_CHARS - 3].rstrip() + "..."
         return block
+
+
+def _int_setting(value, default: int) -> int:
+    """Coerce an integer setting while preserving an explicit zero.
+
+    Using "value or default" here would turn an explicit 0 back into the
+    default, so VISION_MAX_IMAGES=0 would silently analyze images again.
+    """
+    if value is None:
+        return default
+    return int(value)
 
 
 def _normalize_image_key(url: str) -> str:
