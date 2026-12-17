@@ -114,11 +114,17 @@ async def generate_sub_queries(
         context=context,
     )
 
+    # A caller-supplied temperature (e.g. GPTResearcher(temperature=...))
+    # arrives in kwargs; pop it so it cannot collide with the explicit
+    # temperature= below on the smart-LLM fallback.
+    temperature = kwargs.pop("temperature", cfg.temperature)
+
     try:
         response = await create_chat_completion(
             model=cfg.strategic_llm_model,
             messages=[{"role": "user", "content": gen_queries_prompt}],
             llm_provider=cfg.strategic_llm_provider,
+            temperature=temperature,
             max_tokens=None,
             llm_kwargs=cfg.llm_kwargs,
             reasoning_effort=ReasoningEfforts.Medium.value,
@@ -132,6 +138,7 @@ async def generate_sub_queries(
             response = await create_chat_completion(
                 model=cfg.strategic_llm_model,
                 messages=[{"role": "user", "content": gen_queries_prompt}],
+                temperature=temperature,
                 max_tokens=cfg.strategic_token_limit,
                 llm_provider=cfg.strategic_llm_provider,
                 llm_kwargs=cfg.llm_kwargs,
@@ -145,7 +152,7 @@ async def generate_sub_queries(
             response = await create_chat_completion(
                 model=cfg.smart_llm_model,
                 messages=[{"role": "user", "content": gen_queries_prompt}],
-                temperature=cfg.temperature,
+                temperature=temperature,
                 max_tokens=cfg.smart_token_limit,
                 llm_provider=cfg.smart_llm_provider,
                 llm_kwargs=cfg.llm_kwargs,
