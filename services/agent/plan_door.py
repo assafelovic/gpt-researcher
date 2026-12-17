@@ -64,6 +64,12 @@ CONCURRENT_CALLS_ENV = "PLAN_DOOR_CONCURRENT_CALLS"
 DEFAULT_CONCURRENT_CALLS = 24
 MIN_CONCURRENT_CALLS = 4
 MAX_CONCURRENT_CALLS = 64
+# Soft per-seat concurrency cap: drains seat #1 fill-first up to this many calls, then overflows
+# across other ready seats instead of piling 24 calls onto one seat into a first-token stall.
+MAX_INFLIGHT_PER_SEAT_ENV = "PLAN_DOOR_MAX_INFLIGHT_PER_SEAT"
+DEFAULT_MAX_INFLIGHT_PER_SEAT = 3
+MIN_MAX_INFLIGHT_PER_SEAT = 1
+MAX_MAX_INFLIGHT_PER_SEAT = 16
 # How long a seat may stall before returning headers / its first SSE event before failing over.
 FIRST_TOKEN_TIMEOUT_ENV = "PLAN_DOOR_FIRST_TOKEN_TIMEOUT_S"
 DEFAULT_FIRST_TOKEN_TIMEOUT_SECONDS = 5.0
@@ -108,6 +114,23 @@ def resolve_concurrent_calls(env: Mapping[str, str] | None = None) -> int:
     return max(MIN_CONCURRENT_CALLS, min(MAX_CONCURRENT_CALLS, parsed))
 
 
+def resolve_max_inflight_per_seat(env: Mapping[str, str] | None = None) -> int:
+    """Resolve soft per-seat concurrency cap from ``PLAN_DOOR_MAX_INFLIGHT_PER_SEAT`` (default 3, clamped 1..16)."""
+    raw = ((env if env is not None else os.environ).get(MAX_INFLIGHT_PER_SEAT_ENV) or "").strip()
+    if not raw:
+        return DEFAULT_MAX_INFLIGHT_PER_SEAT
+    try:
+        parsed = int(raw)
+    except ValueError:
+        logger.warning(
+            "plan door: ignoring invalid %s; using default %d",
+            MAX_INFLIGHT_PER_SEAT_ENV,
+            DEFAULT_MAX_INFLIGHT_PER_SEAT,
+        )
+        return DEFAULT_MAX_INFLIGHT_PER_SEAT
+    return max(MIN_MAX_INFLIGHT_PER_SEAT, min(MAX_MAX_INFLIGHT_PER_SEAT, parsed))
+
+
 def resolve_first_token_timeout(env: Mapping[str, str] | None = None) -> float:
     """Resolve first-token failover timeout from ``PLAN_DOOR_FIRST_TOKEN_TIMEOUT_S`` (default 5.0s)."""
     raw = ((env if env is not None else os.environ).get(FIRST_TOKEN_TIMEOUT_ENV) or "").strip()
@@ -133,6 +156,7 @@ def resolve_first_token_timeout(env: Mapping[str, str] | None = None) -> float:
 
 
 CONCURRENT_CALLS = resolve_concurrent_calls()
+MAX_INFLIGHT_PER_SEAT = resolve_max_inflight_per_seat()
 FIRST_TOKEN_TIMEOUT_SECONDS = resolve_first_token_timeout()
 
 
@@ -724,6 +748,7 @@ class PlanDoor:
         clock: Callable[[], float] = time.monotonic,
         base_url: str = CODEX_BASE_URL,
         max_concurrent_calls: int | None = None,
+        max_inflight_per_seat: int | None = None,
         first_token_timeout_seconds: float | None = None,
         stall_cooldown_seconds: float = STALL_COOLDOWN_SECONDS,
     ):
@@ -740,6 +765,11 @@ class PlanDoor:
             if max_concurrent_calls is not None
             else None
         )
+        self._max_inflight_per_seat = (
+            max(MIN_MAX_INFLIGHT_PER_SEAT, min(MAX_MAX_INFLIGHT_PER_SEAT, int(max_inflight_per_seat)))
+            if max_inflight_per_seat is not None
+            else None
+        )
         if first_token_timeout_seconds is not None:
             parsed_ft = float(first_token_timeout_seconds)
             if not math.isfinite(parsed_ft) or parsed_ft <= 0:
@@ -754,6 +784,9 @@ class PlanDoor:
         self._cache_lock = threading.Lock()
         self._models_refresh_lock = threading.Lock()
         self._degraded_lock = threading.Lock()
+        self._inflight_lock = threading.Lock()
+        # Active concurrent calls per seat entry id so bursts overflow cleanly across ready seats.
+        self._inflight_by_seat: dict[str, int] = {}
         # In-memory short cooldown per stalled seat id -> monotonic expiry timestamp.
         self._degraded_until: dict[str, float] = {}
         # Bundled (fetched_at, union_slugs, per_account_slugs) so per-account capability expires with the union.
@@ -777,6 +810,58 @@ class PlanDoor:
         if self._max_concurrent_calls is not None:
             return self._max_concurrent_calls
         return resolve_concurrent_calls()
+
+    def max_inflight_per_seat(self) -> int:
+        if self._max_inflight_per_seat is not None:
+            return self._max_inflight_per_seat
+        return resolve_max_inflight_per_seat()
+
+    def _acquire_seat(self, entry_id: str) -> None:
+        with self._inflight_lock:
+            self._inflight_by_seat[entry_id] = self._inflight_by_seat.get(entry_id, 0) + 1
+
+    def _release_seat(self, entry_id: str) -> None:
+        with self._inflight_lock:
+            remaining = self._inflight_by_seat.get(entry_id, 0) - 1
+            if remaining <= 0:
+                self._inflight_by_seat.pop(entry_id, None)
+            else:
+                self._inflight_by_seat[entry_id] = remaining
+
+    def _select_and_acquire_seat(
+        self,
+        candidates: list[Any],
+        *,
+        tried: set[str],
+        model_slug: str,
+    ) -> tuple[Any | None, bool, bool]:
+        """Pick and reserve a ready seat: fill-first below the soft cap, least-loaded overflow above it."""
+        skipped_for_model = False
+        skipped_degraded = False
+        eligible: list[Any] = []
+        for candidate in candidates:
+            if candidate.id in tried:
+                continue
+            known = self._known_models(candidate.id)
+            if known is not None and model_slug not in known:
+                skipped_for_model = True
+                continue
+            if self._is_seat_degraded(candidate.id):
+                skipped_degraded = True
+                continue
+            eligible.append(candidate)
+        if not eligible:
+            return None, skipped_for_model, skipped_degraded
+        cap = self.max_inflight_per_seat()
+        with self._inflight_lock:
+            chosen = next(
+                (item for item in eligible if self._inflight_by_seat.get(item.id, 0) < cap),
+                None,
+            )
+            if chosen is None:
+                chosen = min(eligible, key=lambda item: self._inflight_by_seat.get(item.id, 0))
+            self._inflight_by_seat[chosen.id] = self._inflight_by_seat.get(chosen.id, 0) + 1
+        return chosen, skipped_for_model, skipped_degraded
 
     def first_token_timeout_seconds(self) -> float:
         if self._first_token_timeout_seconds is not None:
@@ -883,19 +968,15 @@ class PlanDoor:
                 if retry_entry is not None:
                     entry = retry_entry
                     retry_entry = None
+                    self._acquire_seat(entry.id)
                 else:
-                    for candidate in self._ready_entries(pool):
-                        if candidate.id in tried:
-                            continue
-                        known = self._known_models(candidate.id)
-                        if known is not None and model_slug not in known:
-                            skipped_for_model = True
-                            continue
-                        if self._is_seat_degraded(candidate.id):
-                            skipped_degraded = True
-                            continue
-                        entry = candidate
-                        break
+                    entry, iter_skipped_model, iter_skipped_degraded = self._select_and_acquire_seat(
+                        self._ready_entries(pool),
+                        tried=tried,
+                        model_slug=model_slug,
+                    )
+                    skipped_for_model = skipped_for_model or iter_skipped_model
+                    skipped_degraded = skipped_degraded or iter_skipped_degraded
                 if entry is None:
                     break
                 tried.add(entry.id)
@@ -1009,6 +1090,7 @@ class PlanDoor:
                     continue
                 finally:
                     self._first_token_backend.arm(None)
+                    self._release_seat(entry.id)
                 return finished
         if stalled or skipped_degraded:
             raise PlanDoorError(
@@ -1140,6 +1222,8 @@ class PlanDoor:
         pool = self._pool_loader()
         entries = list(pool.entries()) if pool is not None else []
         now = time.time()
+        with self._inflight_lock:
+            inflight_snapshot = dict(self._inflight_by_seat)
         listed = []
         for index, entry in enumerate(entries, start=1):
             expires = _token_expiry(entry.access_token)
@@ -1149,6 +1233,7 @@ class PlanDoor:
             listed.append({
                 "account": index,
                 "state": state,
+                "inFlight": inflight_snapshot.get(entry.id, 0),
                 "resetAt": reset_at(getattr(entry, "last_error_reset_at", None), now) if state == "resting" else None,
                 "signInExpiresInHours": None if expires is None else round((expires - now) / 3600, 1),
             })
@@ -1157,6 +1242,7 @@ class PlanDoor:
             "inventory": account_inventory(entries, listed),
             "signedIn": len(entries),
             "available": sum(1 for item in listed if item["state"] == "ready"),
+            "maxInFlightPerSeat": self.max_inflight_per_seat(),
             "accounts": listed,
         }
 
