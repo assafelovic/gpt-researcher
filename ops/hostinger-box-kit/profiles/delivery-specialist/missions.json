@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "hlt.delivery-specialist.missions.v1",
+  "agentRef": "agent:delivery-specialist",
+  "bundleRef": "bundle:hr-ats-delivery-playbook",
+  "guardrails": {
+    "zeroRawKeys": true,
+    "zeroCaptchaBypass": true,
+    "zeroFactFabrication": true,
+    "respectVaultPauseAll": true,
+    "singleSourceOfTruth": "the-vault"
+  },
+  "helpers": [
+    {
+      "id": "pre-mapper-scout",
+      "container": "hlt-delivery-premapper",
+      "cadence": "0 */2 * * *",
+      "maxConcurrency": 3,
+      "mission": "Proactively pre-map top active unmapped hospitals BEFORE the first nurse applies using $0 public ATS endpoints and read-only tool:browserbase-stagehand observe/extract. Write discovered fields to Vault people_form_memory and record new hospital quirks in kb:hr-hospital-system-quirks.",
+      "skills": [
+        "kb:hr-ats-system-cards",
+        "kb:hr-hospital-system-quirks",
+        "tool:browserbase-stagehand"
+      ],
+      "vaultTools": [
+        "crm_hiring_systems",
+        "crm_set_portal_questions"
+      ]
+    },
+    {
+      "id": "stuck-filing-investigator",
+      "container": "hlt-delivery-investigator",
+      "cadence": "15 * * * *",
+      "maxConcurrency": 2,
+      "mission": "Audit applications stalled >2h in needs_her_answers, check_by_hand, or unreadable. Separate closed postings ($0 check), Track A optional soft gaps vs Track B required nurse questions (SMS recovery), and WAF/portal walls (escalate cleanly across Door 3 Agency Portal, Door 4 Recruiter Email, Door 6 Managed Concierge, and Door 7 White Envelope).",
+      "skills": [
+        "playbook:hr-seven-door-routing",
+        "skill:ats-situation-workday-oracle-otp",
+        "skill:ats-situation-blocked-portal-escalation",
+        "skill:ats-situation-concierge-and-white-envelope",
+        "prompt:nurse-fast-track-sms"
+      ],
+      "vaultTools": [
+        "crm_hospital_receiving",
+        "crm_portal_filing",
+        "crm_concierge_queue",
+        "crm_white_envelope_mail"
+      ]
+    },
+    {
+      "id": "receipt-auditor",
+      "container": "hlt-delivery-auditor",
+      "cadence": "30 * * * *",
+      "maxConcurrency": 2,
+      "mission": "Reconcile uncertain portal submissions against confirmation emails, portal confirmation IDs, Door 6 Concierge screenshots, and Door 7 Lob/PostGrid USPS tracking webhooks so The Vault shows one honest receipt truth to Justin, Watts, and every nurse.",
+      "skills": [
+        "playbook:hr-seven-door-routing",
+        "skill:ats-situation-workday-oracle-otp",
+        "skill:ats-situation-concierge-and-white-envelope"
+      ],
+      "vaultTools": [
+        "crm_hospital_receiving",
+        "crm_concierge_queue",
+        "crm_white_envelope_mail"
+      ]
+    }
+  ]
+}

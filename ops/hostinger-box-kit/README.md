@@ -9,6 +9,10 @@ One repeatable setup for giving each HLT agent (and two or three missions-only h
 - **Hermes pin:** Keep `HERMES_UPSTREAM_REF` at `v0.23.6+` / `v1.0.4+` (past CVE-2026-140425).
 - **Slack cutover stays explicit:** Keep `MAIN_AGENT_SURFACE=missions` and `MAIN_ENABLE_GATEWAY=1` so the agent serves Katailyst `/hooks/agent` missions and passes `/readyz` without touching Slack until `KAT-787` moves Slack conversations over.
 
+## Specialized Profiles
+
+- **Application Delivery Specialist (`profiles/delivery-specialist/`):** Co-hosts Relay (`agent:delivery-specialist`) plus three bounded `missions` helpers (Pre-Mapper Scout, Stuck-Filing Investigator, Receipt Auditor) backed by `bundle:hr-ats-delivery-playbook` (`KAT-1015`).
+
 ## 5-minute setup from Alec's Mac
 
 1. **Point DNS** for the box (for example `cleo-box.hltcorp.com` or `lila-box.hltcorp.com`) at the Hostinger VPS IPv4 address.

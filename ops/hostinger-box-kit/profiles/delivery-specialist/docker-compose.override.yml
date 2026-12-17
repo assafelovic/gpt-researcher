@@ -1,0 +1,110 @@
+# Dedicated Application Delivery Specialist profile (P-KAT-92 / KAT-1015).
+# Co-hosts Relay (`agent:delivery-specialist`) plus three bounded missions-only helpers
+# (Pre-Mapper Scout, Stuck-Filing Investigator, Receipt Auditor) on an existing Hostinger
+# KVM 2 box (Recommended: julius-scout) or its own dedicated KVM 2 host.
+#
+# Security contract (kb:hostinger-vps-and-hermes-fleet):
+# - Zero raw provider API keys on VPS disk (scoped Katailyst MCP + Plan Door tokens only).
+# - No shared env_file between sibling containers.
+# - All ports bound strictly to 127.0.0.1 (Tailscale-only; Caddy exposes only /health, /readyz, /activationz, /hooks/agent*).
+
+x-delivery-common: &delivery-common
+  image: ${HLT_AGENT_IMAGE:-ghcr.io/awhitter/hlt-hermes-agent:latest}
+  restart: unless-stopped
+  init: true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  delivery-specialist:
+    <<: *delivery-common
+    container_name: hlt-delivery-specialist
+    profiles: ["delivery-specialist"]
+    environment:
+      KATAILYST2_MCP_URL: ${KATAILYST2_MCP_URL:-https://katailyst.com/api/mcp}
+      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-agent-plans.onrender.com/plan/v1}
+      HLT_AGENT_REF: ${DELIVERY_LEAD_AGENT_REF:-agent:delivery-specialist}
+      HLT_AGENT_BUNDLE_REF: bundle:hr-ats-delivery-playbook
+      HLT_AGENT_SURFACE: missions
+      AGENT_ENABLE_GATEWAY: "1"
+      KATAILYST2_MCP_TOKEN: ${DELIVERY_LEAD_K2_MCP_TOKEN}
+      OPENCLAW_HQ_HOOK_TOKEN: ${DELIVERY_LEAD_HOOK_TOKEN}
+      HLT_PLAN_DOOR_TOKEN: ${HLT_PLAN_DOOR_TOKEN}
+      PORT: "8090"
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - delivery_lead_data:/data/hermes
+      - ./missions.json:/etc/hlt/delivery-missions.json:ro
+
+  delivery-premapper:
+    <<: *delivery-common
+    container_name: hlt-delivery-premapper
+    profiles: ["delivery-specialist"]
+    environment:
+      KATAILYST2_MCP_URL: ${KATAILYST2_MCP_URL:-https://katailyst.com/api/mcp}
+      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-agent-plans.onrender.com/plan/v1}
+      HLT_AGENT_REF: ${DELIVERY_PREMAPPER_AGENT_REF:-agent:delivery-specialist}
+      HLT_AGENT_BUNDLE_REF: bundle:hr-ats-delivery-playbook
+      HLT_DELIVERY_HELPER_ROLE: pre-mapper-scout
+      HLT_AGENT_SURFACE: missions
+      AGENT_ENABLE_GATEWAY: "1"
+      KATAILYST2_MCP_TOKEN: ${DELIVERY_PREMAPPER_K2_MCP_TOKEN}
+      OPENCLAW_HQ_HOOK_TOKEN: ${DELIVERY_PREMAPPER_HOOK_TOKEN}
+      HLT_PLAN_DOOR_TOKEN: ${HLT_PLAN_DOOR_TOKEN}
+      PORT: "8091"
+    ports:
+      - "127.0.0.1:8091:8091"
+    volumes:
+      - delivery_premapper_data:/data/hermes
+
+  delivery-investigator:
+    <<: *delivery-common
+    container_name: hlt-delivery-investigator
+    profiles: ["delivery-specialist"]
+    environment:
+      KATAILYST2_MCP_URL: ${KATAILYST2_MCP_URL:-https://katailyst.com/api/mcp}
+      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-agent-plans.onrender.com/plan/v1}
+      HLT_AGENT_REF: ${DELIVERY_INVESTIGATOR_AGENT_REF:-agent:delivery-specialist}
+      HLT_AGENT_BUNDLE_REF: bundle:hr-ats-delivery-playbook
+      HLT_DELIVERY_HELPER_ROLE: stuck-filing-investigator
+      HLT_AGENT_SURFACE: missions
+      AGENT_ENABLE_GATEWAY: "1"
+      KATAILYST2_MCP_TOKEN: ${DELIVERY_INVESTIGATOR_K2_MCP_TOKEN}
+      OPENCLAW_HQ_HOOK_TOKEN: ${DELIVERY_INVESTIGATOR_HOOK_TOKEN}
+      HLT_PLAN_DOOR_TOKEN: ${HLT_PLAN_DOOR_TOKEN}
+      PORT: "8092"
+    ports:
+      - "127.0.0.1:8092:8092"
+    volumes:
+      - delivery_investigator_data:/data/hermes
+
+  delivery-auditor:
+    <<: *delivery-common
+    container_name: hlt-delivery-auditor
+    profiles: ["delivery-specialist"]
+    environment:
+      KATAILYST2_MCP_URL: ${KATAILYST2_MCP_URL:-https://katailyst.com/api/mcp}
+      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-agent-plans.onrender.com/plan/v1}
+      HLT_AGENT_REF: ${DELIVERY_AUDITOR_AGENT_REF:-agent:delivery-specialist}
+      HLT_AGENT_BUNDLE_REF: bundle:hr-ats-delivery-playbook
+      HLT_DELIVERY_HELPER_ROLE: receipt-auditor
+      HLT_AGENT_SURFACE: missions
+      AGENT_ENABLE_GATEWAY: "1"
+      KATAILYST2_MCP_TOKEN: ${DELIVERY_AUDITOR_K2_MCP_TOKEN}
+      OPENCLAW_HQ_HOOK_TOKEN: ${DELIVERY_AUDITOR_HOOK_TOKEN}
+      HLT_PLAN_DOOR_TOKEN: ${HLT_PLAN_DOOR_TOKEN}
+      PORT: "8093"
+    ports:
+      - "127.0.0.1:8093:8093"
+    volumes:
+      - delivery_auditor_data:/data/hermes
+
+volumes:
+  delivery_lead_data:
+  delivery_premapper_data:
+  delivery_investigator_data:
+  delivery_auditor_data:

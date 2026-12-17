@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -245,3 +246,46 @@ def test_health_readyz_and_activationz_support_missions_surface_and_non_bundled_
     assert actz["ready"] is True
     assert actz["agentRef"] == "agent:lila-helper"
     assert "channel_adapter_available" not in actz["checks"]
+
+
+def test_delivery_specialist_profile_enforces_zero_raw_key_and_three_bounded_helpers():
+    profile_dir = KIT_DIR / "profiles" / "delivery-specialist"
+    compose_raw = (profile_dir / "docker-compose.override.yml").read_text(encoding="utf-8")
+    compose = yaml.safe_load(compose_raw)
+    services = compose["services"]
+    expected = {"delivery-specialist", "delivery-premapper", "delivery-investigator", "delivery-auditor"}
+    assert expected == set(services.keys())
+    assert "env_file:" not in compose_raw
+    assert "hlt-hermes.onrender.com" not in compose_raw
+    assert "https://hlt-agent-plans.onrender.com/plan/v1" in compose_raw
+
+    for name in expected:
+        svc = services[name]
+        assert svc["environment"]["HLT_AGENT_SURFACE"] == "missions"
+        assert svc["environment"]["HLT_AGENT_BUNDLE_REF"] == "bundle:hr-ats-delivery-playbook"
+        ports = svc["ports"]
+        assert all(str(p).startswith("127.0.0.1:") for p in ports), f"{name} exposes non-loopback port"
+
+    env_example = (profile_dir / ".env.example").read_text(encoding="utf-8")
+    assert "DELIVERY_LEAD_AGENT_REF=agent:delivery-specialist" in env_example
+    for forbidden in (
+        "OPENAI_API_KEY=",
+        "ANTHROPIC_API_KEY=",
+        "OPENROUTER_API_KEY=",
+        "BROWSERBASE_API_KEY=",
+        "LOB_API_KEY=",
+        "TWILIO_AUTH_TOKEN=",
+    ):
+        assert forbidden not in env_example
+
+    missions = json.loads((profile_dir / "missions.json").read_text(encoding="utf-8"))
+    assert missions["agentRef"] == "agent:delivery-specialist"
+    assert missions["bundleRef"] == "bundle:hr-ats-delivery-playbook"
+    assert missions["guardrails"]["zeroRawKeys"] is True
+    assert missions["guardrails"]["zeroCaptchaBypass"] is True
+    assert missions["guardrails"]["zeroFactFabrication"] is True
+    assert [h["id"] for h in missions["helpers"]] == [
+        "pre-mapper-scout",
+        "stuck-filing-investigator",
+        "receipt-auditor",
+    ]
