@@ -44,15 +44,19 @@ def test_add_references_stable_across_equivalent_sets():
     "render", [markdown.markdown, mistune.html], ids=["markdown", "mistune"]
 )
 @pytest.mark.parametrize(
-    "url",
+    ("url", "angle_brackets"),
     [
-        "https://example.org/reports/scan-12)",
-        "https://example.org/reports/(scan-12",
-        "https://example.org/reports/scan(12)",
+        ("https://example.org/reports/scan-12)", True),
+        ("https://example.org/reports/(scan-12", True),
+        ("https://example.org/reports/scan)(12", True),
+        ("https://example.org/reports/scan(12)", False),
+        ("https://example.org/reports/scan((12))", False),
     ],
 )
-def test_add_references_preserves_parentheses_in_links(render, url):
+def test_add_references_preserves_parentheses_in_links(render, url, angle_brackets):
     report = add_references("# Report", {url})
+    destination = f"<{url}>" if angle_brackets else url
+    assert report.endswith(f"- [{url}]({destination})\n")
     document = ElementTree.fromstring(f"<article>{render(report)}</article>")
     link = document.find(".//a")
 

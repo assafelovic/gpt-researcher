@@ -102,6 +102,19 @@ def table_of_contents(markdown_text: str) -> str:
         print("table_of_contents Exception : ", e)
         return markdown_text
 
+def _reference_destination(url: str) -> str:
+    """Use an angle-bracket destination when the URL has unmatched parentheses."""
+    depth = 0
+    for char in url:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            if depth == 0:
+                return f"<{url}>"
+            depth -= 1
+    return f"<{url}>" if depth else url
+
+
 def add_references(report_markdown: str, visited_urls: set) -> str:
     """
     Add references to the markdown report.
@@ -125,8 +138,7 @@ def add_references(report_markdown: str, visited_urls: set) -> str:
         # non-reproducible for the same inputs.
         reference_links = []
         for url in sorted(visited_urls):
-            # Angle brackets keep URL parentheses inside the Markdown destination.
-            destination = f"<{url}>" if "(" in url or ")" in url else url
+            destination = _reference_destination(url)
             reference_links.append(f"- [{url}]({destination})\n")
         url_markdown += "".join(reference_links)
         updated_markdown_report = report_markdown + url_markdown
