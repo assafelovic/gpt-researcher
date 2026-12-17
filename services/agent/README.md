@@ -411,13 +411,21 @@ filter alone cannot provide that boundary because terminal and WebSocket paths c
 reach the same process. Keep the central K2 encrypted key store; do not distribute
 its credentials into a general-purpose agent computer.
 
-## Open Cleo's computer (when qualified and enabled)
+## Open an agent's computer
 
-K2's Cleo profile is the front door to the full native Hermes dashboard. Choose
-**Open computer** there; K2 authenticates the teammate, redeems a one-use handoff
-server-to-server, and opens `/computer/chat` with an HttpOnly browser session.
-There is no gateway token to copy or share. Direct visits to the Render URL
-return to Cleo's K2 profile so the next launch is always fresh.
+Choose **Open computer** on the agent's K2 profile. K2 checks the teammate,
+then the host exchanges a single-use ticket for a browser session. The
+browser opens `/computer/chat` with an HttpOnly cookie.
+
+A separate computer for an inline agent keeps the conversation in K2.
+On a qualified host, match `HLT_AGENT_REF` to the installed agent and active
+K2 revision, `HLT_COMPUTER_HOST_REF` to its registered internal system and
+`HLT_AGENT_PUBLIC_ORIGIN` to its own HTTPS origin. Register
+`/computer/activationz` on that origin for the K2 readiness check. Only the
+separate `HLT_COMPUTER_HOOK_TOKEN` authenticates this check and the handoff.
+K2 redeems the ticket at `https://katailyst.com/api/agents/computer/handoff/consume`.
+A fallback to a bundled persona or a stale pack blocks access. The shared
+image still needs to boot the chosen agent. No host is enabled by this code.
 
 The browser workbench is deliberately the real pinned Hermes UI, not a reduced
 admin page: Chat/TUI, sessions, models, MCP, skills, browser work, usage, and
@@ -477,7 +485,7 @@ traffic still enters through `/computer` and the K2 cookie/origin gate. Keep
 `PORT`, the native binding, and these aliases aligned: a rendered sidebar alone
 does not prove that Chat or its live event feed works.
 
-`HLT_AGENT_PUBLIC_ORIGIN` is the exact public HTTPS origin used by the handoff
+For Cleo, `HLT_AGENT_PUBLIC_ORIGIN` is the exact HTTPS origin used by the handoff
 (production: `https://hlt-hermes.onrender.com`). It must match Cleo's
 `computerTargetOrigin` in K2. `OPENCLAW_HQ_HOOK_TOKEN` remains server-only and
 is shared with K2's logical `hlt_hermes_hook_token` binding; neither value enters

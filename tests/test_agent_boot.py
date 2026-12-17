@@ -4993,6 +4993,25 @@ def test_activation_probe_breaks_the_circle_without_claiming_active(monkeypatch)
     assert "k2_runtime_pack_applied" not in body["checks"]
     assert "gateway_running" not in body["checks"]
 
+    # A passing preflight alone cannot open an inline agent's computer.
+    assert health_gateway.computer_readiness() == {"ready": False}
+    with monkeypatch.context() as scoped:
+        scoped.setenv("HLT_AGENT_REF", "agent:victoria")
+        boot = dict(health_gateway.BOOT, agent_ref="agent:victoria", agent="cleo",
+                    runtime_pack_applied=True, runtime_pack_preactivation=False,
+                    runtime_pack_activation="active", brain_source="katailyst2_runtime_pack")
+        boot["k2_agent_readiness"] = dict(boot["k2_agent_readiness"],
+                                          activation_ready=True, activation_status="active")
+        scoped.setattr(health_gateway, "BOOT", boot)
+        assert health_gateway.computer_readiness() == {"ready": False}
+        boot["agent"] = "victoria"
+        desktop = health_gateway.computer_readiness()
+        assert desktop["ready"] and desktop["agentRef"] == "agent:victoria"
+        assert desktop["checks"] == body["checks"]
+        assert "runtimeProof" not in desktop
+        boot["runtime_revision_digest"] = "b" * 64
+        assert health_gateway.computer_readiness() == {"ready": False}
+
     health_gateway.BOOT["external_dispatch"]["configured"] = False
     missing_hook = health_gateway.activationz(
         authorization="Bearer a-secure-shared-hook-token"

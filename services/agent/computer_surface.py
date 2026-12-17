@@ -1,4 +1,4 @@
-"""One-click, identity-bound browser entry to Cleo's native Hermes computer.
+"""One-click, identity-bound browser entry to an agent's native Hermes computer.
 
 Katailyst authenticates the teammate and sends one opaque, single-use ticket
 server-to-server. This adapter redeems that ticket, returns a short-lived
@@ -39,11 +39,12 @@ DEFAULT_PUBLIC_ORIGIN = "https://hlt-hermes.onrender.com"
 DEFAULT_REDEMPTION_URL = (
     "https://katailyst2.vercel.app/api/agents/computer/handoff/consume"
 )
-LAUNCH_PATH = "/agents/cleo/computer"
+K2_REDEMPTION_URL = "https://katailyst.com/api/agents/computer/handoff/consume"
+LAUNCH_PATH = f"/agents/{AGENT_ID}/computer"
 SESSION_PATH = f"{LAUNCH_PATH}/session"
 DASHBOARD_PATH = "/computer"
 DASHBOARD_MARKER_TOKEN = "k2-browser-session"
-COOKIE_NAME = "__Host-cleo-computer"
+COOKIE_NAME = f"__Host-{AGENT_ID}-computer"
 BOOTSTRAP_TTL_SECONDS = 2 * 60
 SESSION_TTL_SECONDS = 8 * 60 * 60
 SESSION_BODY_LIMIT_BYTES = 4 * 1024
@@ -72,7 +73,7 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 def _token_digest(kind: str, token: str) -> str:
     return hashlib.sha256(
-        f"hlt-cleo-computer:{kind}:v1\0{token}".encode()
+        f"hlt-hermes-computer:{kind}:v1\0{token}".encode()
     ).hexdigest()
 
 
@@ -239,7 +240,7 @@ def redeem_k2_ticket(
     ticket: str,
     body: Mapping[str, Any],
 ) -> Mapping[str, Any]:
-    if redemption_url != DEFAULT_REDEMPTION_URL:
+    if redemption_url not in (DEFAULT_REDEMPTION_URL, K2_REDEMPTION_URL):
         raise ValueError("computer handoff redemption URL is not trusted")
     request = urllib.request.Request(
         redemption_url,
@@ -305,24 +306,46 @@ def _launch_body(value: Any) -> dict[str, str] | None:
     return {key: str(value[key]) for key in exact_keys}
 
 
-def _bootstrap_html(k2_agent_url: str) -> str:
+@dataclass(frozen=True)
+class ComputerTarget:
+    """One operator-selected destination per process. Never built from a launch."""
+
+    agent_ref: str = AGENT_REF
+    host_ref: str = HOST_REF
+
+    @property
+    def agent_id(self) -> str:
+        return self.agent_ref.removeprefix("agent:")
+
+    @property
+    def launch_path(self) -> str:
+        return f"/agents/{self.agent_id}/computer"
+
+    @property
+    def cookie_name(self) -> str:
+        return f"__Host-{self.agent_id}-computer"
+
+
+def _bootstrap_html(target: ComputerTarget) -> str:
+    name = target.agent_id.replace("-", " ").title()
+    k2_agent_url = f"https://katailyst.com/library/agent%3A{target.agent_id}"
     # The fragment never reaches this server. Inline JS immediately removes it
     # from browser history, then exchanges it for an HttpOnly cookie.
     safe_k2_url = json.dumps(k2_agent_url)
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Opening Cleo</title><style>
+<title>Opening {name}</title><style>
 :root{{color-scheme:dark;font-family:Inter,ui-sans-serif,system-ui,sans-serif;background:#0b0f13;color:#f5f7f8}}
 body{{min-height:100vh;margin:0;display:grid;place-items:center;padding:24px}}main{{width:min(460px,100%);background:#131920;border:1px solid #27313b;border-radius:20px;padding:32px;box-sizing:border-box;box-shadow:0 24px 80px #0008}}
 .mark{{width:48px;height:48px;border-radius:14px;background:#14b8a6;display:grid;place-items:center;font-size:26px;margin-bottom:24px}}h1{{font-size:25px;margin:0 0 10px}}p{{color:#aeb8c2;line-height:1.55;margin:0}}a{{color:#5eead4}}.pulse{{display:inline-block;width:8px;height:8px;border-radius:99px;background:#2dd4bf;margin-right:9px;animation:p 1.2s infinite}}@keyframes p{{50%{{opacity:.35}}}}
-</style></head><body><main><div class="mark">C</div><h1>Opening Cleo’s computer</h1><p id="status"><span class="pulse"></span>Connecting your K2 team identity…</p></main>
+</style></head><body><main><div class="mark">{name[0]}</div><h1>Opening {name}’s computer</h1><p id="status"><span class="pulse"></span>Connecting your K2 team identity…</p></main>
 <script>
 const status=document.getElementById('status');
 const k2Url={safe_k2_url};
 const params=new URLSearchParams(location.hash.slice(1));
 const token=params.get('handoff');history.replaceState(null,'',location.pathname);
-if(!token){{status.innerHTML=`Open Cleo from <a href="${{k2Url}}">her K2 profile</a> to start a team session.`;}}
-else fetch({json.dumps(SESSION_PATH)},{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{token}}),cache:'no-store',credentials:'same-origin'}})
+if(!token){{status.innerHTML=`Open {name} from <a href="${{k2Url}}">the K2 profile</a> to start a team session.`;}}
+else fetch({json.dumps(target.launch_path + "/session")},{{method:'POST',headers:{{'content-type':'application/json'}},body:JSON.stringify({{token}}),cache:'no-store',credentials:'same-origin'}})
 .then(async r=>{{if(!r.ok)throw new Error();return r.json();}}).then(body=>location.replace(body.redirect))
 .catch(()=>{{status.innerHTML=`This one-use link expired. <a href="${{k2Url}}">Open a fresh computer session from K2.</a>`;}});
 </script></body></html>"""
@@ -337,7 +360,11 @@ class HermesComputerGate:
         sessions: ComputerSessionStore,
         *,
         public_origin: str,
+        target: ComputerTarget = ComputerTarget(),
+        bound: Callable[[], bool] = lambda: True,
     ) -> None:
+        self.target = target
+        self.bound = bound
         self.application = application
         self.sessions = sessions
         self.public_origin = public_origin
@@ -371,8 +398,8 @@ class HermesComputerGate:
         if scope.get("type") not in {"http", "websocket"}:
             await self.application(scope, receive, send)
             return
-        token = _cookie_value(scope.get("headers") or [], COOKIE_NAME)
-        if not self.sessions.session_valid(token):
+        token = _cookie_value(scope.get("headers") or [], self.target.cookie_name)
+        if not self.bound() or not self.sessions.session_valid(token):
             if scope.get("type") == "websocket":
                 await send({"type": "websocket.close", "code": 4401})
                 return
@@ -384,7 +411,7 @@ class HermesComputerGate:
                     headers=NO_STORE_HEADERS,
                 )
                 if "/api/" in path
-                else RedirectResponse(LAUNCH_PATH, status_code=302, headers=NO_STORE_HEADERS)
+                else RedirectResponse(self.target.launch_path, status_code=302, headers=NO_STORE_HEADERS)
             )
             await response(scope, receive, send)
             return
@@ -489,26 +516,74 @@ def install_computer_surface(
     hook_token: str,
     public_origin: str = DEFAULT_PUBLIC_ORIGIN,
     listen_port: int = 8080,
-    redemption_url: str = DEFAULT_REDEMPTION_URL,
+    redemption_url: str | None = None,
+    target: ComputerTarget = ComputerTarget(),
+    readiness: Callable[[], Mapping[str, Any]] | None = None,
+    active_agent: Callable[[], str | None] | None = None,
     redemption_client: RedemptionClient = redeem_k2_ticket,
     dashboard_app: Any | None = None,
     sessions: ComputerSessionStore | None = None,
 ) -> dict[str, Any]:
-    """Install Cleo's K2 handoff and mounted native Hermes dashboard."""
+    """Install the K2 handoff and mounted native Hermes dashboard."""
     origin = _validated_https_origin(public_origin)
     if isinstance(listen_port, bool) or not isinstance(listen_port, int) or not 1 <= listen_port <= 65535:
         raise ValueError("computer listener port must be between 1 and 65535")
-    if redemption_url != DEFAULT_REDEMPTION_URL:
+    dedicated = target != ComputerTarget()
+    expected_redemption = K2_REDEMPTION_URL if dedicated else DEFAULT_REDEMPTION_URL
+    if redemption_url is not None and redemption_url != expected_redemption:
         raise ValueError("computer redemption must use the exact K2 HTTPS endpoint")
-    expected_redemption = DEFAULT_REDEMPTION_URL
+    if dedicated:
+        if (
+            not re.fullmatch(r"agent:[a-z][a-z0-9-]{0,63}", target.agent_ref)
+            or target.agent_ref in (AGENT_REF, "agent:arthur")
+            or not re.fullmatch(r"internal_system:[a-z0-9][a-z0-9._-]{0,127}", target.host_ref)
+            or target.host_ref == HOST_REF
+            or urllib.parse.urlsplit(origin).hostname == urllib.parse.urlsplit(DEFAULT_PUBLIC_ORIGIN).hostname
+            or readiness is None or active_agent is None or sessions is not None
+        ):
+            raise ValueError("dedicated computer needs an independent HLT target")
+        computer_token = os.getenv("HLT_COMPUTER_HOOK_TOKEN", "").strip()
+        if len(computer_token) < 16 or computer_token == hook_token.strip():
+            raise ValueError("dedicated computer needs a separate hook credential")
+        if active_agent() != target.agent_ref:
+            raise ValueError("dedicated computer needs its active agent")
+        hook_token = computer_token
     store = sessions or ComputerSessionStore()
-    k2_agent_url = "https://katailyst2.vercel.app/library/agent%3Acleo"
+    mounted_ok = False
+
+    def authorized(request: Request) -> bool:
+        presented = request.headers.get("authorization", "")
+        return bool(hook_token) and hmac.compare_digest(
+            presented.encode(), f"Bearer {hook_token}".encode()
+        )
+
+    def status() -> Mapping[str, Any]:
+        if not bound():
+            return {"ready": False}
+        if not dedicated:
+            return {"ready": True}
+        assert readiness is not None
+        data = readiness()
+        if data.get("agentRef") != target.agent_ref or data.get("ready") is not True:
+            return {"ready": False}
+        return data
+
+    def bound() -> bool:
+        if not mounted_ok or not dedicated:
+            return mounted_ok
+        return active_agent is not None and active_agent() == target.agent_ref
+
+    if dedicated:
+        @application.get("/computer/activationz")
+        def computer_activation(request: Request) -> JSONResponse:
+            if not authorized(request):
+                return JSONResponse({"ready": False}, status_code=401, headers=NO_STORE_HEADERS)
+            data = status()
+            return JSONResponse(data, status_code=200 if data["ready"] else 503, headers=NO_STORE_HEADERS)
 
     @application.post("/hooks/control-ui-handoff")
     async def control_ui_handoff(request: Request) -> JSONResponse:
-        presented = request.headers.get("authorization", "")
-        expected = f"Bearer {hook_token}"
-        if not hook_token or not hmac.compare_digest(presented, expected):
+        if not authorized(request) or not bound():
             return JSONResponse(
                 {"error": "unauthorized"}, status_code=401, headers=NO_STORE_HEADERS
             )
@@ -522,21 +597,23 @@ def install_computer_surface(
         if not parsed or any(
             (
                 parsed["redemptionUrl"] != expected_redemption,
-                parsed["agentRef"] != AGENT_REF,
-                parsed["agentId"] != AGENT_ID,
+                parsed["agentRef"] != target.agent_ref,
+                parsed["agentId"] != target.agent_id,
                 parsed["targetKind"] != TARGET_KIND,
-                parsed["hostRef"] != HOST_REF,
+                parsed["hostRef"] != target.host_ref,
                 parsed["targetOrigin"] != origin,
             )
         ):
             return JSONResponse(
                 {"error": "invalid_handoff"}, status_code=401, headers=NO_STORE_HEADERS
             )
+        if dedicated and not (await asyncio.to_thread(status))["ready"]:
+            return JSONResponse({"error": "handoff_unavailable"}, status_code=503, headers=NO_STORE_HEADERS)
         redemption_body = {
             "version": parsed["version"],
-            "agentRef": AGENT_REF,
+            "agentRef": target.agent_ref,
             "targetKind": TARGET_KIND,
-            "hostRef": HOST_REF,
+            "hostRef": target.host_ref,
             "targetOrigin": origin,
         }
         try:
@@ -561,11 +638,13 @@ def install_computer_surface(
         entry_identity = _valid_identity(identity.get("identity"))
         if (
             identity.get("version") != "agent_computer_identity.v1"
-            or identity.get("agentRef") != AGENT_REF
-            or identity.get("agentId") != AGENT_ID
+            or identity.get("agentRef") != target.agent_ref
+            or identity.get("agentId") != target.agent_id
             or identity.get("targetKind") != TARGET_KIND
             or identity.get("orgId") != HLT_ORG_ID
             or not entry_identity
+            or (dedicated and entry_identity["kind"] != "k2")
+            or not bound()
         ):
             return JSONResponse(
                 {"error": "invalid_handoff"}, status_code=401, headers=NO_STORE_HEADERS
@@ -576,15 +655,15 @@ def install_computer_surface(
         return JSONResponse(
             {
                 "version": "agent_computer_launch_response.v1",
-                "launchUrl": f"{origin}{LAUNCH_PATH}#handoff={bootstrap}",
+                "launchUrl": f"{origin}{target.launch_path}#handoff={bootstrap}",
             },
             headers=NO_STORE_HEADERS,
         )
 
-    @application.get(LAUNCH_PATH)
+    @application.get(target.launch_path)
     async def computer_bootstrap() -> HTMLResponse:
         return HTMLResponse(
-            _bootstrap_html(k2_agent_url),
+            _bootstrap_html(target),
             headers={
                 **NO_STORE_HEADERS,
                 "Content-Security-Policy": (
@@ -595,8 +674,13 @@ def install_computer_surface(
             },
         )
 
-    @application.post(SESSION_PATH)
+    @application.post(f"{target.launch_path}/session")
     async def establish_computer_session(request: Request) -> JSONResponse:
+        if dedicated and (
+            request.headers.get("origin") != origin
+            or request.headers.get("host", "").lower() != urllib.parse.urlsplit(origin).netloc.lower()
+        ):
+            return JSONResponse({"error": "computer_origin_required"}, status_code=403, headers=NO_STORE_HEADERS)
         try:
             body = await _read_small_session_json(request)
         except OverflowError:
@@ -618,7 +702,7 @@ def install_computer_surface(
             else ""
         )
         session = store.consume_bootstrap(strict_token)
-        if not session:
+        if not session or not bound():
             return JSONResponse(
                 {"error": "invalid_or_expired_handoff"},
                 status_code=401,
@@ -629,7 +713,7 @@ def install_computer_surface(
             headers=NO_STORE_HEADERS,
         )
         response.set_cookie(
-            COOKIE_NAME,
+            target.cookie_name,
             session,
             max_age=SESSION_TTL_SECONDS,
             path="/",
@@ -646,9 +730,10 @@ def install_computer_surface(
         _install_native_loopback_sockets(application, mounted, listen_port=listen_port)
         application.mount(
             DASHBOARD_PATH,
-            HermesComputerGate(mounted, store, public_origin=origin),
+            HermesComputerGate(mounted, store, public_origin=origin, target=target, bound=bound),
         )
         _compose_dashboard_lifespan(application, mounted)
+        mounted_ok = True
     except Exception as exc:
         return {
             "ready": False,
@@ -658,7 +743,7 @@ def install_computer_surface(
     return {
         "ready": bool(hook_token),
         "targetKind": TARGET_KIND,
-        "launchPath": LAUNCH_PATH,
+        "launchPath": target.launch_path,
         "dashboardPath": DASHBOARD_PATH,
     }
 
@@ -676,4 +761,13 @@ def configure_computer_surface(application: FastAPI, **kwargs: Any) -> dict[str,
             "targetKind": "hermes",
             "reason": "security_quarantine",
         }
+    ref = os.environ.get("HLT_AGENT_REF", AGENT_REF).strip()
+    agent_id = os.environ.get("AGENT_ID", "").strip().lower()
+    if agent_id and agent_id != ref.removeprefix("agent:"):
+        raise ValueError("computer and runtime agent differ")
+    host = os.getenv("HLT_COMPUTER_HOST_REF", "").strip()
+    if ref != AGENT_REF:
+        kwargs["target"] = ComputerTarget(ref, host)
+    elif host or os.getenv("HLT_COMPUTER_HOOK_TOKEN", "").strip():
+        raise ValueError("dedicated computer needs an explicit agent")
     return install_computer_surface(application, **kwargs)

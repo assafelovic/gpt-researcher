@@ -650,3 +650,87 @@ def test_computer_surface_requires_explicit_operator_opt_in(monkeypatch):
                         lambda application, **kwargs: called.append((application, kwargs)) or {"ready": True})
     assert surface.configure_computer_surface(app, hook_token="synthetic") == {"ready": True}
     assert called == [(app, {"hook_token": "synthetic"})]
+
+
+def test_victoria_handoff_stays_with_one_running_agent(monkeypatch):
+    surface = _load_computer_surface()
+    origin = "https://victoria.example.org"
+    host = "internal_system:victoria-test"
+    run_key = "synthetic-run-credential"
+    desk_key = "synthetic-desktop-credential"
+    monkeypatch.setenv("HLT_COMPUTER_SURFACE_ENABLED", "1")
+    monkeypatch.setenv("HLT_AGENT_REF", "agent:victoria")
+    monkeypatch.setenv("AGENT_ID", "victoria")
+    monkeypatch.setenv("HLT_COMPUTER_HOST_REF", host)
+    identity = dict(_identity(surface), agentRef="agent:victoria", agentId="victoria")
+    proof = {"ready": True, "agentRef": "agent:victoria"}
+    calls = []
+
+    def redeem(url, ticket, body):
+        calls.append((url, ticket, body))
+        if ticket == "switch-during-redemption":
+            proof["agentRef"] = "agent:cleo"
+        return identity
+
+    def install(app):
+        return surface.configure_computer_surface(
+            app, public_origin=origin, hook_token=run_key, readiness=lambda: proof,
+            active_agent=lambda: proof["agentRef"], redemption_client=redeem, dashboard_app=_dashboard(),
+        )
+
+    monkeypatch.setenv("HLT_COMPUTER_HOOK_TOKEN", run_key)
+    with pytest.raises(ValueError, match="separate hook"):
+        install(FastAPI())
+    monkeypatch.setenv("HLT_COMPUTER_HOOK_TOKEN", desk_key)
+    app = FastAPI()
+    assert install(app)["ready"]
+    client = TestClient(app, base_url=origin)
+    other = FastAPI()
+    surface.install_computer_surface(
+        other, hook_token=run_key, dashboard_app=_dashboard(), redemption_client=lambda *_: _identity(surface),
+    )
+    cleo = TestClient(other, base_url=surface.DEFAULT_PUBLIC_ORIGIN)
+    url = "/hooks/control-ui-handoff"
+    health = "/computer/activationz"
+    headers = {"authorization": f"Bearer {desk_key}"}
+    run = {"authorization": f"Bearer {run_key}"}
+    payload = _launch_payload(
+        surface, agentRef="agent:victoria", agentId="victoria", targetOrigin=origin,
+        redemptionUrl=surface.K2_REDEMPTION_URL, hostRef=host,
+    )
+    assert client.get(health, headers=run).status_code == 401
+    assert client.get(health, headers=headers).json() == proof
+    assert client.post(url, headers=run, json=payload).status_code == 401
+    assert cleo.post(url, headers=run, json=payload).status_code == 401
+    for field in ("agentRef", "agentId", "targetOrigin", "hostRef", "redemptionUrl"):
+        wrong = {**payload, field: _launch_payload(surface)[field]}
+        assert client.post(url, headers=headers, json=wrong).status_code == 401
+    assert calls == []
+    identity["agentRef"] = "agent:cleo"
+    assert client.post(url, headers=headers, json=payload).status_code == 401
+    identity["agentRef"] = "agent:victoria"
+    switched = dict(payload, ticket="switch-during-redemption")
+    assert client.post(url, headers=headers, json=switched).status_code == 401
+    proof["agentRef"] = "agent:victoria"
+    launch = client.post(url, headers=headers, json=payload).json()["launchUrl"]
+    assert calls[-1][0] == "https://katailyst.com/api/agents/computer/handoff/consume"
+    assert calls[-1][2] == {k: payload[k] for k in ("version", "agentRef", "targetKind", "hostRef", "targetOrigin")}
+    path = "/agents/victoria/computer"
+    assert launch.startswith(origin + path + "#handoff=")
+    assert path + "/session" in client.get(path).text
+    assert client.get(surface.LAUNCH_PATH).status_code == 404
+    token = {"token": launch.split("#handoff=")[1]}
+    assert cleo.post(surface.SESSION_PATH, json=token).status_code == 401
+    assert client.post(path + "/session", json=token, headers={"origin": surface.DEFAULT_PUBLIC_ORIGIN}).status_code == 403
+    assert client.post(path + "/session", json=token, headers={"origin": origin}).status_code == 200
+    assert client.post(path + "/session", json=token, headers={"origin": origin}).status_code == 401
+    assert client.get("/computer/api/ping").status_code == 200
+    cleo.cookies.set(surface.COOKIE_NAME, client.cookies["__Host-victoria-computer"])
+    assert cleo.get("/computer/api/ping").status_code == 401
+    proof["agentRef"] = "agent:cleo"
+    assert client.get(health, headers=headers).status_code == 503
+    assert client.post(url, headers=headers, json=payload).status_code == 401
+    assert client.get("/computer/api/ping").status_code == 401
+    with pytest.raises(WebSocketDisconnect):
+        with client.websocket_connect("/computer/api/ws", headers={"origin": origin}):
+            pass

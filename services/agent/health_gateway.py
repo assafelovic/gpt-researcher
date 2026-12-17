@@ -2904,7 +2904,7 @@ def boot() -> None:
         ).start()
 
 
-def activation_readiness() -> dict[str, Any]:
+def activation_readiness(*, expected_ref: str = "agent:cleo") -> dict[str, Any]:
     """Pre-activation body proof; intentionally excludes circular online state."""
     gateway = supervisor.snapshot()
     k2 = BOOT.get("k2_agent_readiness") or {}
@@ -2915,7 +2915,7 @@ def activation_readiness() -> dict[str, Any]:
     slack_auth = BOOT.get("slack_auth") or {}
     route_gate = authenticated_model_route_gate()
     checks = {
-        "agent_ref_matches": BOOT.get("agent_ref") == "agent:cleo",
+        "agent_ref_matches": BOOT.get("agent_ref") == expected_ref,
         "runtime_lane_matches": BOOT.get("runtime_lane") == "hermes",
         "config_written": BOOT.get("written") is True,
         "hook_token_configured": len(_hook_token()) >= 16,
@@ -2962,6 +2962,29 @@ def activation_readiness() -> dict[str, Any]:
         "checks": checks,
         "runtimeProof": runtime_input_proof(),
     }
+
+
+def active_computer_agent() -> str | None:
+    """Recheck the active pack on each browser request without polling providers."""
+    ref = render_config.agent_ref(os.environ)
+    k2 = BOOT.get("k2_agent_readiness") or {}
+    if (
+        not ref
+        or BOOT.get("agent_ref") != ref
+        or BOOT.get("agent") != ref.removeprefix("agent:")
+        or k2.get("identity_matches") is not True
+    ):
+        return None
+    return ref if _active_k2_pack_installed(k2) else None
+
+
+def computer_readiness() -> dict[str, Any]:
+    ref = active_computer_agent()
+    if not ref:
+        return {"ready": False}
+    payload = activation_readiness(expected_ref=ref)
+    payload.pop("runtimeProof", None)
+    return payload
 
 
 def external_dispatch_readiness() -> dict[str, Any]:
@@ -3606,6 +3629,8 @@ def main() -> None:
         BOOT["computer_surface"] = configure_computer_surface(
             app,
             hook_token=_hook_token(),
+            readiness=computer_readiness,
+            active_agent=active_computer_agent,
             listen_port=int(os.getenv("PORT", "8080")),
             public_origin=os.getenv(
                 "HLT_AGENT_PUBLIC_ORIGIN", "https://hlt-hermes.onrender.com"
@@ -3619,7 +3644,7 @@ def main() -> None:
             "targetKind": "hermes",
             "error": f"{type(exc).__name__}: dashboard unavailable",
         }
-        logger.exception("Cleo computer surface did not mount")
+        logger.exception("Agent computer surface did not mount")
     try:
         uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8080")))
     finally:
