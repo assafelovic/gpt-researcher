@@ -22,7 +22,7 @@ from langchain_core.documents import Document
 from ..prompts import PromptFamily
 from .jev_filter import JevContextCompressor, JevError
 from .lexical import LexicalContextCompressor
-from .retriever import SearchAPIRetriever
+from .retriever import SearchAPIRetriever, page_content_for_embedding
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +53,8 @@ def _as_documents(pages: list[dict]) -> list[Document]:
 def _describe(chosen: list[tuple[Document, float | None]], whole_pages: bool = False) -> list[dict]:
     """Where each chosen chunk sits in its (capped) page; never the text itself."""
     selected = []
+    # A blank page printed in full contributes no text, so it is not a selection.
+    chosen = [(doc, score) for doc, score in chosen if doc.page_content.strip()]
     for rank, (doc, score) in enumerate(chosen, 1):
         start = 0 if whole_pages else doc.metadata.get("start_index")
         selected.append({
@@ -63,6 +65,15 @@ def _describe(chosen: list[tuple[Document, float | None]], whole_pages: bool = F
             "score": None if score is None else float(score),
         })
     return selected
+
+
+def _reason_code(pages: list[dict], selected: list[dict]) -> str | None:
+    """Why the selection is empty, or None when it is not."""
+    if not pages:
+        return "NO_DOCUMENTS"
+    if not any(page_content_for_embedding(page).strip() for page in pages):
+        return "NO_CONTENT"
+    return None if selected else "NO_CHUNKS_SELECTED"
 
 
 async def select_context(
@@ -82,9 +93,10 @@ async def select_context(
     so nothing builds an embedding model unless that mode is chosen.
 
     ``on_selected``, if given, is called once with a description of the choice:
-    the filter requested and the one that ran, why it fell back, and the URL,
-    rank, offsets and score of each chunk in the context (no page text). It
-    never changes the context, and its failures are logged, not raised.
+    the filter requested and the one that ran, why it fell back, page and chunk
+    counts, a ``reason_code`` when nothing was selected, and the URL, rank,
+    offsets and score of each chunk in the context (no page text). It never
+    changes the context, and its failures are logged, not raised.
     """
     requested = getattr(cfg, "context_filter", None) or "auto"
     mode = resolve_context_filter(requested)
@@ -97,11 +109,17 @@ async def select_context(
         if on_selected:
             try:
                 whole_pages = source is None
-                chosen = [(d, None) for d in docs] if whole_pages else source.selected
+                # A compressor that returned early (all pages blank) chose nothing.
+                chosen = [(d, None) for d in docs] if whole_pages else getattr(source, "selected", [])
+                selected = _describe(chosen, whole_pages)
+                reason_code = _reason_code(pages, selected)
+                # Without documents or text there was nothing to chunk.
+                nothing_to_chunk = reason_code in ("NO_DOCUMENTS", "NO_CONTENT")
                 on_selected({
                     "filter": requested, "filter_used": used, "fallback_reason": fallback_reason,
-                    "candidate_pages": len(pages), "candidate_chunks": getattr(source, "candidate_chunks", None),
-                    "context_chars": len(context), "selected": _describe(chosen, whole_pages),
+                    "reason_code": reason_code, "candidate_pages": len(pages),
+                    "candidate_chunks": 0 if nothing_to_chunk else getattr(source, "candidate_chunks", None),
+                    "selected_chunks": len(selected), "context_chars": len(context), "selected": selected,
                 })
             except Exception as e:  # noqa: BLE001 - reporting must never affect the context
                 logger.debug(f"Context selection callback failed: {type(e).__name__}")

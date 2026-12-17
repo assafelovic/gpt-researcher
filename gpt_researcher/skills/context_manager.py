@@ -54,6 +54,22 @@ class ContextManager:
                 self.researcher.websocket,
             )
 
+        return await self._select_context(query, pages)
+
+    async def report_no_documents(self, query: str) -> None:
+        """Emit ``context_selected`` for a query that had no documents to select from.
+
+        Does nothing without a research observer, and never raises.
+        """
+        if getattr(self.researcher, "research_observer", None) is None:
+            return
+        try:
+            await self._select_context(query, [])
+        except Exception as e:  # noqa: BLE001 - reporting must never affect research
+            logger.debug(f"Could not report empty context selection: {type(e).__name__}")
+
+    async def _select_context(self, query: str, pages: list) -> str:
+        """Select context and, if a research observer is set, report the selection."""
         observer = getattr(self.researcher, "research_observer", None)
         selection = {}
         context = await select_context(

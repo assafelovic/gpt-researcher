@@ -3,13 +3,16 @@
 Offline: keyword and none need nothing, Jev runs against a stub client and
 embeddings against a hashing model. Checks that the event says which filter
 really ran, where each chosen chunk sits in its page, carries no page text,
-and never changes the context or breaks research.
+and never changes the context or breaks research. When nothing is selected,
+``reason_code`` and the counts say whether no documents arrived, the documents
+were blank, or the filter kept none of their chunks.
 """
 
 import asyncio
 import contextlib
 import json
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from langchain_core.embeddings import Embeddings
@@ -20,6 +23,7 @@ from gpt_researcher.context.select import select_context
 from gpt_researcher.prompts import PromptFamily
 from gpt_researcher.skills import context_manager
 from gpt_researcher.skills.context_manager import ContextManager
+from gpt_researcher.skills.researcher import ResearchConductor
 
 QUERY = "solid-state battery cost per kWh"
 ANSWER = "Solid-state batteries cost about $400 per kWh in 2026, roughly three times lithium-ion cells. "
@@ -38,6 +42,8 @@ PAGES = [
     {"url": "https://b.test", "title": "B", "raw_content": _filler("b", 4) + ANSWER * 6 + "\n\n" + _filler("b2", 4)},
     {"url": "https://c.test", "title": "C", "raw_content": _filler("c")},
 ]
+# Long enough to be filtered, with nothing about the query.
+OFF_TOPIC_PAGES = [PAGES[0], PAGES[2]]
 SMALL_PAGES = [
     {"url": "https://s1.test", "title": "S1", "raw_content": f"{SECRET} short page one."},
     {"url": "https://s2.test", "title": "S2", "raw_content": ANSWER},
@@ -75,6 +81,20 @@ class StubJevClient(jev_filter.JevClient):
         return 3.0 if "$400" in passage else 0.5
 
 
+class Recorder:
+    """An observer that keeps what it was sent."""
+
+    def __init__(self):
+        self.events = []
+
+    def __call__(self, event, **fields):
+        self.events.append((event, fields))
+
+    @property
+    def selections(self):
+        return [fields for event, fields in self.events if event == "context_selected"]
+
+
 @pytest.fixture(autouse=True)
 def _offline(monkeypatch):
     monkeypatch.delenv("TYPESAFE_API_KEY", raising=False)
@@ -87,11 +107,12 @@ def _stub_jev(monkeypatch, fail=False):
     monkeypatch.setattr(jev_filter, "JevClient", lambda *a, **k: StubJevClient(fail=fail))
 
 
-def _researcher(context_filter, observer=None):
+def _researcher(context_filter, observer=None, similarity_threshold=0.1):
     return SimpleNamespace(
         verbose=False,
         websocket=None,
-        cfg=SimpleNamespace(context_filter=context_filter, similarity_threshold=0.1),
+        retrievers=[],
+        cfg=SimpleNamespace(context_filter=context_filter, similarity_threshold=similarity_threshold),
         prompt_family=PromptFamily,
         add_costs=lambda cost: None,
         memory=SimpleNamespace(get_embeddings=HashingEmbeddings),
@@ -101,14 +122,19 @@ def _researcher(context_filter, observer=None):
 
 def _research(context_filter, pages, observer=None):
     """Context from ContextManager, and the events the observer saw."""
-    events = []
-
-    def record(event, **fields):
-        events.append((event, fields))
-
-    manager = ContextManager(_researcher(context_filter, observer or record))
+    recorder = Recorder()
+    manager = ContextManager(_researcher(context_filter, observer or recorder))
     context = asyncio.run(manager.get_similar_content_by_query(QUERY, pages))
-    return context, [fields for event, fields in events if event == "context_selected"]
+    return context, recorder.selections
+
+
+def _sub_query(context_filter, scraped, observer=None, **cfg):
+    """Run ``_process_sub_query`` over ``scraped`` pages; only search and scraping are stubbed."""
+    researcher = _researcher(context_filter, observer, **cfg)
+    researcher.context_manager = ContextManager(researcher)
+    conductor = ResearchConductor(researcher)
+    conductor._scrape_data_by_urls = AsyncMock(return_value=scraped)
+    return asyncio.run(conductor._process_sub_query(QUERY))
 
 
 def _plain(context_filter, pages):
@@ -132,8 +158,10 @@ def _check_offsets(event, pages, context):
 
 def _check_no_text(event):
     assert SECRET not in json.dumps(event)
-    assert set(event) == {"query", "filter", "filter_used", "fallback_reason", "candidate_pages",
-                          "candidate_chunks", "context_chars", "selected"}
+    assert set(event) == {"query", "filter", "filter_used", "fallback_reason", "reason_code", "candidate_pages",
+                          "candidate_chunks", "selected_chunks", "context_chars", "selected"}
+    assert event["selected_chunks"] == len(event["selected"])
+    assert (event["reason_code"] is None) == bool(event["selected"])
     for s in event["selected"]:
         assert set(s) == {"url", "rank", "start", "length", "score"}
 
@@ -143,8 +171,9 @@ def test_keyword_reports_ranked_chunks_with_offsets_and_scores():
 
     assert event["query"] == QUERY
     assert (event["filter"], event["filter_used"], event["fallback_reason"]) == ("keyword", "keyword", None)
+    assert event["reason_code"] is None
     assert event["candidate_pages"] == 3
-    assert event["candidate_chunks"] > len(event["selected"]) > 0
+    assert event["candidate_chunks"] > event["selected_chunks"] > 0
     assert event["context_chars"] == len(context)
     assert event["selected"][0]["url"] == "https://b.test"
     scores = [s["score"] for s in event["selected"]]
@@ -258,3 +287,137 @@ def test_no_observer_means_no_selection_callback(monkeypatch):
     researcher.research_observer = None
     assert asyncio.run(ContextManager(researcher).get_similar_content_by_query(QUERY, PAGES)) == "ctx"
     assert seen["on_selected"] is None
+
+
+def _zero_selected_by_jev(monkeypatch):
+    monkeypatch.setenv("TYPESAFE_API_KEY", "test")
+    _stub_jev(monkeypatch)  # scores every off-topic chunk below JEV_MIN_SCORE
+    return {}
+
+
+def _zero_selected_by_embeddings(monkeypatch):
+    return {"similarity_threshold": 1.1}  # above any cosine similarity
+
+
+@pytest.mark.parametrize("context_filter,setup", [
+    ("jev", _zero_selected_by_jev), ("embeddings", _zero_selected_by_embeddings),
+])
+def test_zero_scraped_documents_differ_from_documents_with_zero_selected_chunks(monkeypatch, context_filter, setup):
+    cfg = setup(monkeypatch)
+
+    nothing_scraped, filtered_out = Recorder(), Recorder()
+    assert not _sub_query(context_filter, [], nothing_scraped, **cfg)
+    assert not _sub_query(context_filter, OFF_TOPIC_PAGES, filtered_out, **cfg)
+    [no_documents], [none_selected] = nothing_scraped.selections, filtered_out.selections
+
+    # Both sub-queries end with no context; the event says where it was lost.
+    assert no_documents["query"] == none_selected["query"] == QUERY
+    assert no_documents["context_chars"] == none_selected["context_chars"] == 0
+    assert no_documents["selected_chunks"] == none_selected["selected_chunks"] == 0
+    assert no_documents["selected"] == none_selected["selected"] == []
+
+    assert no_documents["reason_code"] == "NO_DOCUMENTS"
+    assert (no_documents["candidate_pages"], no_documents["candidate_chunks"]) == (0, 0)
+
+    assert none_selected["reason_code"] == "NO_CHUNKS_SELECTED"
+    assert none_selected["candidate_pages"] == len(OFF_TOPIC_PAGES)
+    assert (none_selected["filter_used"], none_selected["fallback_reason"]) == (context_filter, None)
+    if context_filter == "jev":
+        assert none_selected["candidate_chunks"] > 0
+    for event in (no_documents, none_selected):
+        _check_no_text(event)
+
+
+def test_sub_query_reports_selected_context():
+    recorder = Recorder()
+    context = _sub_query("keyword", PAGES, recorder)
+
+    [event] = recorder.selections
+    assert (event["reason_code"], event["candidate_pages"]) == (None, 3)
+    assert event["selected_chunks"] > 0 and event["context_chars"] > 0
+    assert context == _plain("keyword", PAGES).strip()
+
+
+@pytest.mark.parametrize("scraped", [[], OFF_TOPIC_PAGES], ids=["no-documents", "documents"])
+def test_sub_query_is_unchanged_without_an_observer(scraped):
+    selections = []
+
+    class SpyContextManager(ContextManager):
+        async def get_similar_content_by_query(self, query, pages):
+            selections.append(pages)
+            return await super().get_similar_content_by_query(query, pages)
+
+        async def report_no_documents(self, query):
+            raise AssertionError("nothing to report without an observer")
+
+    researcher = _researcher("keyword")
+    researcher.context_manager = SpyContextManager(researcher)
+    conductor = ResearchConductor(researcher)
+    conductor._scrape_data_by_urls = AsyncMock(return_value=scraped)
+
+    context = asyncio.run(conductor._process_sub_query(QUERY))
+    # As before the event existed: selection runs only when something was scraped.
+    assert selections == ([scraped] if scraped else [])
+    assert context == (_plain("keyword", scraped).strip() if scraped else "")
+
+
+@pytest.mark.parametrize("asynchronous", [False, True])
+def test_no_documents_report_survives_a_failing_observer(asynchronous):
+    if asynchronous:
+        async def broken(event, **fields):
+            raise RuntimeError("telemetry down")
+    else:
+        def broken(event, **fields):
+            raise RuntimeError("telemetry down")
+
+    assert _sub_query("keyword", [], broken) == ""
+
+
+def test_no_documents_report_never_raises(monkeypatch):
+    async def failing_select_context(*args, **kwargs):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(context_manager, "select_context", failing_select_context)
+    manager = ContextManager(_researcher("keyword", Recorder()))
+    assert asyncio.run(manager.report_no_documents(QUERY)) is None
+
+
+BLANK_PAGES = [{"url": f"https://blank{i}.test", "title": "", "raw_content": blank}
+               for i, blank in enumerate(["", None, "   \n\t"])]
+# Enough whitespace, and enough pages, to get past the small-input shortcut.
+MANY_BLANK_PAGES = [{"url": f"https://blank{i}.test", "title": "", "raw_content": " " * 1000} for i in range(12)]
+
+
+@pytest.mark.parametrize("context_filter,pages,used", [
+    ("keyword", BLANK_PAGES, "shortcut"), ("none", BLANK_PAGES, "none"),
+    ("keyword", MANY_BLANK_PAGES, "keyword"), ("embeddings", MANY_BLANK_PAGES, "embeddings"),
+    ("jev", MANY_BLANK_PAGES, "jev"),
+])
+def test_blank_pages_report_no_content(monkeypatch, context_filter, pages, used):
+    if context_filter == "jev":
+        monkeypatch.setenv("TYPESAFE_API_KEY", "test")
+        _stub_jev(monkeypatch)
+    context, [event] = _research(context_filter, pages)
+
+    assert (event["filter_used"], event["reason_code"]) == (used, "NO_CONTENT")
+    assert (event["candidate_pages"], event["candidate_chunks"]) == (len(pages), 0)
+    assert (event["selected_chunks"], event["selected"]) == (0, [])
+    assert event["context_chars"] == len(context)
+    assert context == _plain(context_filter, pages)
+    _check_no_text(event)
+
+
+def test_blank_page_among_content_is_not_counted_as_selected():
+    pages = SMALL_PAGES + BLANK_PAGES[:1]
+    _, [event] = _research("keyword", pages)
+
+    assert (event["reason_code"], event["candidate_pages"], event["selected_chunks"]) == (None, 3, 2)
+    assert [s["url"] for s in event["selected"]] == [p["url"] for p in SMALL_PAGES]
+
+
+def test_fallback_is_reported_alongside_the_reason_code():
+    # CONTEXT_FILTER=jev without a key: keyword ranking ran instead, over blank pages.
+    _, [event] = _research("jev", MANY_BLANK_PAGES)
+
+    assert (event["filter"], event["filter_used"], event["fallback_reason"]) == ("jev", "keyword", "JevError")
+    assert (event["reason_code"], event["candidate_chunks"], event["selected_chunks"]) == ("NO_CONTENT", 0, 0)
