@@ -7074,7 +7074,7 @@ def test_no_route_reaches_openai_with_a_metered_key():
         for ref in render_config.APPROVED_K2_MODEL_ROUTES
     }
 
-    assert hermes <= {"openai-codex", "xai-oauth"} | render_config.PREPAID_PROVIDERS
+    assert hermes <= {"openai-codex", "xai-oauth", "hlt-plans"} | render_config.PREPAID_PROVIDERS
 
 
 def test_one_signed_in_plan_is_ready_when_prepaid_fallbacks_work():

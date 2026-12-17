@@ -1,0 +1,95 @@
+# One shared HLT Hermes image running one lead agent + two missions-only helpers (KAT-783).
+# Dashboards bind exclusively to 127.0.0.1 (reachable via Tailscale only). Caddy serves
+# HTTPS publicly ONLY for /health, /readyz, /activationz, and /hooks/agent*.
+# Compose interpolates `.env` per container without sharing sibling tokens via env_file.
+
+x-agent-common: &agent-common
+  image: ${HLT_AGENT_IMAGE:-ghcr.io/awhitter/hlt-hermes-agent:latest}
+  restart: unless-stopped
+  init: true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  main-agent:
+    <<: *agent-common
+    container_name: hlt-main-agent
+    environment:
+      KATAILYST2_MCP_URL: ${KATAILYST2_MCP_URL:-https://katailyst.com/api/mcp}
+      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-hermes.onrender.com/plan/v1}
+      HLT_AGENT_REF: ${MAIN_AGENT_REF}
+      HLT_AGENT_SURFACE: ${MAIN_AGENT_SURFACE:-missions}
+      AGENT_ENABLE_GATEWAY: ${MAIN_ENABLE_GATEWAY:-1}
+      KATAILYST2_MCP_TOKEN: ${MAIN_K2_MCP_TOKEN}
+      OPENCLAW_HQ_HOOK_TOKEN: ${MAIN_HOOK_TOKEN}
+      HLT_PLAN_DOOR_TOKEN: ${HLT_PLAN_DOOR_TOKEN}
+      HLT_AGENT_PUBLIC_ORIGIN: https://${BOX_DOMAIN}
+      PORT: "8080"
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - main_hermes_data:/data/hermes
+
+  helper-1:
+    <<: *agent-common
+    container_name: hlt-helper-1
+    profiles: ["helpers"]
+    environment:
+      KATAILYST2_MCP_URL: ${KATAILYST2_MCP_URL:-https://katailyst.com/api/mcp}
+      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-hermes.onrender.com/plan/v1}
+      HLT_AGENT_REF: ${HELPER1_AGENT_REF}
+      HLT_AGENT_SURFACE: missions
+      AGENT_ENABLE_GATEWAY: "1"
+      KATAILYST2_MCP_TOKEN: ${HELPER1_K2_MCP_TOKEN}
+      OPENCLAW_HQ_HOOK_TOKEN: ${HELPER1_HOOK_TOKEN}
+      HLT_PLAN_DOOR_TOKEN: ${HLT_PLAN_DOOR_TOKEN}
+      PORT: "8081"
+    ports:
+      - "127.0.0.1:8081:8081"
+    volumes:
+      - helper1_hermes_data:/data/hermes
+
+  helper-2:
+    <<: *agent-common
+    container_name: hlt-helper-2
+    profiles: ["helpers"]
+    environment:
+      KATAILYST2_MCP_URL: ${KATAILYST2_MCP_URL:-https://katailyst.com/api/mcp}
+      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-hermes.onrender.com/plan/v1}
+      HLT_AGENT_REF: ${HELPER2_AGENT_REF}
+      HLT_AGENT_SURFACE: missions
+      AGENT_ENABLE_GATEWAY: "1"
+      KATAILYST2_MCP_TOKEN: ${HELPER2_K2_MCP_TOKEN}
+      OPENCLAW_HQ_HOOK_TOKEN: ${HELPER2_HOOK_TOKEN}
+      HLT_PLAN_DOOR_TOKEN: ${HLT_PLAN_DOOR_TOKEN}
+      PORT: "8082"
+    ports:
+      - "127.0.0.1:8082:8082"
+    volumes:
+      - helper2_hermes_data:/data/hermes
+
+  caddy:
+    image: caddy:2.9-alpine
+    container_name: hlt-box-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      BOX_DOMAIN: ${BOX_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - main-agent
+
+volumes:
+  main_hermes_data:
+  helper1_hermes_data:
+  helper2_hermes_data:
+  caddy_data:
+  caddy_config:

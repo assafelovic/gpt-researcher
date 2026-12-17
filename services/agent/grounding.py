@@ -111,8 +111,18 @@ def refresh_analytics_skill(home: Path) -> list[str]:
 
 GROUNDING_SRC = Path(__file__).resolve().parent / "grounding"
 PLUGIN_SRC = Path(__file__).resolve().parent / "hermes_plugins"
+# Agents with a reviewed bundled outage fallback in ``grounding/<agent>/``. Any
+# other Katailyst agent boots from its K2 runtime pack alone (``HLT_AGENT_REF``).
 AGENT_IDS = ("cleo", "brian")
 DEFAULT_AGENT = "cleo"
+# A bare Katailyst agent ref: ``agent:lila`` -> ``lila``. Kept to path-safe
+# characters because the name selects a grounding directory.
+_AGENT_NAME_RE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+# Where this body takes work from. ``slack`` (default) is a Slack teammate with
+# its own Socket Mode app; ``missions`` takes only Katailyst missions through
+# ``/hooks/agent`` and has no Slack app of its own (a helper on an agent's
+# computer). Anything else reads as ``slack`` so a typo never drops the gates.
+AGENT_SURFACES = ("slack", "missions")
 SLACK_AGENT_LEAD_PARTICIPANT_REFS = frozenset(
     {"agent:victoria", "agent:lila", "agent:julius", "agent:cleo"}
 )
@@ -127,7 +137,12 @@ def _slack_agent_lead_readiness(
     """Read the self-contained plugin roster without importing Hermes."""
     selected_agent_ref = f"agent:{agent}"
     local_agent_ref = str(env.get("HLT_AGENT_REF") or selected_agent_ref).strip().lower()
-    required = local_agent_ref not in SLACK_AGENT_LEAD_NONPARTICIPANT_REFS
+    # A missions-only body hears no Slack, so it never answers a shared thread
+    # and the participant roster has nothing to decide for it.
+    required = (
+        agent_surface(env) == "slack"
+        and local_agent_ref not in SLACK_AGENT_LEAD_NONPARTICIPANT_REFS
+    )
     source = PLUGIN_SRC / "hlt_k2_context" / "slack_agent_lead.py"
     module_name = "hlt_slack_agent_lead_boot_readiness"
     spec = importlib.util.spec_from_file_location(module_name, source)
@@ -188,16 +203,41 @@ def _slack_agent_lead_readiness(
     }
 
 
+def agent_name_from_ref(ref: Any) -> str:
+    """``agent:lila`` (or ``lila``) -> ``lila``; empty when it is not a clean ref."""
+    name = str(ref or "").strip().lower().removeprefix("agent:")
+    return name if _AGENT_NAME_RE.fullmatch(name) else ""
+
+
+def agent_surface(env: Any = None) -> str:
+    """``slack`` or ``missions`` (``HLT_AGENT_SURFACE``); see AGENT_SURFACES."""
+    env = os.environ if env is None else env
+    requested = str(env.get("HLT_AGENT_SURFACE") or "").strip().lower()
+    return requested if requested in AGENT_SURFACES else "slack"
+
+
 def resolve_agent(env: Any = None) -> str:
     """Which agent this container is.
 
-    An unrecognised ``AGENT_ID`` falls back to the default rather than crashing,
-    but the fact is reported in ``/health`` — a typo must not silently boot the
-    wrong persona into a Slack workspace unnoticed.
+    ``HLT_AGENT_REF`` names it when set, so one image boots any Katailyst agent.
+    Without it, ``AGENT_ID`` picks one of the bundled agents. An unrecognised
+    ``AGENT_ID`` falls back to the default rather than crashing, but the fact is
+    reported in ``/health`` — a typo must not silently boot the wrong persona
+    into a Slack workspace unnoticed.
     """
     env = os.environ if env is None else env
+    configured = agent_name_from_ref(env.get("HLT_AGENT_REF"))
+    if configured:
+        return configured
     requested = (env.get("AGENT_ID") or "").strip().lower()
     return requested if requested in AGENT_IDS else DEFAULT_AGENT
+
+
+def bundled_fallback_available(agent: str) -> bool:
+    """Whether this repo carries a reviewed outage SOUL for ``agent``."""
+    return bool(_AGENT_NAME_RE.fullmatch(agent or "")) and (
+        GROUNDING_SRC / agent / "SOUL.md"
+    ).is_file()
 
 
 def grounding_dir(home: Path) -> Path:
@@ -220,9 +260,16 @@ def install(
     target = grounding_dir(home_path)
     target.mkdir(parents=True, exist_ok=True)
 
+    named_by_ref = bool(agent_name_from_ref(env.get("HLT_AGENT_REF")))
     summary: dict[str, Any] = {
         "agent": agent,
-        "agent_id_unrecognised": bool(requested) and requested not in AGENT_IDS,
+        "agent_surface": agent_surface(env),
+        "agent_id_unrecognised": (
+            not named_by_ref and bool(requested) and requested not in AGENT_IDS
+        ),
+        # False for an agent known only to Katailyst: during a K2 outage it
+        # has no reviewed identity to fall back on, so it waits for K2.
+        "bundled_fallback_available": bundled_fallback_available(agent),
         "brain_source": "bundled_fallback",
         "soul_installed": False,
         "soul_preserved_operator_edit": False,
@@ -886,7 +933,7 @@ def install_runtime_pack(
     if doctrine:
         agents_parts.append(
             "## Own doctrine\n\n"
-            "This is Cleo's binding operating contract.\n\n"
+            f"This is {display_name}'s binding operating contract.\n\n"
             f'<operating_doctrine origin="agent">\n{doctrine}\n'
             "</operating_doctrine>"
         )

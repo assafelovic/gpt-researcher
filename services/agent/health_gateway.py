@@ -2076,6 +2076,19 @@ def model_route_readiness(
                 "credential": "api_key",
                 "detail": {"kind": "present" if present else "missing"},
             }
+        elif provider == "hlt-plans":
+            url_present = bool((env.get("HLT_PLAN_DOOR_URL") or "").strip())
+            token_present = bool((env.get("HLT_PLAN_DOOR_TOKEN") or "").strip())
+            ready = url_present and token_present
+            provider_state[provider] = {
+                "available": ready,
+                "credential": "plan_door_token",
+                "detail": {
+                    "kind": "configured" if ready else "missing",
+                    "url_present": url_present,
+                    "token_present": token_present,
+                },
+            }
         else:
             provider_state[provider] = {
                 "available": None,
@@ -2472,11 +2485,12 @@ def _active_k2_pack_installed(k2_readiness: Mapping[str, Any]) -> bool:
 
 
 def _k2_brain_can_serve(k2_readiness: Mapping[str, Any]) -> bool:
-    """Allow an installed verified pack or the declared-outage fallback."""
+    """Allow an installed verified pack or a reviewed bundled outage fallback."""
     return bool(
         BOOT.get("runtime_pack_applied") is True
         or (
             BOOT.get("brain_source") == "bundled_outage_fallback"
+            and BOOT.get("bundled_fallback_available") is not False
             and k2_readiness.get("outage_declared") is True
         )
     )
@@ -2766,8 +2780,11 @@ def boot() -> None:
     )
     logger.info("config web_search_readiness: %s", BOOT["web_search_readiness"])
 
-    if not _install_available_k2_pack(k2_readiness) and (
-        BOOT.get("agent_ref") and k2_readiness.get("outage_declared") is True
+    if (
+        not _install_available_k2_pack(k2_readiness)
+        and BOOT.get("agent_ref")
+        and k2_readiness.get("outage_declared") is True
+        and BOOT.get("bundled_fallback_available") is True
     ):
         BOOT["brain_source"] = "bundled_outage_fallback"
         BOOT["bundled_fallback_reason"] = k2_readiness.get("error") or "K2 outage"
@@ -2904,7 +2921,7 @@ def boot() -> None:
         ).start()
 
 
-def activation_readiness(*, expected_ref: str = "agent:cleo") -> dict[str, Any]:
+def activation_readiness(*, expected_ref: str | None = None) -> dict[str, Any]:
     """Pre-activation body proof; intentionally excludes circular online state."""
     gateway = supervisor.snapshot()
     k2 = BOOT.get("k2_agent_readiness") or {}
@@ -2914,8 +2931,10 @@ def activation_readiness(*, expected_ref: str = "agent:cleo") -> dict[str, Any]:
     admission_ledger = BOOT.get("agent_run_ledger") or {}
     slack_auth = BOOT.get("slack_auth") or {}
     route_gate = authenticated_model_route_gate()
+    target_ref = expected_ref or BOOT.get("agent_ref") or "agent:cleo"
+    missions_only = BOOT.get("agent_surface") == "missions"
     checks = {
-        "agent_ref_matches": BOOT.get("agent_ref") == expected_ref,
+        "agent_ref_matches": BOOT.get("agent_ref") == target_ref,
         "runtime_lane_matches": BOOT.get("runtime_lane") == "hermes",
         "config_written": BOOT.get("written") is True,
         "hook_token_configured": len(_hook_token()) >= 16,
@@ -2924,13 +2943,20 @@ def activation_readiness(*, expected_ref: str = "agent:cleo") -> dict[str, Any]:
             and admission_ledger.get("ready") is True
         ),
         "runtime_cli_present": gateway.get("cli_present") is True,
-        "channel_adapter_available": gateway.get("slack_adapter_available") is True,
-        "mcp_sdk_available": gateway.get("mcp_sdk_available") is True,
-        "channel_auth_ok": slack_auth.get("auth_ok") is True,
-        "channel_scopes_ready": (
-            slack_auth.get("scopes_known") is True
-            and not bool(slack_auth.get("missing_core_scopes"))
+        **(
+            {}
+            if missions_only
+            else {
+                "channel_adapter_available": gateway.get("slack_adapter_available")
+                is True,
+                "channel_auth_ok": slack_auth.get("auth_ok") is True,
+                "channel_scopes_ready": (
+                    slack_auth.get("scopes_known") is True
+                    and not bool(slack_auth.get("missing_core_scopes"))
+                ),
+            }
         ),
+        "mcp_sdk_available": gateway.get("mcp_sdk_available") is True,
         "primary_model_route_ready": route_gate["primaryReady"] is True,
         **_model_redundancy_checks(route_gate),
         "model_route_contract_ready": route_gate["contractReady"] is True,
@@ -3003,16 +3029,25 @@ def external_dispatch_readiness() -> dict[str, Any]:
             "error": "gateway is not running",
         }
     )
+    missions_only = BOOT.get("agent_surface") == "missions"
     checks = {
         "hook_token_configured": len(_hook_token()) >= 16,
         "admission_ledger_ready": (
             (BOOT.get("agent_run_ledger") or {}).get("ready") is True
         ),
         "gateway_running": gateway.get("running") is True,
-        "slack_adapter_available": gateway.get("slack_adapter_available") is True,
-        "slack_socket_connected": gateway.get("slack_socket_connected") is True,
-        "slack_auth_ok": slack_auth.get("auth_ok") is True,
-        "slack_scopes_ready": not bool(slack_auth.get("missing_core_scopes")),
+        **(
+            {}
+            if missions_only
+            else {
+                "slack_adapter_available": gateway.get("slack_adapter_available")
+                is True,
+                "slack_socket_connected": gateway.get("slack_socket_connected")
+                is True,
+                "slack_auth_ok": slack_auth.get("auth_ok") is True,
+                "slack_scopes_ready": not bool(slack_auth.get("missing_core_scopes")),
+            }
+        ),
         "primary_model_route_ready": route_gate["primaryReady"] is True,
         **_model_redundancy_checks(route_gate),
         "model_route_contract_ready": route_gate["contractReady"] is True,
@@ -3056,13 +3091,27 @@ def runtime_readiness_snapshot(
     plugin = BOOT.get("k2_context_plugin") or {}
     slack_auth = BOOT.get("slack_auth") or {}
     route_gate = authenticated_model_route_gate(model_routes)
+    missions_only = BOOT.get("agent_surface") == "missions"
     checks = {
         "gateway_process_running": gateway_state.get("running") is True,
-        "slack_adapter_available": gateway_state.get("slack_adapter_available") is True,
-        "slack_socket_connected": gateway_state.get("slack_socket_connected") is True,
-        "slack_auth_ready": (
-            slack_auth.get("auth_ok") is True
-            and not bool(slack_auth.get("missing_core_scopes"))
+        **(
+            {
+                "external_dispatch_ready": (
+                    (BOOT.get("external_dispatch") or {}).get("configured") is True
+                    and (BOOT.get("agent_run_ledger") or {}).get("ready") is True
+                ),
+            }
+            if missions_only
+            else {
+                "slack_adapter_available": gateway_state.get("slack_adapter_available")
+                is True,
+                "slack_socket_connected": gateway_state.get("slack_socket_connected")
+                is True,
+                "slack_auth_ready": (
+                    slack_auth.get("auth_ok") is True
+                    and not bool(slack_auth.get("missing_core_scopes"))
+                ),
+            }
         ),
         "model_route_contract_ready": route_gate["contractReady"] is True,
         "primary_model_profile_ready": route_gate["primaryReady"] is True,
@@ -3326,62 +3375,45 @@ def health() -> dict[str, Any]:
         or (BOOT.get("agent_run_ledger") or {}).get("ready") is not True
     )
 
+    missions_only = BOOT.get("agent_surface") == "missions"
+    surface_ready = gateway["running"] and (
+        missions_only or gateway["slack_adapter_available"]
+    )
     if not GATEWAY_ENABLED:
         status, mode = "ok", "readiness_gateway"
-    elif gateway["running"] and gateway["slack_adapter_available"] and mcp_dead:
+    elif surface_ready and mcp_dead:
         status, mode = "degraded", "gateway_no_mcp_sdk"
-    elif (
-        gateway["running"]
-        and gateway["slack_adapter_available"]
-        and model_route_contract_bad
-    ):
+    elif surface_ready and model_route_contract_bad:
         status, mode = "degraded", "gateway_model_route_contract_degraded"
-    elif (
-        gateway["running"]
-        and gateway["slack_adapter_available"]
-        and model_credentials_bad
-        and reviewed_routes_unavailable
-    ):
+    elif surface_ready and model_credentials_bad and reviewed_routes_unavailable:
         status, mode = "degraded", "gateway_no_model_credentials"
-    elif gateway["running"] and gateway["slack_adapter_available"] and k2_wrong_server:
+    elif surface_ready and k2_wrong_server:
         status, mode = "degraded", "gateway_k2_wrong_server"
-    elif (
-        gateway["running"] and gateway["slack_adapter_available"] and k2_outage_fallback
-    ):
+    elif surface_ready and k2_outage_fallback:
         status, mode = "degraded", "gateway_k2_outage_fallback"
-    elif gateway["running"] and gateway["slack_adapter_available"] and k2_brain_bad:
+    elif surface_ready and k2_brain_bad:
         status, mode = "degraded", "gateway_k2_brain_unavailable"
-    elif (
-        gateway["running"]
-        and gateway["slack_adapter_available"]
-        and model_pool_redundancy_bad
-    ):
+    elif surface_ready and model_pool_redundancy_bad:
         status, mode = "degraded", "gateway_model_pool_degraded"
-    elif gateway["running"] and gateway["slack_adapter_available"] and k2_preactivation:
+    elif surface_ready and k2_preactivation:
         status, mode = "degraded", "gateway_k2_preactivation"
-    elif gateway["running"] and gateway["slack_adapter_available"] and k2_plugin_bad:
+    elif surface_ready and k2_plugin_bad:
         status, mode = "degraded", "gateway_k2_context_plugin_missing"
-    elif (
-        gateway["running"] and gateway["slack_adapter_available"] and external_hook_bad
-    ):
+    elif surface_ready and external_hook_bad:
         status, mode = "degraded", "gateway_external_dispatch_unavailable"
-    elif gateway["running"] and gateway["slack_adapter_available"] and web_search_bad:
+    elif surface_ready and web_search_bad:
         status, mode = "degraded", "gateway_web_search_degraded"
-    elif (
-        gateway["running"]
-        and gateway["slack_adapter_available"]
-        and fallback_routes_bad
-    ):
+    elif surface_ready and fallback_routes_bad:
         status, mode = "degraded", "gateway_model_fallback_degraded"
-    elif gateway["running"] and gateway["slack_adapter_available"] and slack_auth_bad:
+    elif not missions_only and surface_ready and slack_auth_bad:
         status, mode = "degraded", "gateway_slack_auth_failed"
-    elif gateway["running"] and gateway["slack_adapter_available"] and slack_scopes_bad:
+    elif not missions_only and surface_ready and slack_scopes_bad:
         status, mode = "degraded", "gateway_slack_scopes_missing"
-    elif slack_lead_bad:
+    elif not missions_only and slack_lead_bad:
         status, mode = "degraded", "gateway_slack_agent_lead_unready"
     elif (
-        gateway["running"]
-        and gateway["slack_adapter_available"]
+        not missions_only
+        and surface_ready
         # `.get`, not `[]`: a snapshot assembled anywhere else — an older cached
         # payload, a test double — must not turn /health into a 500. A missing
         # key reads as "not observed", which is the same as a fresh boot.
@@ -3393,8 +3425,8 @@ def health() -> dict[str, Any]:
         # seven-day silence on day one; `is False` rather than falsy on purpose,
         # because None means "not observed yet" and must not degrade a boot.
         status, mode = "degraded", "gateway_slack_socket_down"
-    elif gateway["running"] and gateway["slack_adapter_available"]:
-        status, mode = "ok", "gateway"
+    elif surface_ready:
+        status, mode = "ok", "missions_gateway" if missions_only else "gateway"
     elif gateway["running"]:
         # Alive, but deaf: the process supervises cron happily while no Slack
         # adapter exists. Reporting this as healthy is how a bot sits silent
@@ -3407,6 +3439,8 @@ def health() -> dict[str, Any]:
         "status": status,
         "service": "hlt-agent",
         "agent": BOOT.get("agent"),
+        "agent_ref": BOOT.get("agent_ref") or "",
+        "agent_surface": BOOT.get("agent_surface") or "slack",
         "mode": mode,
         "hermes_home": str(HERMES_HOME),
         "config": BOOT,

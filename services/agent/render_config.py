@@ -93,6 +93,7 @@ DEFAULT_FALLBACK_PROVIDERS: tuple[dict[str, str], ...] = ()
 K2_ROUTE_PROVIDERS: dict[str, str] = {
     "openai": "openai-codex",
     "xai": "xai-oauth",
+    "hlt-plans": "hlt-plans",
     "vercel": "ai-gateway",
     "openrouter": "openrouter",
 }
@@ -101,11 +102,25 @@ PREPAID_PROVIDERS: frozenset[str] = frozenset({"ai-gateway", "openrouter"})
 APPROVED_K2_MODEL_ROUTES: frozenset[str] = frozenset(
     {
         "openai/gpt-5.6-sol",
+        "openai/gpt-6.1-sol",
+        "openai/gpt-6.2-astra",
+        "openai/gpt-6.3-astra",
         "xai/grok-4.6",
+        "xai/grok-4.7",
+        # Shared Plan Door routes (KAT-782): ChatGPT subscriptions served over
+        # one central HLT Plan Door endpoint before prepaid fallbacks.
+        "hlt-plans/openai/gpt-5.6-sol",
+        "hlt-plans/openai/gpt-6.1-sol",
+        "hlt-plans/openai/gpt-6.2-astra",
+        "hlt-plans/openai/gpt-6.3-astra",
         # Owner, 14 Nov 2026: the first prepaid step after a plan sign-in.
         "vercel/openai/gpt-6.1-sol",
+        "vercel/openai/gpt-6.2-astra",
+        "vercel/openai/gpt-6.3-astra",
         # Owner, 15 Oct 2026: the paid last resort after both subscriptions.
         "openrouter/openai/gpt-6.1-sol",
+        "openrouter/openai/gpt-6.2-astra",
+        "openrouter/openai/gpt-6.3-astra",
         # The reviewed default above, so K2 can also name it explicitly.
         "openrouter/openai/gpt-6-astra",
     }
@@ -425,6 +440,30 @@ def runtime_lane(env: Mapping[str, str]) -> str:
     return AGENT_RUNTIME_LANES.get(agent_id, "hermes")
 
 
+def agent_surface(env: Mapping[str, str]) -> str:
+    """`slack` (default) or `missions` (`HLT_AGENT_SURFACE=missions` for non-Slack helpers)."""
+    requested = (_clean(env, "HLT_AGENT_SURFACE") or "").lower()
+    return "missions" if requested == "missions" else "slack"
+
+
+def build_custom_providers(env: Mapping[str, str]) -> list[dict[str, Any]]:
+    """Wire HLT's central Plan Door as an OpenAI-compatible provider without writing literal secrets."""
+    url = _clean(env, "HLT_PLAN_DOOR_URL")
+    token = _clean(env, "HLT_PLAN_DOOR_TOKEN")
+    if not url or not token:
+        return []
+    base_url = url.rstrip("/")
+    if not base_url.endswith("/v1"):
+        base_url = f"{base_url}/plan/v1" if not base_url.endswith("/plan/v1") else base_url
+    return [
+        {
+            "name": "hlt-plans",
+            "base_url": base_url,
+            "api_key": "${HLT_PLAN_DOOR_TOKEN}",
+        }
+    ]
+
+
 def build_mcp_servers(env: Mapping[str, str]) -> dict[str, Any]:
     """Mount only the servers whose URL is actually configured.
 
@@ -557,7 +596,8 @@ def build_platforms(env: Mapping[str, str]) -> dict[str, Any]:
     home = build_home_channel(env)
     if home:
         slack["home_channel"] = home
-    platforms: dict[str, Any] = {"slack": slack}
+    surface = agent_surface(env)
+    platforms: dict[str, Any] = {} if surface == "missions" else {"slack": slack}
     if _clean(env, "OPENCLAW_HQ_HOOK_TOKEN"):
         # K2's existing external-run adapter speaks the OpenClaw hook envelope.
         # Keep the public compatibility route on this wrapper and dispatch it
@@ -865,6 +905,10 @@ def build_config(
     # generated config; omission can preserve it in native consumers.
     config["fallback_providers"] = [dict(route) for route in selection["fallbacks"]]
 
+    custom_providers = build_custom_providers(env)
+    if custom_providers:
+        config["custom_providers"] = custom_providers
+
     if servers:
         config["mcp_servers"] = servers
     return config
@@ -929,6 +973,8 @@ def render(
             "enabled"
         ],
         "agent_ref": agent_ref(env) or "",
+        "agent_surface": agent_surface(env),
+        "plan_door_configured": bool(build_custom_providers(env)),
         "runtime_lane": runtime_lane(env),
         "deploy_commit": _clean(env, "RENDER_GIT_COMMIT") or "",
         "hermes_upstream_ref": _clean(env, "HERMES_UPSTREAM_REF") or "",

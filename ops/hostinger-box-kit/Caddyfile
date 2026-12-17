@@ -1,0 +1,46 @@
+# Public HTTPS front door for one Hostinger agent box (KAT-783).
+# Security boundary: ONLY Katailyst health/readiness probes and authenticated
+# /hooks/agent routes are reachable over public HTTPS. Dashboards, VNC, and
+# admin tools stay strictly behind 127.0.0.1 / Tailscale.
+
+{$BOX_DOMAIN} {
+  encode zstd gzip
+
+  header {
+    X-Content-Type-Options "nosniff"
+    X-Frame-Options "DENY"
+    Referrer-Policy "no-referrer"
+    -Server
+  }
+
+  @main_allowed {
+    path /health /readyz /activationz /hooks/agent /hooks/agent/runs/*
+  }
+  handle @main_allowed {
+    reverse_proxy main-agent:8080
+  }
+
+  handle_path /helpers/1/* {
+    @helper1_allowed {
+      path /health /readyz /activationz /hooks/agent /hooks/agent/runs/*
+    }
+    handle @helper1_allowed {
+      reverse_proxy helper-1:8081
+    }
+    respond 404
+  }
+
+  handle_path /helpers/2/* {
+    @helper2_allowed {
+      path /health /readyz /activationz /hooks/agent /hooks/agent/runs/*
+    }
+    handle @helper2_allowed {
+      reverse_proxy helper-2:8082
+    }
+    respond 404
+  }
+
+  handle {
+    respond 404
+  }
+}

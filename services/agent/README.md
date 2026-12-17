@@ -5,11 +5,7 @@ registry/orchestration layer for product and facilitator agents. This directory
 packages those agents for the current Hermes/Slack deployment; it is not the
 authority that turns Mastery Research into a Nursing-Mastery-only tool.
 
-One image, two personas. `AGENT_ID` picks which boots: **`cleo`** (product
-owner/facilitator for Nursing Mastery — one consumer of the research core and
-the default) or **`brian`** (general Mastery Researcher).
-One Hermes gateway binds to exactly one Slack app, so a second agent means a
-second Render service off this same image.
+One image, any HLT agent (`KAT-782`). Set `HLT_AGENT_REF` (for example `agent:cleo`, `agent:lila`, `agent:victoria`, `agent:julius`, or a helper ref) so the container boots that agent's Katailyst2 runtime pack and reports it in `/health`. Set `HLT_AGENT_SURFACE=missions` for non-Slack helper containers or pre-cutover Hostinger boxes so `/health` and `/readyz` validate K2 brain + `/hooks/agent` readiness without requiring a Slack app. When `HLT_PLAN_DOOR_URL` and `HLT_PLAN_DOOR_TOKEN` are set, `render_config.py` mounts `hlt-plans` pointing at the shared Plan Door before prepaid fallbacks. Agents without a bundled outage copy in `grounding/<agent>/` wait for Katailyst2 rather than booting as Cleo. Legacy `AGENT_ID` (`cleo` or `brian`) continues to work when `HLT_AGENT_REF` is unset. For Hostinger KVM 2 boxes (one lead agent plus missions-only helpers behind a minimal HTTPS Caddy door), see [`ops/hostinger-box-kit/README.md`](../../ops/hostinger-box-kit/README.md).
 
 The Slack face of the estate. Runs the NousResearch Hermes runtime with
 MCP mounts to GPT Researcher, codegraph, Katailyst2 and Linear, with memory on a
