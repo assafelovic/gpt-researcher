@@ -99,7 +99,8 @@ class BrowserManager:
         """
         unique_images = []
         seen_hashes = set()
-        current_research_images = self.researcher.get_research_images()
+        # The getter returns a limited list for reports. Check the full history here.
+        current_research_images = set(self.researcher.research_images)
 
         # Process images in descending order of their scores
         for img in sorted(images, key=lambda im: im["score"], reverse=True):

@@ -22,10 +22,13 @@ Install them in the same Python environment as GPT Researcher.
 | --- | --- | --- |
 | Autom | [`gpt-researcher-autom`](https://pypi.org/project/gpt-researcher-autom/) | [automdev/gpt-researcher-autom](https://github.com/automdev/gpt-researcher-autom) · [Issues](https://github.com/automdev/gpt-researcher-autom/issues) |
 | cloro | [`gpt-researcher-cloro`](https://pypi.org/project/gpt-researcher-cloro/) | [cloro-dev/gpt-researcher-cloro](https://github.com/cloro-dev/gpt-researcher-cloro) · [Issues](https://github.com/cloro-dev/gpt-researcher-cloro/issues) |
+| DeepSeek | [`gpt-researcher-deepseek`](https://github.com/SSStray/gpt-researcher-deepseek/tree/v0.1.0) | [SSStray/gpt-researcher-deepseek](https://github.com/SSStray/gpt-researcher-deepseek) · [Issues](https://github.com/SSStray/gpt-researcher-deepseek/issues) |
+| Helve | [`gpt-researcher-helve`](https://pypi.org/project/gpt-researcher-helve/) | [helve-dev/gpt-researcher-helve](https://github.com/helve-dev/gpt-researcher-helve) · [Issues](https://github.com/helve-dev/gpt-researcher-helve/issues) |
 | Keenable | [`gpt-researcher-keenable`](https://pypi.org/project/gpt-researcher-keenable/) | [PyPI project page](https://pypi.org/project/gpt-researcher-keenable/) |
 | Piloterr | [`gpt-researcher-piloterr`](https://pypi.org/project/gpt-researcher-piloterr/) | [piloterr/gpt-researcher-piloterr](https://github.com/piloterr/gpt-researcher-piloterr) · [Issues](https://github.com/piloterr/gpt-researcher-piloterr/issues) |
 | Sciverse | [`gpt-researcher-sciverse`](https://pypi.org/project/gpt-researcher-sciverse/) | [Sciverse-Agent-Tools](https://github.com/opendatalab/Sciverse-Agent-Tools) · [Issues](https://github.com/opendatalab/Sciverse-Agent-Tools/issues) |
 | SpecStream | [`gpt-researcher-specstream`](https://pypi.org/project/gpt-researcher-specstream/) | [specstream-tools](https://github.com/specstream/specstream-tools) · [Issues](https://github.com/specstream/specstream-tools/issues) |
+| WebRouter | [`gpt-researcher-webrouter`](https://pypi.org/project/gpt-researcher-webrouter/) | [yogev-nimble/gpt-researcher-webrouter](https://github.com/yogev-nimble/gpt-researcher-webrouter) · [Issues](https://github.com/yogev-nimble/gpt-researcher-webrouter/issues) |
 
 ### Autom
 
@@ -56,17 +59,18 @@ for details. API access and integration support are provided by Autom.
 ### cloro
 
 [cloro](https://cloro.dev) returns live Google and Bing results and AI answers with their
-sources. The package registers four retrievers:
+sources. The package registers five retrievers:
 
 - `cloro`: Google organic results (about 10 per search). GPT Researcher scrapes each page.
 - `cloro_bing`: Bing organic results (one page per search). GPT Researcher scrapes each page.
 - `cloro_aimode`: the Google AI Mode answer under `raw_content`, then the sources it cites.
 - `cloro_bing_aimode`: the Bing AI Mode answer under `raw_content`, then the sources it cites.
+- `cloro_meta_ai`: the Meta AI answer under `raw_content`, then the sources it cites.
 
 ```bash
 pip install gpt-researcher-cloro
 export CLORO_API_KEY="your-cloro-key"
-export RETRIEVER=cloro            # or cloro_bing, cloro_aimode, cloro_bing_aimode
+export RETRIEVER=cloro            # or cloro_bing, cloro_aimode, cloro_bing_aimode, cloro_meta_ai
 ```
 
 Get an API key at [dashboard.cloro.dev](https://dashboard.cloro.dev/api-keys). `CLORO_COUNTRY`
@@ -74,6 +78,46 @@ sets the country (default `US`). Each search is one cloro request and costs cred
 user's cloro plan. Requires GPT Researcher 0.16.1+. See the
 [plugin README](https://github.com/cloro-dev/gpt-researcher-cloro#readme) for the result
 shapes and limits. Support is provided by the plugin maintainer.
+
+### DeepSeek
+
+The `deepseek` retriever uses the [DeepSeek Web Search API](https://api-docs.deepseek.com/guides/search/).
+It returns the original source URLs so GPT Researcher can fetch the pages and cite them in reports.
+Install the plugin in the same Python environment as GPT Researcher (Python 3.12+, GPT Researcher 0.16.1+).
+
+```bash
+python -m pip install "gpt-researcher-deepseek @ git+https://github.com/SSStray/gpt-researcher-deepseek.git@v0.1.0"
+export RETRIEVER=deepseek
+export DEEPSEEK_API_KEY="your-deepseek-api-key"
+```
+
+DeepSeek accepts up to 128 characters per query, including any `site:` filters supplied through `query_domains`.
+
+### Helve
+
+[Helve](https://helve.dev) routes web search queries through its `/v1/search`
+endpoint (defaulting to automatic provider selection or multi-engine fusion) and
+returns normalized links and snippets.
+
+```bash
+pip install gpt-researcher-helve
+export RETRIEVER=helve
+export HELVE_API_KEY="your-helve-api-key"
+```
+
+Create an API key at [helve.dev](https://helve.dev). Optional settings:
+
+- `HELVE_SEARCH_PROVIDER`: `auto` (default), `fusion`, `tavily`, `exa`, `brave`,
+  or `serper` (also configurable per request via `helve_provider` in `headers`).
+- Combine with a built-in retriever, e.g. `RETRIEVER=helve,duckduckgo`.
+
+Domains in `query_domains` are passed as `include_domains`. Each result returns
+`href` and `body`, and on a failed request it logs the error and returns `[]` so
+a single failing provider does not stop a research run.
+
+See the [plugin README](https://github.com/helve-dev/gpt-researcher-helve#readme)
+for details. API access and integration support are provided by the plugin
+maintainer.
 
 ### Keenable
 
@@ -152,6 +196,47 @@ Create an API key at [specstream.ai](https://specstream.ai). Optional settings:
 See the [plugin documentation](https://github.com/specstream/specstream-tools/tree/main/packages/gpt-researcher-specstream#readme)
 for configuration details. API access and integration support are provided by
 the plugin maintainer.
+
+### WebRouter
+
+[WebRouter](https://github.com/Nimbleway/webrouter) is an open-source library
+that puts one interface in front of many web search and page extraction providers.
+
+```bash
+pip install 'gpt-researcher-webrouter>=0.2.0'
+export RETRIEVER=webrouter          # links, scraped by GPT Researcher
+# or
+export RETRIEVER=webrouter_extract  # links plus page text read through WebRouter
+```
+
+The plugin requires WebRouter 0.17 or later and GPT Researcher 0.16.1 or later.
+It passes `use_environment=False`: by default, only keyless backends are used.
+Ordinary provider variables such as `EXA_API_KEY` and `TAVILY_API_KEY` are ignored.
+Optional settings:
+
+- `WEBROUTER_PROVIDER`: pin one provider, e.g. `you-mcp` or `exa`; a pinned
+  provider has no fallback.
+- `WEBROUTER_API_KEY`: explicitly configure the selected provider's key through
+  your deployment's secret settings. This requires a specific
+  `WEBROUTER_PROVIDER`, not `auto`. Only that provider receives the key.
+- `WEBROUTER_EXTRACT_PROVIDER` (`webrouter_extract` only): pin one extract
+  backend; unset, only keyless extract backends are used.
+- Combine with a built-in retriever, e.g. `RETRIEVER=webrouter,arxiv`.
+
+When upgrading from 0.1.0, configure the two plugin-specific settings to keep
+using a credentialed provider; ambient provider keys no longer enable it.
+
+`webrouter` returns links with their title and snippet, and GPT Researcher
+scrapes each page (`requires_scraping=True`). `webrouter_extract` (0.2.0 or
+later) also reads the result pages through WebRouter extract, which falls back
+across extract backends, after GPT Researcher's URL safety check. It returns
+the page text as `raw_content` (`requires_scraping=False`); any page it cannot
+read is left to GPT Researcher's configured scraper. Domains in `query_domains`
+are passed to WebRouter as `include_domains`. On a failed search it logs a warning
+and returns no results, so one failing provider does not stop a research run.
+
+See the [plugin documentation](https://github.com/yogev-nimble/gpt-researcher-webrouter#readme)
+for details. Support is provided by the plugin maintainer.
 
 ## Writing a plugin
 

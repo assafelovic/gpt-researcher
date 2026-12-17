@@ -66,6 +66,7 @@ class WriterAgent:
         response = await call_model(
             prompt,
             task.get("model"),
+            llm_provider=task.get("llm_provider"),
             response_format="json",
         )
         return response
@@ -91,6 +92,7 @@ Headers Data: {headers}\n
         response = await call_model(
             prompt,
             task.get("model"),
+            llm_provider=task.get("llm_provider"),
             response_format="json",
         )
         return {"headers": response}

@@ -33,12 +33,44 @@ def make_skill() -> DeepResearchSkill:
         tone=None,
         headers={},
         visited_urls=set(),
+        query_domains=[],
         retrievers=[SimpleNamespace()],
         research_sources=[],
         mcp_configs=None,
         mcp_strategy=None,
     )
     return DeepResearchSkill(researcher)
+
+
+@pytest.mark.asyncio
+async def test_query_domains_reach_planning_and_child_researchers(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    skill = make_skill()
+    domains = ["example.org"]
+    skill.researcher.query_domains = domains
+    search = AsyncMock(return_value=[])
+    monkeypatch.setattr(deep_research_module, "get_search_results", search)
+    monkeypatch.setattr(deep_research_module, "create_chat_completion", AsyncMock(return_value="[]"))
+    await skill.generate_research_plan("topic")
+
+    child = Mock()
+    child.conduct_research = AsyncMock(return_value="context")
+    child.visited_urls = set()
+    child.research_sources = []
+    factory = Mock(return_value=child)
+    monkeypatch.setattr("gpt_researcher.GPTResearcher", factory)
+    skill.researcher.add_costs = Mock()
+    monkeypatch.setattr(skill, "generate_search_queries", AsyncMock(return_value=[
+        {"query": "follow-up", "researchGoal": "goal"},
+    ]))
+    monkeypatch.setattr(skill, "process_research_results", AsyncMock(return_value={
+        "learnings": [], "citations": {}, "followUpQuestions": [],
+    }))
+    await skill.deep_research("topic", breadth=1, depth=1)
+
+    assert search.await_args.kwargs["query_domains"] == domains
+    assert factory.call_args.kwargs["query_domains"] == domains
 
 
 def stub_search_results(monkeypatch):
@@ -114,6 +146,22 @@ async def test_generate_search_queries_prompt_requires_json(monkeypatch):
     user_prompt = captured["messages"][1]["content"]
     assert "Return valid JSON only" in system_prompt
     assert "Return ONLY a JSON array of objects" in user_prompt
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        '[{"query":" alpha ","researchGoal":"first"},'
+        '{"query":"alpha","researchGoal":"duplicate"},'
+        '{"query":"beta","researchGoal":"second"}]',
+        "Query: alpha\nGoal: first\nQuery: alpha\nGoal: duplicate\nQuery: beta\nGoal: second",
+    ],
+)
+def test_duplicate_search_queries_do_not_consume_breadth(response):
+    assert parse_search_queries_response(response, 2) == [
+        {"query": "alpha", "researchGoal": "first"},
+        {"query": "beta", "researchGoal": "second"},
+    ]
 
 
 def test_parse_search_queries_response_repairs_trailing_comma():
@@ -198,6 +246,35 @@ async def test_generate_research_plan_prompt_requires_json(monkeypatch):
     user_prompt = captured["messages"][1]["content"]
     assert "Return valid JSON only" in system_prompt
     assert '{"questions": ["<question 1>", "<question 2>"]}' in user_prompt
+
+
+@pytest.mark.asyncio
+async def test_single_branch_breadth_is_preserved_at_the_next_depth(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    import gpt_researcher
+
+    skill = make_skill()
+    skill.researcher.add_costs = Mock()
+    child = Mock(research_sources=[], visited_urls=set())
+    child.conduct_research = AsyncMock(return_value="context")
+    monkeypatch.setattr(gpt_researcher, "GPTResearcher", Mock(return_value=child))
+
+    async def generate_queries(_query, num_queries):
+        return [
+            {"query": f"query-{i}", "researchGoal": "goal"}
+            for i in range(num_queries)
+        ]
+
+    monkeypatch.setattr(skill, "generate_search_queries", generate_queries)
+    monkeypatch.setattr(
+        skill, "process_research_results",
+        AsyncMock(return_value={"learnings": [], "citations": {}, "followUpQuestions": []}),
+    )
+
+    await skill.deep_research("topic", breadth=1, depth=2)
+
+    assert child.conduct_research.await_count == 2
 
 
 def test_parse_follow_up_questions_response_repairs_missing_quote():
@@ -304,6 +381,36 @@ def test_parse_responses_return_empty_values_for_blank_input():
         assert parse_research_results_response(response, num_learnings=3) == expected_research_results
 
 
+@pytest.mark.asyncio
+async def test_deep_research_keeps_learnings_in_discovery_order(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    import gpt_researcher
+
+    skill = make_skill()
+    skill.researcher.add_costs = Mock()
+    child = Mock(research_sources=[], visited_urls=set())
+    child.conduct_research = AsyncMock(return_value="context")
+    monkeypatch.setattr(gpt_researcher, "GPTResearcher", Mock(return_value=child))
+    monkeypatch.setattr(
+        skill, "generate_search_queries",
+        AsyncMock(return_value=[{"query": "follow-up", "researchGoal": "goal"}]),
+    )
+    discovered = ["third", "first", "second", "fourth"]
+    monkeypatch.setattr(
+        skill, "process_research_results",
+        AsyncMock(return_value={
+            "learnings": [*discovered, "first"],
+            "citations": {},
+            "followUpQuestions": [],
+        }),
+    )
+
+    result = await skill.deep_research("topic", breadth=1, depth=1)
+
+    assert result["learnings"] == discovered
+
+
 def test_parse_research_results_response_preserves_full_json_url():
     response = (
         '{"learnings": [{"insight": "fact",'
@@ -323,6 +430,28 @@ def test_parse_research_results_response_extracts_inline_legacy_url():
 
     assert result["learnings"] == ["stuff happened at"]
     assert result["citations"]["stuff happened at"] == "https://example.com/api/v1?key=value"
+
+
+@pytest.mark.asyncio
+async def test_run_preserves_shared_visited_set(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    skill = make_skill()
+    parent = skill.researcher
+    parent.query = "topic"
+    parent.get_costs = lambda: 0
+    parent.log_handler = None
+    shared = parent.visited_urls
+    shared.add("https://example.org/seed")
+    monkeypatch.setattr(skill, "generate_research_plan", AsyncMock(return_value=[]))
+    monkeypatch.setattr(skill, "deep_research", AsyncMock(return_value={
+        "learnings": [], "citations": {}, "visited_urls": ["https://example.org/new"],
+    }))
+
+    await skill.run()
+
+    assert parent.visited_urls is shared
+    assert shared == {"https://example.org/seed", "https://example.org/new"}
 
 
 def test_trim_context_to_word_limit_keeps_first_item_when_it_alone_exceeds_cap():
@@ -383,3 +512,20 @@ def test_research_plan_only_uses_nonempty_string_questions():
         "questions": [None, 42, {"question": "not a string"}, "  What next?  ", "  "],
     })
     assert parse_follow_up_questions_response(response, num_questions=1) == ["What next?"]
+
+
+@pytest.mark.asyncio
+async def test_zero_concurrency_is_rejected_before_branches_wait(monkeypatch):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    researcher = make_skill().researcher
+    researcher.cfg.deep_research_concurrency = 0
+
+    with pytest.raises(ValueError, match="DEEP_RESEARCH_CONCURRENCY must be at least 1"):
+        skill = DeepResearchSkill(researcher)
+        monkeypatch.setattr(
+            skill, "generate_search_queries",
+            AsyncMock(return_value=[{"query": "topic", "researchGoal": "goal"}]),
+        )
+        await asyncio.wait_for(skill.deep_research("topic", breadth=1, depth=1), 0.1)

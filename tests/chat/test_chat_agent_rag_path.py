@@ -66,3 +66,22 @@ def test_constructor_wraps_an_injected_vector_store(monkeypatch):
     agent = ChatAgentWithMemory(report=REPORT, vector_store=store)
     store.as_retriever.assert_called_once_with(search_kwargs={"k": 4})
     assert agent.retriever == "retriever-ok"
+
+
+def test_whitespace_only_retriever_chunks_fall_back_to_report_context():
+    # Loaders represent a page with no extractable text as "\n" or spaces,
+    # not "". Those chunks must not suppress the report fallback.
+    for blank in ("\n", "   ", "\t \n"):
+        retriever = MagicMock()
+        retriever.invoke.return_value = [SimpleNamespace(page_content=blank)]
+        assert "$400 per kWh" in _context(_agent(retriever=retriever))
+
+
+def test_blank_chunks_are_dropped_from_retrieved_context():
+    retriever = MagicMock()
+    retriever.invoke.return_value = [
+        SimpleNamespace(page_content="\n"),
+        SimpleNamespace(page_content="chunk-1"),
+        SimpleNamespace(page_content="  "),
+    ]
+    assert _context(_agent(retriever=retriever)) == "chunk-1"

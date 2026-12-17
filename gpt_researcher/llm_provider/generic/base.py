@@ -159,7 +159,7 @@ class ChatLogger:
                 await handle.write(json.dumps({
                     "messages": messages,
                     "response": response,
-                    "stacktrace": traceback.format_exc()
+                    "stacktrace": "".join(traceback.format_stack())
                 }) + "\n")
 
 class GenericLLMProvider:

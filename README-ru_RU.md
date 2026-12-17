@@ -16,7 +16,7 @@
 [![Skill](https://img.shields.io/badge/Claude%20Skill-skills.sh-blueviolet?style=flat&logo=anthropic&logoColor=white)](https://skills.sh/assafelovic/gpt-researcher/gpt-researcher)
 [![Twitter Follow](https://img.shields.io/twitter/follow/assaf_elovic?style=social)](https://twitter.com/assaf_elovic)
 
-[English](README.md) | [中文](README-zh_CN.md) | [日本語](README-ja_JP.md) | [한국어](README-ko_KR.md) | [Русский](README-ru_RU.md)
+[English](README.md) | [中文](README-zh_CN.md) | [日本語](README-ja_JP.md) | [한국어](README-ko_KR.md) | [Русский](README-ru_RU.md) | [العربية](README-ar_SA.md)
 
 </div>
 
@@ -347,7 +347,7 @@ OKAHU_API_KEY=okh_xxxxxxxx      # required only for the `okahu` exporter
 
 ## 🛡 Отказ от ответственности
 
-Этот проект, GPT Researcher, — экспериментальное приложение и предоставляется «как есть», без каких-либо гарантий, явных или подразумеваемых. Код публикуется в академических целях по лицензии Apache 2. Это не академический совет и НЕ рекомендация использовать инструмент в научных статьях.
+GPT Researcher распространяется на условиях [Apache License 2.0](LICENSE). Это экспериментальное приложение предоставляется «как есть», без каких-либо гарантий, явных или подразумеваемых. Это не академический совет и НЕ рекомендация использовать инструмент в научных статьях.
 
 Наш взгляд на «непредвзятость» исследований:
 1. Главная цель GPT Researcher — снизить число неверных и предвзятых фактов. Как? Чем больше сайтов мы обходим, тем меньше шанс ошибочных данных. Собирая много источников и выбирая наиболее частую информацию, вероятность, что все они ошибочны, крайне мала.

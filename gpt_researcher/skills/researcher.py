@@ -56,7 +56,22 @@ class ResearchConductor:
             **fields,
         )
 
+    def _get_planning_retrievers(self):
+        retrievers = self.researcher.retrievers
+        if self._get_mcp_strategy() == "disabled":
+            return [
+                retriever
+                for retriever in retrievers
+                if "mcpretriever" not in retriever.__name__.lower()
+            ]
+        return retrievers
+
     async def _get_initial_search_results(self, query, query_domains=None):
+        retrievers = self._get_planning_retrievers()
+        if not retrievers:
+            return []
+        retriever = retrievers[0]
+
         await stream_output(
             "logs",
             "planning_research",
@@ -67,7 +82,7 @@ class ResearchConductor:
         try:
             search_results = await get_search_results(
                 query,
-                self.researcher.retrievers[0],
+                retriever,
                 query_domains,
                 researcher=self.researcher,
                 max_results=self.researcher.cfg.max_search_results_per_query,
@@ -76,7 +91,7 @@ class ResearchConductor:
             await self._emit_research_event(
                 "search_failed",
                 query=query,
-                provider=self.researcher.retrievers[0].__name__,
+                provider=retriever.__name__,
                 reason_code=type(exc).__name__,
             )
             raise
@@ -95,7 +110,7 @@ class ResearchConductor:
             self.researcher.websocket,
         )
 
-        retriever_names = [r.__name__ for r in self.researcher.retrievers]
+        retriever_names = [r.__name__ for r in self._get_planning_retrievers()]
         # Remove duplicate logging - this will be logged once in conduct_research instead
 
         outline = await plan_research_outline(
@@ -162,7 +177,7 @@ class ResearchConductor:
                 
         # Check if MCP retrievers are configured
         has_mcp_retriever = any("mcpretriever" in r.__name__.lower() for r in self.researcher.retrievers)
-        if has_mcp_retriever:
+        if has_mcp_retriever and self._get_mcp_strategy() != "disabled":
             self.logger.info("MCP retrievers configured and will be used with standard research flow")
 
         # Conduct research based on the source type
@@ -280,8 +295,20 @@ class ResearchConductor:
         new_search_urls = await self._get_new_urls(urls)
         self.logger.info(f"New URLs to process: {new_search_urls}")
 
-        scraped_content = await self.researcher.scraper_manager.browse_urls(new_search_urls)
-        self.logger.info(f"Scraped content from {len(scraped_content)} URLs")
+        # Detailed report sections can already have the parent's raw pages.
+        # Include only requested pages that aren't being fetched in this pass.
+        scraped_content = []
+        if self.researcher.report_type == ReportType.SubtopicReport.value:
+            visited = set(urls).difference(new_search_urls)
+            scraped_content = [
+                page for page in self.researcher.get_research_sources()
+                if page.get("url") in visited and page.get("raw_content")
+            ]
+        if new_search_urls:
+            scraped_content.extend(
+                await self.researcher.scraper_manager.browse_urls(new_search_urls)
+            )
+        self.logger.info(f"Collected content from {len(scraped_content)} URLs")
 
         if self.researcher.vector_store:
             self.researcher.vector_store.load(scraped_content)
@@ -300,7 +327,6 @@ class ResearchConductor:
             context: List of context
         """
         self.logger.info(f"Starting vectorstore search for query: {query}")
-        context = []
         # Generate Sub-Queries including original query
         sub_queries = await self.plan_research(query, search_results=[])
         # If this is not part of a sub researcher, add original query to research for better results
@@ -317,14 +343,21 @@ class ResearchConductor:
                 sub_queries,
             )
 
-        # Using asyncio.gather to process the sub_queries asynchronously
-        context = await asyncio.gather(
-            *[
-                self._process_sub_query_with_vectorstore(sub_query, filter)
-                for sub_query in sub_queries
-            ]
-        )
-        return context
+        tasks = [
+            asyncio.create_task(self._process_sub_query_with_vectorstore(sub_query, filter))
+            for sub_query in sub_queries
+        ]
+        try:
+            return await asyncio.gather(*tasks)
+        finally:
+            # gather can propagate one failure while sibling searches are still running.
+            pending = [task for task in tasks if not task.done()]
+            for task in pending:
+                # Caller cancellation may already have started the child's cleanup.
+                if not task.cancelling():
+                    task.cancel()
+            if pending:
+                await asyncio.gather(*pending, return_exceptions=True)
 
     async def _get_context_by_web_search(self, query, scraped_data: list | None = None, query_domains: list | None = None):
         """
@@ -874,7 +907,8 @@ class ResearchConductor:
 
     async def _get_context_from_initial_results(self, query, query_domains, initial_results):
         """Fetch planning sources through normal retrieval; never treat snippets as pages."""
-        if "mcpretriever" in self.researcher.retrievers[0].__name__.lower():
+        retrievers = self._get_planning_retrievers()
+        if not retrievers or "mcpretriever" in retrievers[0].__name__.lower():
             return ""
         try:
             data = await self._scrape_data_by_urls(
@@ -895,9 +929,11 @@ class ResearchConductor:
 
         # Iterate through the currently set retrievers
         # This allows the method to work when retrievers are temporarily modified
-        # Initial results came from the first retriever only. Reuse its content
+        # Initial results came from the first planning retriever. Reuse its content
         # contract without issuing another search or attributing results to others.
-        retrievers = self.researcher.retrievers if initial_results is None else self.researcher.retrievers[:1]
+        retrievers = self.researcher.retrievers
+        if initial_results is not None:
+            retrievers = self._get_planning_retrievers()[:1]
         for retriever_class in retrievers:
             # Skip MCP retrievers as they don't provide URLs for scraping
             if "mcpretriever" in retriever_class.__name__.lower():

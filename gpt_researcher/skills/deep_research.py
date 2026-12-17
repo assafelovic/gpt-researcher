@@ -74,6 +74,15 @@ def _load_repaired_json(response: str) -> Any:
     return None
 
 
+def _unique_search_queries(
+    queries: list[dict[str, str]], limit: int
+) -> list[dict[str, str]]:
+    unique = {}
+    for item in queries:
+        unique.setdefault(item["query"], item)
+    return list(unique.values())[:limit]
+
+
 def parse_search_queries_response(response: str, num_queries: int) -> List[Dict[str, str]]:
     parsed = _load_repaired_json(response)
     candidate_queries = parsed
@@ -96,7 +105,7 @@ def parse_search_queries_response(response: str, num_queries: int) -> List[Dict[
             if query and research_goal:
                 queries.append({"query": query, "researchGoal": research_goal})
         if queries:
-            return queries[:num_queries]
+            return _unique_search_queries(queries, num_queries)
 
     queries: List[Dict[str, str]] = []
     current_query: Dict[str, str] = {}
@@ -119,7 +128,7 @@ def parse_search_queries_response(response: str, num_queries: int) -> List[Dict[
     if current_query.get("query") and current_query.get("researchGoal"):
         queries.append(current_query)
 
-    return queries[:num_queries]
+    return _unique_search_queries(queries, num_queries)
 
 
 def _question_strings(value: Any) -> List[str]:
@@ -260,6 +269,8 @@ class DeepResearchSkill:
         self.breadth = getattr(researcher.cfg, 'deep_research_breadth', 4)
         self.depth = getattr(researcher.cfg, 'deep_research_depth', 2)
         self.concurrency_limit = getattr(researcher.cfg, 'deep_research_concurrency', 2)
+        if self.concurrency_limit < 1:
+            raise ValueError("DEEP_RESEARCH_CONCURRENCY must be at least 1")
         self.websocket = researcher.websocket
         self.tone = researcher.tone
         self.config_path = researcher.cfg.config_path if hasattr(researcher.cfg, 'config_path') else None
@@ -312,6 +323,7 @@ class DeepResearchSkill:
                 results = await get_search_results(
                     query,
                     retriever,
+                    query_domains=self.researcher.query_domains,
                     researcher=self.researcher
                 )
                 all_search_results.extend(results)
@@ -458,6 +470,7 @@ Return ONLY a JSON object using this exact schema:
                         config_path=self.config_path,
                         headers=self.headers,
                         visited_urls=self.visited_urls,
+                        query_domains=self.researcher.query_domains,
                         # Propagate MCP configuration to nested researchers
                         mcp_configs=self.researcher.mcp_configs,
                         mcp_strategy=self.researcher.mcp_strategy
@@ -471,11 +484,16 @@ Return ONLY a JSON object using this exact schema:
                     visited = researcher.visited_urls
                     sources = researcher.research_sources
 
-                    # Process results to extract learnings and citations
-                    results = await self.process_research_results(
-                        query=serp_query['query'],
-                        context=context
-                    )
+                    # Empty retrievals still count toward progress, costs and visited URLs.
+                    context_text = "\n".join(context) if isinstance(context, list) else (context or "")
+                    if context_text.strip():
+                        results = await self.process_research_results(
+                            query=serp_query['query'],
+                            context=context
+                        )
+                    else:
+                        context_text = ""
+                        results = {"learnings": [], "citations": {}, "followUpQuestions": []}
 
                     # Update progress
                     progress.completed_queries += 1
@@ -489,7 +507,7 @@ Return ONLY a JSON object using this exact schema:
                         'followUpQuestions': results['followUpQuestions'],
                         'researchGoal': serp_query['researchGoal'],
                         'citations': results['citations'],
-                        'context': "\n".join(context) if isinstance(context, list) else (context or ""),
+                        'context': context_text,
                         'sources': sources if sources else []
                     }
 
@@ -547,9 +565,12 @@ Return ONLY a JSON object using this exact schema:
             if result['sources']:
                 all_sources.extend(result['sources'])
 
+            if not result['context']:
+                continue
+
             # Continue deeper if needed
             if depth > 1:
-                new_breadth = max(2, breadth // 2)
+                new_breadth = min(breadth, max(2, breadth // 2))
                 new_depth = depth - 1
                 progress.current_depth += 1
 
@@ -587,7 +608,7 @@ Return ONLY a JSON object using this exact schema:
         logger.info(f"Trimmed context from {len(all_context)} items to {len(trimmed_context)} items to stay within word limit")
 
         return {
-            'learnings': list(set(all_learnings)),
+            'learnings': list(dict.fromkeys(all_learnings)),
             'visited_urls': list(all_visited_urls),
             'citations': all_citations,
             'context': trimmed_context,
@@ -655,7 +676,7 @@ Return ONLY a JSON object using this exact schema:
             else str(item)
             for item in final_context
         )
-        self.researcher.visited_urls = results['visited_urls']
+        self.researcher.visited_urls.update(results['visited_urls'])
 
         # Set research sources
         self.researcher.research_sources = results.get('sources') or []

@@ -13,6 +13,7 @@ import base64
 import hashlib
 import os
 import logging
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -99,9 +100,16 @@ class ImageGeneratorProvider:
         return output_path
     
     def _generate_image_filename(self, prompt: str, index: int = 0, extension: str = "png") -> str:
-        """Generate a unique filename for the image based on prompt hash and its encoding."""
+        """Generate a unique filename for one generated image.
+
+        The prompt hash alone is not unique: independent calls (one per
+        planned illustration) restart ``index`` at 0, so two illustrations
+        sharing a prompt but differing in context resolved to the same
+        path and the later write overwrote the earlier image. A random
+        suffix keeps every generated image at its own path.
+        """
         prompt_hash = hashlib.md5(prompt.encode()).hexdigest()[:8]
-        return f"img_{prompt_hash}_{index}.{extension}"
+        return f"img_{prompt_hash}_{index}_{uuid.uuid4().hex[:8]}.{extension}"
     
     def _crop_to_landscape(self, image_bytes: bytes, target_ratio: float = 16/9) -> bytes:
         """Crop a square image to landscape format (16:9 by default).

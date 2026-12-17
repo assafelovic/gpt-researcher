@@ -16,7 +16,7 @@
 [![Skill](https://img.shields.io/badge/Claude%20Skill-skills.sh-blueviolet?style=flat&logo=anthropic&logoColor=white)](https://skills.sh/assafelovic/gpt-researcher/gpt-researcher)
 [![Twitter Follow](https://img.shields.io/twitter/follow/assaf_elovic?style=social)](https://twitter.com/assaf_elovic)
 
-[English](README.md) | [中文](README-zh_CN.md) | [日本語](README-ja_JP.md) | [한국어](README-ko_KR.md) | [Русский](README-ru_RU.md)
+[English](README.md) | [中文](README-zh_CN.md) | [日本語](README-ja_JP.md) | [한국어](README-ko_KR.md) | [Русский](README-ru_RU.md) | [العربية](README-ar_SA.md)
 
 </div>
 
@@ -354,7 +354,7 @@ GPT Researcher 现已提供增强版前端，改善用户体验并简化研究�
 
 ## 🛡 免责声明
 
-本项目 GPT Researcher 是一个实验性应用程序，按“现状”提供，不含任何明示或暗示的保证。我们基于 Apache 2 许可证共享代码，仅用于学术目的。本文内容不构成任何学术建议，也不建议在学术或研究论文中使用。
+GPT Researcher 采用 [Apache License 2.0](LICENSE) 许可。本项目是一个实验性应用程序，按“现状”提供，不含任何明示或暗示的保证。本文内容不构成任何学术建议，也不建议在学术或研究论文中使用。
 
 我们对客观研究主张的看法：
 1. GPT Researcher 的主要目标是减少错误和有偏见的事实。如何做到？我们假设抓取的网站越多，出现错误数据的可能性就越小。通过在每次研究中抓取多个网站并选择出现频率最高的信息，这些信息全部出错的概率极低。
