@@ -17,9 +17,8 @@ from dotenv import load_dotenv
 from gpt_researcher.agent import GPTResearcher
 from gpt_researcher.utils.enum import ReportType, ReportSource, Tone
 from evals.simple_evals.simpleqa_eval import SimpleQAEval
-from langchain_openai import ChatOpenAI
+from evals.grader import build_grader_model
 
-GRADER_MODEL_NAME = "gpt-4-turbo"
 LOGS_DIR = Path(__file__).parent / "logs"
 
 
@@ -92,7 +91,8 @@ async def evaluate_single_query(query: str, evaluator: SimpleQAEval) -> dict:
         'cost': researcher.get_costs(),
         'sources': researcher.get_source_urls(),
         'evaluation_score': eval_result["score"],
-        'evaluation_grade': eval_result["metrics"]["grade"]
+        'evaluation_grade': eval_result["metrics"]["grade"],
+        'grader_model': evaluator.grader_model.model_name,
     }
 
     print(f"✓ Completed research and evaluation")
@@ -114,11 +114,7 @@ async def main(num_examples: int):
 
     try:
         # initiate evaluator
-        grader_model = ChatOpenAI(
-            temperature=0,
-            model_name=GRADER_MODEL_NAME,
-            openai_api_key=os.getenv("OPENAI_API_KEY")
-        )
+        grader_model = build_grader_model()
         evaluator = SimpleQAEval(grader_model=grader_model, num_examples=num_examples)
         
         if not evaluator.examples:
@@ -143,6 +139,7 @@ async def main(num_examples: int):
                 print(f"✗ Error evaluating query: {str(e)}")
                 results.append({
                     'query': query,
+                    'grader_model': grader_model.model_name,
                     'error': str(e)
                 })
         
@@ -216,7 +213,7 @@ async def main(num_examples: int):
                 run_metadata = {
                     "timestamp": run_timestamp,
                     "git_commit": get_git_commit(),
-                    "grader_model": GRADER_MODEL_NAME,
+                    "grader_model": grader_model.model_name,
                     "researcher_model": os.getenv("SMART_LLM", "openai:gpt-4.1"),
                     "num_examples": num_examples,
                     "total_duration_seconds": round(time.perf_counter() - run_start, 2),
