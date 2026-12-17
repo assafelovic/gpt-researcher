@@ -19,7 +19,7 @@ services:
     container_name: hlt-main-agent
     environment:
       KATAILYST2_MCP_URL: ${KATAILYST2_MCP_URL:-https://katailyst.com/api/mcp}
-      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-hermes.onrender.com/plan/v1}
+      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-agent-plans.onrender.com/plan/v1}
       HLT_AGENT_REF: ${MAIN_AGENT_REF}
       HLT_AGENT_SURFACE: ${MAIN_AGENT_SURFACE:-missions}
       AGENT_ENABLE_GATEWAY: ${MAIN_ENABLE_GATEWAY:-1}
@@ -39,7 +39,7 @@ services:
     profiles: ["helpers"]
     environment:
       KATAILYST2_MCP_URL: ${KATAILYST2_MCP_URL:-https://katailyst.com/api/mcp}
-      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-hermes.onrender.com/plan/v1}
+      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-agent-plans.onrender.com/plan/v1}
       HLT_AGENT_REF: ${HELPER1_AGENT_REF}
       HLT_AGENT_SURFACE: missions
       AGENT_ENABLE_GATEWAY: "1"
@@ -58,7 +58,7 @@ services:
     profiles: ["helpers"]
     environment:
       KATAILYST2_MCP_URL: ${KATAILYST2_MCP_URL:-https://katailyst.com/api/mcp}
-      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-hermes.onrender.com/plan/v1}
+      HLT_PLAN_DOOR_URL: ${HLT_PLAN_DOOR_URL:-https://hlt-agent-plans.onrender.com/plan/v1}
       HLT_AGENT_REF: ${HELPER2_AGENT_REF}
       HLT_AGENT_SURFACE: missions
       AGENT_ENABLE_GATEWAY: "1"

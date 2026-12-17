@@ -28,7 +28,7 @@ def test_render_config_supports_any_agent_ref_missions_surface_and_plan_door(tmp
         "HLT_AGENT_REF": "agent:lila",
         "HLT_AGENT_SURFACE": "missions",
         "OPENCLAW_HQ_HOOK_TOKEN": "hook-secret",
-        "HLT_PLAN_DOOR_URL": "https://hlt-hermes.onrender.com",
+        "HLT_PLAN_DOOR_URL": "https://hlt-agent-plans.onrender.com",
         "HLT_PLAN_DOOR_TOKEN": "door-secret",
     }
     selection = render_config.resolve_model_route(
@@ -56,7 +56,7 @@ def test_render_config_supports_any_agent_ref_missions_surface_and_plan_door(tmp
     assert written["custom_providers"] == [
         {
             "name": "hlt-plans",
-            "base_url": "https://hlt-hermes.onrender.com/plan/v1",
+            "base_url": "https://hlt-agent-plans.onrender.com/plan/v1",
             "api_key": "${HLT_PLAN_DOOR_TOKEN}",
         }
     ]
@@ -73,6 +73,9 @@ def test_hostinger_box_kit_files_enforce_zero_raw_key_and_public_route_isolation
 
     # Never inject the shared .env wholesale into every container via env_file.
     assert "env_file:" not in compose_raw
+    # Never point Box Kit defaults at the suspended legacy Render service.
+    assert "hlt-hermes.onrender.com" not in compose_raw
+    assert "https://hlt-agent-plans.onrender.com/plan/v1" in compose_raw
 
     # Agent containers bind exclusively to 127.0.0.1 (dashboards stay Tailscale-only).
     for name in ("main-agent", "helper-1", "helper-2"):
@@ -90,6 +93,8 @@ def test_hostinger_box_kit_files_enforce_zero_raw_key_and_public_route_isolation
 
     env_example = (KIT_DIR / ".env.example").read_text(encoding="utf-8")
     assert "MAIN_ENABLE_GATEWAY=1" in env_example
+    assert "hlt-hermes.onrender.com" not in env_example
+    assert "HLT_PLAN_DOOR_URL=https://hlt-agent-plans.onrender.com/plan/v1" in env_example
     for forbidden in ("OPENAI_API_KEY=", "ANTHROPIC_API_KEY=", "OPENROUTER_API_KEY=", "ELEVENLABS_API_KEY=", "STRIPE_SECRET_KEY="):
         assert forbidden not in env_example
 
