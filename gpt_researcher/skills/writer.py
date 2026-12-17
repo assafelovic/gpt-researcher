@@ -168,7 +168,7 @@ class ReportGenerator:
             **self.researcher.kwargs
         )
 
-        if self.researcher.verbose:
+        if self.researcher.verbose and conclusion and conclusion.strip():
             await stream_output(
                 "logs",
                 "conclusion_written",
@@ -199,7 +199,7 @@ class ReportGenerator:
             **self.researcher.kwargs
         )
 
-        if self.researcher.verbose:
+        if self.researcher.verbose and introduction and introduction.strip():
             await stream_output(
                 "logs",
                 "introduction_written",
