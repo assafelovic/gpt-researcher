@@ -1338,3 +1338,44 @@ def test_first_token_stream_start_tls_closes_socket_on_expired_deadline():
     with pytest.raises(httpcore.ConnectTimeout):
         wrapped.start_tls(ssl_context=None, server_hostname="example.com", timeout=5.0)
     assert inner.closed is True
+
+
+def test_distinct_inventory_prefers_working_copy_and_never_leaks_identity(monkeypatch):
+    now = 1_800_000_000
+    monkeypatch.setattr(door_module.time, "time", lambda: now)
+    pool = FakePool(list("abcdefghi"))
+    rows = pool.entries()
+    for entry, identity in zip(rows, ["one-private", "one-private", "two-private", "two-private",
+                                      "three-private", "four-private", "five-private", "six-private", None]):
+        claims = {"exp": now + 3600, "https://api.openai.com/auth": {"chatgpt_account_id": identity}}
+        payload = base64.urlsafe_b64encode(json.dumps(claims).encode()).decode().strip("=")
+        entry.access_token = f"header.{payload}.private"
+    rows[0].last_status = rows[5].last_status = "dead"
+    for index, reset in [(2, now + 180), (3, now + 60), (4, None), (6, now - 30)]:
+        rows[index].last_status = "exhausted"
+        rows[index].last_error_reset_at = reset
+    door = make_door(pool, lambda _r: pytest.fail("status must not call a model"))
+    door._mark_seat_degraded(rows[7].id)
+    report = door.accounts()
+    assert report["signedIn"] == 9  # legacy row count
+    assert report["inventory"] == {
+        "signedIn": 5, "ready": 2, "resting": 2, "degraded": 1, "signedOut": 1,
+        "duplicateEntries": 2, "unidentifiedEntries": 1, "resetsAt": ["2027-01-15T08:01:00Z"],
+    }
+    assert report["accounts"][2]["resetAt"] == "2027-01-15T08:03:00Z"
+    assert report["accounts"][4]["resetAt"] is None
+    assert report["accounts"][6]["resetAt"] is None
+    assert "private" not in json.dumps(report)
+    assert rows[0].access_token not in json.dumps(report)
+
+
+def test_inventory_cannot_turn_unknown_or_expired_sign_ins_into_six_subscriptions():
+    pool = FakePool(list("abcdef"))
+    for entry in pool.entries():
+        entry.access_token = "malformed"
+    rows = pool.entries()
+    rows[0].last_status, rows[0].last_error_reset_at = "exhausted", float("inf")
+    result = make_door(pool, lambda _r: pytest.fail("unexpected call")).accounts()
+    assert result["inventory"]["unidentifiedEntries"] == 6
+    assert result["inventory"]["signedIn"] == 0
+    assert result["inventory"]["resetsAt"] == []

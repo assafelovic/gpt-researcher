@@ -15,7 +15,6 @@ the message text never reaches a log. A stream request is answered when the plan
 stream of chunks, so a failure is always a status code Katailyst can fall back on, never a cut stream.
 """
 
-import base64
 import hmac
 import json
 import logging
@@ -36,6 +35,15 @@ except ModuleNotFoundError as exc:
     if exc.name != "plan_door_receipt":
         raise
     from services.agent.plan_door_receipt import PlanDoorError, chat_completion, collect_response, plan_receipt, private_failure, stream_chunks
+
+try:
+    from plan_door_inventory import account_inventory, reset_at
+    from plan_door_auth_store import decode_jwt_claims
+except ModuleNotFoundError as exc:
+    if exc.name != "plan_door_inventory":
+        raise
+    from services.agent.plan_door_inventory import account_inventory, reset_at
+    from services.agent.plan_door_auth_store import decode_jwt_claims
 
 logger = logging.getLogger("plan_door")
 
@@ -1130,7 +1138,7 @@ class PlanDoor:
         Accounts are listed by position only: a sign-in's label can be an email address.
         """
         pool = self._pool_loader()
-        entries = pool.entries() if pool is not None else []
+        entries = list(pool.entries()) if pool is not None else []
         now = time.time()
         listed = []
         for index, entry in enumerate(entries, start=1):
@@ -1141,9 +1149,12 @@ class PlanDoor:
             listed.append({
                 "account": index,
                 "state": state,
+                "resetAt": reset_at(getattr(entry, "last_error_reset_at", None), now) if state == "resting" else None,
                 "signInExpiresInHours": None if expires is None else round((expires - now) / 3600, 1),
             })
         return {
+            # Preserve legacy credential counts for older clients. New clients use the distinct inventory.
+            "inventory": account_inventory(entries, listed),
             "signedIn": len(entries),
             "available": sum(1 for item in listed if item["state"] == "ready"),
             "accounts": listed,
@@ -1190,14 +1201,7 @@ def _state(entry: Any, now: float) -> str:
 
 def _token_expiry(token: Any) -> float | None:
     """The ``exp`` of a JWT access token, read without verifying it (it is our own sign-in)."""
-    if not isinstance(token, str) or token.count(".") != 2:
-        return None
-    try:
-        part = token.split(".")[1]
-        claims = json.loads(base64.urlsafe_b64decode(part + "=" * (-len(part) % 4)))
-    except (ValueError, json.JSONDecodeError):
-        return None
-    exp = claims.get("exp") if isinstance(claims, dict) else None
+    exp = decode_jwt_claims(token).get("exp")
     return float(exp) if isinstance(exp, (int, float)) else None
 
 
