@@ -12,7 +12,7 @@ from typing import Literal, Optional, Sequence
 import requests
 
 # Google-style site:domain operators, which the Tavily API does not support.
-_SITE_OPERATOR_PATTERN = re.compile(r"site:(\S+)", re.IGNORECASE)
+_SITE_OPERATOR_PATTERN = re.compile(r"(?<!\S)(-?)site:(\S+)", re.IGNORECASE)
 
 
 class TavilySearch:
@@ -116,17 +116,19 @@ class TavilySearch:
         try:
             # LLM-generated queries often use Google-style site: operators,
             # which Tavily rejects (returning zero results). Translate them
-            # into Tavily's include_domains parameter instead.
+            # into Tavily's domain filters, keeping exclusions separate.
             query = self.query
-            include_domains = self.query_domains
-            site_domains = _SITE_OPERATOR_PATTERN.findall(query)
-            if site_domains:
+            include_domains = []
+            exclude_domains = []
+            operators = _SITE_OPERATOR_PATTERN.findall(query)
+            if operators:
                 query = _SITE_OPERATOR_PATTERN.sub("", query).strip()
-                # Keep only the domain part (Tavily matches domains, not paths)
-                site_domains = [d.strip(",").split("/")[0] for d in site_domains]
-                include_domains = list(
-                    dict.fromkeys(site_domains + (include_domains or []))
-                )
+                for negative, site in operators:
+                    domain = site.strip(",").split("/", 1)[0]
+                    if domain:
+                        domains = exclude_domains if negative else include_domains
+                        domains.append(domain)
+            include_domains.extend(self.query_domains or [])
 
             if include_domains:
                 clean_domains = [
@@ -145,6 +147,7 @@ class TavilySearch:
                 max_results=max_results,
                 topic=self.topic,
                 include_domains=include_domains,
+                exclude_domains=list(dict.fromkeys(exclude_domains)) or None,
             )
             # API/proxy glitches can yield a list or scalar JSON body; only dict
             # responses have a top-level "results" key we understand.
