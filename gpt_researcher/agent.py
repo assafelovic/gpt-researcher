@@ -226,8 +226,12 @@ class GPTResearcher:
         if not self._research_id:
             import hashlib
             import time
-            # Create unique ID from query + timestamp
-            unique_str = f"{self.query}_{time.time()}"
+            import uuid
+            # Create unique ID from query + timestamp + random component.
+            # Query + timestamp alone collides for concurrent sessions with
+            # the same query that read the same clock value, making them
+            # share e.g. the image output directory.
+            unique_str = f"{self.query}_{time.time()}_{uuid.uuid4().hex}"
             self._research_id = f"research_{hashlib.md5(unique_str.encode()).hexdigest()[:12]}"
         return self._research_id
 
