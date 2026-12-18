@@ -167,7 +167,12 @@ class GPTResearcher:
         self.research_sources = []  # The list of scraped sources including title, content and images
         self.research_images = []  # The list of selected research images
         self.documents = documents
-        self.vector_store = VectorStoreWrapper(vector_store) if vector_store else None
+        # An empty vector store can be falsy (e.g. Chroma defines __len__
+        # by document count), so test for None rather than truthiness;
+        # otherwise a supplied-but-empty store is silently discarded.
+        self.vector_store = (
+            VectorStoreWrapper(vector_store) if vector_store is not None else None
+        )
         self.vector_store_filter = vector_store_filter
         self.websocket = websocket
         self.agent = agent
