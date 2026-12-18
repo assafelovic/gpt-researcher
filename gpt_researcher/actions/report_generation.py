@@ -252,6 +252,11 @@ async def generate_report(
 
     if report_type == "subtopic_report":
         content = f"{generate_prompt(query, existing_headers, relevant_written_contents, main_topic, context, report_format=cfg.report_format, tone=tone, total_words=cfg.total_words, language=cfg.language)}"
+        if custom_prompt:
+            # Keep the subtopic prompt, which carries the main topic, the
+            # existing headers and the context, and add the caller's
+            # instruction to it instead of dropping it.
+            content += f"\n\nAdditional instructions: {custom_prompt}"
     elif custom_prompt:
         content = f"{custom_prompt}\n\nContext: {context}"
     else:
