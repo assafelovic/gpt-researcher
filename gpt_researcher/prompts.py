@@ -384,8 +384,6 @@ The response MUST not contain any markdown format or additional text (like ```js
             "Include relevant facts, figures, and numbers whenever available.\n"
             f"The report should have a minimum length of {total_words} words.\n"
             f"You MUST write the report in the following language: {language}.\n"
-            "You MUST include all relevant source urls."
-            "Every url should be hyperlinked: [url website](url)"
             f"{reference_prompt}"
         )
 
