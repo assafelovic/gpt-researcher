@@ -62,6 +62,7 @@ def check_pkg(pkg: str) -> None:
 VALID_RETRIEVERS = [
     "tavily",
     "groundroute",
+    "context",
     "custom",
     "duckduckgo",
     "searchapi",
