@@ -73,6 +73,21 @@ def test_broken_plugin_is_skipped_with_a_warning(installed, caplog):
     assert "acme" in caplog.text and "missing dependency" in caplog.text
 
 
+def test_plugin_resolving_to_non_class_is_skipped_with_a_warning(installed, caplog):
+    installed(FakeEntryPoint("acme", "demo"))
+    with caplog.at_level("WARNING"):
+        assert get_retriever("acme") is None
+    assert "acme" in caplog.text and "not a retriever class" in caplog.text
+
+
+def test_get_retrievers_falls_back_when_plugin_is_not_a_class(installed):
+    from gpt_researcher.retrievers import TavilySearch
+
+    installed(FakeEntryPoint("acme", "demo"))
+    cfg = SimpleNamespace(retrievers=None, retriever=None)
+    assert get_retrievers({"retrievers": "acme"}, cfg) == [TavilySearch]
+
+
 def test_get_retrievers_mixes_builtin_and_plugin(installed):
     from gpt_researcher.retrievers import Duckduckgo
 
