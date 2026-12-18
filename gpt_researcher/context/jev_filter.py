@@ -116,7 +116,11 @@ class JevClient:
                             raise JevError(f"Unexpected Jev response: {response.text[:200]}") from exc
                         usage = body.get("usage")
                         if isinstance(usage, dict):
-                            self.input_tokens += int(usage.get("input_tokens") or 0)
+                            try:
+                                self.input_tokens += int(usage.get("input_tokens") or 0)
+                            except (TypeError, ValueError, OverflowError):
+                                # Optional usage metadata should not discard a valid score.
+                                pass
                         return score
                     error = JevError(f"HTTP {response.status_code} from {self.api_url}: {response.text[:200]}")
                     # Only overload and rate limiting are worth retrying.

@@ -107,6 +107,15 @@ def test_request_shape_and_success(monkeypatch):
     assert "what is x?" in question["instructions"] and len(question["criteria"]) == 4
 
 
+@pytest.mark.parametrize("usage", [None, {"input_tokens": "unknown"}, {"input_tokens": []}])
+def test_valid_score_survives_unusable_usage(monkeypatch, usage):
+    transport, seen = _transport([(200, {**OK, "usage": usage})])
+    client, score = _score_with(transport, monkeypatch)
+    assert score == 2.5
+    assert client.input_tokens == 0
+    assert len(seen) == 1
+
+
 def test_api_url_defaults_to_typesafe_systemone(monkeypatch):
     monkeypatch.delenv("TYPESAFE_BASE_URL", raising=False)
     client = JevClient(api_key="k")
