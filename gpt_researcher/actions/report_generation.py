@@ -42,7 +42,8 @@ async def write_report_introduction(
                 {"role": "user", "content": prompt_family.generate_report_introduction(
                     question=query,
                     research_summary=context,
-                    language=config.language
+                    language=config.language,
+                    report_format=config.report_format
                 )},
             ],
             temperature=0.25,
@@ -94,7 +95,8 @@ async def write_conclusion(
                     "role": "user",
                     "content": prompt_family.generate_report_conclusion(query=query,
                                                                         report_content=context,
-                                                                        language=config.language),
+                                                                        language=config.language,
+                                                                        report_format=config.report_format),
                 },
             ],
             temperature=0.25,
