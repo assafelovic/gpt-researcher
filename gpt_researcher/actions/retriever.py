@@ -141,10 +141,17 @@ def _load_plugin_retriever(name: str):
     """Load a retriever class that an installed package registered by name."""
     for entry_point in entry_points(group=RETRIEVER_ENTRY_POINT_GROUP, name=name):
         try:
-            return entry_point.load()
+            loaded = entry_point.load()
         except Exception as exc:
             logger.warning(f"Failed to load retriever plugin '{name}' ({entry_point.value}): {exc}")
             return None
+        if not isinstance(loaded, type):
+            logger.warning(
+                f"Retriever plugin '{name}' ({entry_point.value}) resolved to "
+                f"{type(loaded).__name__}, not a retriever class; ignoring it"
+            )
+            return None
+        return loaded
     return None
 
 
