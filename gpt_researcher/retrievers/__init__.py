@@ -10,6 +10,7 @@ from .searchapi.searchapi import SearchApiSearch
 from .serpapi.serpapi import SerpApiSearch
 from .serper.serper import SerperSearch
 from .tavily.tavily_search import TavilySearch
+from .context.context import ContextSearch
 from .exa.exa import ExaSearch
 from .getxapi.getxapi import GetXAPISearch
 from .mcp import MCPRetriever
@@ -18,6 +19,7 @@ from .xquik.xquik import XquikSearch
 
 __all__ = [
     "TavilySearch",
+    "ContextSearch",
     "CustomRetriever",
     "Duckduckgo",
     "SearchApiSearch",

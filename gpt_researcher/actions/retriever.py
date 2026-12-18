@@ -24,6 +24,7 @@ def get_retriever(retriever: str):
         - bing: Bing search
         - arxiv: arXiv academic search
         - tavily: Tavily search API
+        - context: Context.dev web & news search API
         - exa: Exa search
         - semantic_scholar: Semantic Scholar academic search
         - pubmed_central: PubMed Central medical literature
@@ -73,6 +74,10 @@ def get_retriever(retriever: str):
             from gpt_researcher.retrievers import TavilySearch
 
             return TavilySearch
+        case "context":
+            from gpt_researcher.retrievers import ContextSearch
+
+            return ContextSearch
         case "exa":
             from gpt_researcher.retrievers import ExaSearch
 

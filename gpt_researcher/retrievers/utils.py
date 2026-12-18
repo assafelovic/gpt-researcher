@@ -61,6 +61,7 @@ def check_pkg(pkg: str) -> None:
 # Valid retrievers for fallback
 VALID_RETRIEVERS = [
     "tavily",
+    "context",
     "custom",
     "duckduckgo",
     "searchapi",
