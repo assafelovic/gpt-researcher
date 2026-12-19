@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
+import yaml
 from dotenv import load_dotenv
 
 from backend.report_type import DetailedReport
@@ -219,8 +220,10 @@ def _build_frontmatter(
     query_domains (when non-empty), created_at, sources_count, total_cost_usd.
     """
     def _yaml_quote(v: str) -> str:
-        # Double-quoted YAML string with backslash/quote escaping.
-        return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+        # Keep each value on one line so a query cannot end the front matter.
+        return yaml.safe_dump(
+            str(v), default_style='"', allow_unicode=True, width=float("inf")
+        ).rstrip("\n")
 
     query_domains = [d for d in (args.query_domains.split(",") if args.query_domains else []) if d]
     sources_count = len(researcher.visited_urls) if researcher else 0
