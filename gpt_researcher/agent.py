@@ -33,6 +33,7 @@ from .skills.researcher import ResearchConductor
 from .skills.writer import ReportGenerator
 from .utils.enum import ReportSource, ReportType, Tone
 from .utils.llm import create_chat_completion
+from .utils.research_cache import ResearchCache
 from .vector_store import VectorStoreWrapper
 
 # Strong references so fire-and-forget log tasks aren't garbage-collected mid-flight.
@@ -188,6 +189,9 @@ class GPTResearcher:
         self._current_step: str = "general"
         self.log_handler = log_handler
         self.research_observer = research_observer
+        # Opt-in cross-run cache of search results and scraped pages; None
+        # unless RESEARCH_CACHE_DIR is set.
+        self.research_cache: ResearchCache | None = ResearchCache.from_config(self.cfg)
         self.prompt_family = get_prompt_family(prompt_family or self.cfg.prompt_family, self.cfg)
         
         # Process MCP configurations if provided
@@ -787,6 +791,16 @@ class GPTResearcher:
             List of context items collected during research.
         """
         return self.context
+
+    def get_research_cache_stats(self) -> dict[str, int]:
+        """Hit, miss and write counts of the research cache for this researcher.
+
+        Returns an empty dict when the cache is disabled (``RESEARCH_CACHE_DIR``
+        unset).
+        """
+        if self.research_cache is None:
+            return {}
+        return self.research_cache.stats
 
     def get_costs(self) -> float:
         """Get the total accumulated API costs.

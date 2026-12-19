@@ -42,6 +42,7 @@
         'gpt-researcher/gptr/ai-development',
         'gpt-researcher/gptr/config',
         'gpt-researcher/gptr/costs',
+        'gpt-researcher/gptr/research-cache',
         'gpt-researcher/gptr/context-filter',
         'gpt-researcher/gptr/scraping',
         'gpt-researcher/gptr/querying-the-backend',
