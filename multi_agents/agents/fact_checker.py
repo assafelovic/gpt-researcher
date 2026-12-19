@@ -28,7 +28,7 @@ class FactCheckerAgent:
             }
         ]
 
-        response = await call_model(prompt, model=task.get("model"))
+        response = await call_model(prompt, model=task.get("model"), llm_provider=task.get("llm_provider"))
         return response
 
     async def run(self, research_state: dict):
