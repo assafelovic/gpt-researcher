@@ -33,11 +33,17 @@ class WriterAgent:
         query = research_state.get("title")
         data = research_state.get("research_data")
         task = research_state.get("task")
+        original_request = task.get("query") or query
         follow_guidelines = task.get("follow_guidelines")
         guidelines = task.get("guidelines")
 
         fact_notes = research_state.get('fact_check_notes')
-        fact_notes_str = f"Fact Checker Notes: {fact_notes}. You MUST revise the introduction and conclusion to address these issues.\n" if fact_notes else ""
+        fact_notes_str = (
+            f"Fact Checker Notes: {fact_notes}. Revise the introduction, conclusion, "
+            "and references as needed to address these issues.\n"
+            if fact_notes
+            else ""
+        )
 
         prompt = [
             {
@@ -50,13 +56,16 @@ class WriterAgent:
                 "role": "user",
                 "content": f"Today's date is {datetime.now().strftime('%d/%m/%Y')}\n."
                 f"Query or Topic: {query}\n"
+                f"Original request: {original_request}\n"
                 f"Research data: {str(data)}\n"
                 f"{fact_notes_str}"
                 f"Your task is to write an in depth, well written and detailed "
                 f"introduction and conclusion to the research report based on the provided research data. "
+                "If the research data lacks evidence for a part of the original request, say so. "
                 f"Do not include headers in the results.\n"
-                f"You MUST include any relevant sources to the introduction and conclusion as markdown hyperlinks -"
-                f"For example: 'This is a sample text. ([url website](url))'\n\n"
+                "When adding markdown citations, use only source links present in the research data. "
+                "If none are available, leave the sources list empty and follow any no-sources "
+                "instructions in the original request.\n\n"
                 f"{f'You must follow the guidelines provided: {guidelines}' if follow_guidelines else ''}\n"
                 f"You MUST return nothing but a JSON in the following format (without json markdown):\n"
                 f"{sample_json}\n\n",

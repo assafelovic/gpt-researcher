@@ -38,7 +38,8 @@ class EditorAgent:
         max_sections = task.get("max_sections")
 
         prompt = self._create_planning_prompt(
-            initial_research, include_human_feedback, human_feedback, max_sections)
+            task.get("query", ""), initial_research, include_human_feedback,
+            human_feedback, max_sections)
 
         print_agent_output(
             "Planning an outline layout based on initial research...", agent="EDITOR")
@@ -81,7 +82,7 @@ class EditorAgent:
 
         return {"research_data": research_results}
 
-    def _create_planning_prompt(self, initial_research: str, include_human_feedback: bool,
+    def _create_planning_prompt(self, query: str, initial_research: str, include_human_feedback: bool,
                                 human_feedback: Optional[str], max_sections: int) -> List[Dict[str, str]]:
         """Create the prompt for research planning."""
         return [
@@ -93,12 +94,12 @@ class EditorAgent:
             },
             {
                 "role": "user",
-                "content": self._format_planning_instructions(initial_research, include_human_feedback,
+                "content": self._format_planning_instructions(query, initial_research, include_human_feedback,
                                                               human_feedback, max_sections),
             },
         ]
 
-    def _format_planning_instructions(self, initial_research: str, include_human_feedback: bool,
+    def _format_planning_instructions(self, query: str, initial_research: str, include_human_feedback: bool,
                                       human_feedback: Optional[str], max_sections: int) -> str:
         """Format the instructions for research planning."""
         today = datetime.now().strftime('%d/%m/%Y')
@@ -109,10 +110,13 @@ class EditorAgent:
         )
 
         return f"""Today's date is {today}
+                   Original request: {query}
                    Research summary report: '{initial_research}'
                    {feedback_instruction}
                    \nYour task is to generate an outline of sections headers for the research project
-                   based on the research summary report above.
+                   based on the original request and research summary above.
+                   Keep explicitly requested topics in the outline even if the initial research
+                   found no evidence about them, so later research can look for that evidence.
                    You must generate a maximum of {max_sections} section headers.
                    You must focus ONLY on related research topics for subheaders and do NOT include introduction, conclusion and references.
                    You must return nothing but a JSON with the fields 'title' (str) and 
