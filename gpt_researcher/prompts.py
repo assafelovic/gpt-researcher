@@ -412,6 +412,7 @@ The response MUST not contain any markdown format or additional text (like ```js
             f" The research report should be detailed, informative, in-depth, and a minimum of {total_words} words."
             " Use appropriate Markdown syntax to format the outline and ensure readability."
             " Consider using markdown tables and other formatting features where they would enhance the presentation of information."
+            f" The outline must be written in {language} language."
         )
 
     @staticmethod
