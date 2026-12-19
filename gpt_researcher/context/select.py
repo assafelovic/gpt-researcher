@@ -74,7 +74,8 @@ async def select_context(
     # Little content needs no filtering, whatever the mode.
     total_chars = sum(len(str(p.get("raw_content") or "")) for p in pages)
     if total_chars < int(os.environ.get("COMPRESSION_THRESHOLD", "8000")) and len(pages) <= max_results:
-        return prompt_family.pretty_print_docs(_as_documents(pages)[:max_results], max_results)
+        docs = [doc for doc in _as_documents(pages) if doc.page_content.strip()]
+        return prompt_family.pretty_print_docs(docs, max_results)
 
     if mode == "jev":
         try:

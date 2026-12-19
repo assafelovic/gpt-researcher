@@ -197,6 +197,7 @@ class JevContextCompressor:
                     metadata={"title": doc.get("title") or "", "source": doc.get("source") or doc.get("url") or ""},
                 )
                 for doc in self.documents[:max_results]
+                if (doc.get("raw_content") or "").strip()
             ]
             return self.prompt_family.pretty_print_docs(docs, max_results)
 

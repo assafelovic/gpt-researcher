@@ -33,14 +33,16 @@ async def test_explicit_limit_takes_precedence(override):
 
 
 @pytest.mark.asyncio
-async def test_no_chunks_to_rank_when_all_pages_are_blank():
-    compressor = _compressor(1, [None, "", "  "])
+@pytest.mark.parametrize("limit", [1, 3], ids=["ranked", "direct"])
+async def test_no_context_when_all_pages_are_blank(limit):
+    compressor = _compressor(limit, [None, "", "  "])
     assert await compressor.async_get_context("evidence") == ""
 
 
 @pytest.mark.asyncio
-async def test_blank_pages_do_not_hide_relevant_content():
-    compressor = _compressor(1, [None, "evidence"])
+@pytest.mark.parametrize("limit", [1, 2], ids=["ranked", "direct"])
+async def test_blank_pages_do_not_hide_relevant_content(limit):
+    compressor = _compressor(limit, [None, "evidence"])
     context = await compressor.async_get_context("evidence")
     assert context.count("Source: ") == 1
     assert "Source: https://example.org/1" in context
