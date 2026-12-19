@@ -675,6 +675,9 @@ class ResearchConductor:
             if scraped_data:
                 web_context = await self.researcher.context_manager.get_similar_content_by_query(sub_query, scraped_data)
                 self.logger.info(f"Web content found for sub-query: {len(str(web_context)) if web_context else 0} chars")
+            elif getattr(self.researcher, "research_observer", None) is not None:
+                # Nothing was scraped: let the observer tell this apart from a filter that kept nothing.
+                await self.researcher.context_manager.report_no_documents(sub_query)
 
             # Combine MCP context with web context intelligently
             combined_context = self._combine_mcp_and_web_context(mcp_context, web_context, sub_query)
