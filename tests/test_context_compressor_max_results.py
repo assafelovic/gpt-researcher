@@ -53,3 +53,10 @@ async def test_only_rank_content_within_the_page_limit(monkeypatch, padding, exp
     compressor = _compressor(1, [None, " " * padding + "x"])
     context = await compressor.async_get_context("x")
     assert context.count("Source: ") == expected
+
+
+@pytest.mark.asyncio
+async def test_embedding_filter_can_return_more_than_twenty_pages():
+    compressor = _compressor(5, ["evidence"] * 30)
+    context = await compressor.async_get_context("evidence", max_results=25)
+    assert context.count("Source: ") == 25
