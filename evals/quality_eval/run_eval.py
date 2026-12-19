@@ -156,7 +156,7 @@ async def evaluate_single_query(
         print(f"   citation_faithful:       "
               + (f"{v['citation_faithfulness']:.2f}"
                  if v.get('citation_faithfulness') is not None else 'n/a')
-              + f"  ({len(v['listed_only_domains'])} listed-only)"))
+              + f"  ({len(v['listed_only_urls'])} listed-only)"))
     _fmt_metric("diversity_ratio:", diversity, lambda v:
         print(f"   diversity_ratio:         {v['diversity_ratio']:.2f}  "
               f"entropy={v['domain_entropy']:.2f}"))
