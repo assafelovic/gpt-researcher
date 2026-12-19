@@ -148,6 +148,24 @@ class TestCitationFaithfulness(unittest.TestCase):
         self.assertEqual(len(result["listed_only_urls"]), 3)
         self.assertEqual(result["listed_only_domains"], ["en.wikipedia.org"])
 
+    def test_three_arxiv_papers_one_cited(self):
+        """Three arXiv papers listed, one cited in the body: 1/3, not 1.0."""
+        report = (
+            "Transformers replaced recurrence "
+            "([Vaswani et al.](https://arxiv.org/abs/1706.03762)).\n\n"
+            "## References\n"
+            "- Attention Is All You Need, https://arxiv.org/abs/1706.03762\n"
+            "- BERT, https://arxiv.org/abs/1810.04805\n"
+            "- Language Models are Few-Shot Learners, https://arxiv.org/abs/2005.14165\n"
+        )
+        result = citation_faithfulness(report, [])
+        self.assertAlmostEqual(result["citation_faithfulness"], 0.333)
+        self.assertEqual(result["listed_ref_urls"], 3)
+        self.assertEqual(
+            result["listed_only_urls"],
+            ["arxiv.org/abs/1810.04805", "arxiv.org/abs/2005.14165"],
+        )
+
     def test_sentence_punctuation_after_bare_url_is_not_part_of_it(self):
         """'see https://example.com.' cites example.com, not 'example.com.'."""
         report = (
