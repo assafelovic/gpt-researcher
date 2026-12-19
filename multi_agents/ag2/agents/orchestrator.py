@@ -158,7 +158,7 @@ class ChiefEditorAgent:
             )
             draft_state.update(revision)
 
-        return draft_state.get("draft")
+        return draft_state.get("draft"), draft_result.get("evidence", [])
 
     async def _run_parallel_research(
         self, agents: Dict[str, Any], sections: List[str], title: str
@@ -192,14 +192,20 @@ class ChiefEditorAgent:
         title = plan.get("title")
         date = plan.get("date") or datetime.datetime.utcnow().strftime("%d/%m/%Y")
 
-        research_data = await self._run_parallel_research(agents, sections, title)
+        results = await self._run_parallel_research(agents, sections, title)
+        evidence = list(initial_state.get("evidence", []))
+        for _, items in results:
+            evidence.extend(items)
 
         research_state = {
             "task": self.task,
             "title": title,
             "date": date,
             "sections": sections,
-            "research_data": research_data,
+            "research_data": [draft for draft, _ in results],
+            "initial_research": initial_state.get("initial_research"),
+            "output_constraints": plan.get("output_constraints", {}),
+            "evidence": evidence,
         }
 
         await self._log("writer", "Writing final report...")

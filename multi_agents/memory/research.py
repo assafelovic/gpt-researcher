@@ -5,6 +5,10 @@ import operator
 class ResearchState(TypedDict):
     task: dict
     initial_research: str
+    output_constraints: dict
+    evidence: List[dict]
+    custom_report: str
+    abstained: bool
     sections: List[str]
     research_data: List[dict]
     human_feedback: str

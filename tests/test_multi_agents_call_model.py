@@ -1,4 +1,6 @@
+import sys
 from importlib import import_module
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -96,7 +98,8 @@ async def test_fact_checker_receives_the_published_references(monkeypatch):
     "module_name", ["multi_agents.agents.editor", "multi_agents.ag2.agents.editor"]
 )
 async def test_planner_retains_sections_missing_from_initial_research(monkeypatch, module_name):
-    editor = import_module(module_name)
+    with patch.dict(sys.modules, {"autogen": MagicMock()}):
+        editor = import_module(module_name)
     question = "Compare experimental and observational evidence separately."
     initial_research = "The first search returned experimental evidence."
 
