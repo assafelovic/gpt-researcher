@@ -132,6 +132,55 @@ class TestCitationFaithfulness(unittest.TestCase):
         # used = both (no context); only nature cited in body → coverage 0.5
         self.assertAlmostEqual(result["citation_coverage"], 0.5)
 
+    def test_uncited_page_on_a_cited_domain_lowers_faithfulness(self):
+        """Two pages on one site are two sources: citing one does not cite the other."""
+        report = (
+            "Findings ([wiki](https://en.wikipedia.org/wiki/A)).\n\n"
+            "## References\n"
+            "- A, https://en.wikipedia.org/wiki/A\n"
+            "- B, https://en.wikipedia.org/wiki/B\n"
+            "- C, https://en.wikipedia.org/wiki/C\n"
+            "- D, https://en.wikipedia.org/wiki/D\n"
+        )
+        result = citation_faithfulness(report, [])
+        self.assertAlmostEqual(result["citation_faithfulness"], 0.25)
+        self.assertEqual(result["listed_ref_urls"], 4)
+        self.assertEqual(len(result["listed_only_urls"]), 3)
+        self.assertEqual(result["listed_only_domains"], ["en.wikipedia.org"])
+
+    def test_sentence_punctuation_after_bare_url_is_not_part_of_it(self):
+        """'see https://example.com.' cites example.com, not 'example.com.'."""
+        report = (
+            "See https://example.com. Also **https://nature.com/x**!\n\n"
+            "## References\n"
+            "- https://example.com\n"
+            "- https://nature.com/x\n"
+        )
+        result = citation_faithfulness(report, [])
+        self.assertEqual(result["citation_faithfulness"], 1.0)
+        self.assertEqual(result["listed_only_urls"], [])
+
+    def test_url_spelling_variants_align(self):
+        """Scheme, www., host case, trailing slash and fragment do not split a source."""
+        report = (
+            "Findings ([n](http://Nature.com/articles/x/#results)).\n\n"
+            "## References\n"
+            "- https://www.nature.com/articles/x\n"
+        )
+        result = citation_faithfulness(report, [])
+        self.assertEqual(result["citation_faithfulness"], 1.0)
+
+    def test_query_string_distinguishes_pages(self):
+        """?id=1 and ?id=2 are different pages."""
+        report = (
+            "Findings ([a](https://example.com/item?id=1)).\n\n"
+            "## References\n"
+            "- https://example.com/item?id=1\n"
+            "- https://example.com/item?id=2\n"
+        )
+        result = citation_faithfulness(report, [])
+        self.assertAlmostEqual(result["citation_faithfulness"], 0.5)
+
     def test_empty_sources_no_refs_returns_none(self):
         result = citation_faithfulness("plain report, no refs", [])
         self.assertIsNone(result["citation_faithfulness"])
