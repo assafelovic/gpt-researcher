@@ -50,7 +50,7 @@ class EditorAgent:
 
         return {
             "title": plan.get("title"),
-            "date": plan.get("date"),
+            "date": plan.get("date") or datetime.now().strftime('%d/%m/%Y'),
             "sections": plan.get("sections"),
         }
 
