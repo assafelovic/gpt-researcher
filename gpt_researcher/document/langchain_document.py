@@ -34,10 +34,16 @@ class LangChainDocumentLoader:
             if not page_content:
                 continue
 
+            # Standard LangChain loaders/retrievers populate
+            # ``metadata["source"]`` without a ``title``; fall back to it
+            # so source attribution is not silently dropped (which also
+            # strips citations from the generated report). The selected
+            # ``metadata_source_index`` still wins when present.
+            url = meta.get(metadata_source_index) or meta.get("source") or ""
             docs.append(
                 {
                     "raw_content": str(page_content),
-                    "url": meta.get(metadata_source_index, "") or "",
+                    "url": url,
                 }
             )
         return docs
