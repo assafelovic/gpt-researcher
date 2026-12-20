@@ -57,7 +57,6 @@ class ContextManager:
             query,
             pages,
             self.researcher.cfg,
-            max_results=10,
             prompt_family=self.researcher.prompt_family,
             cost_callback=self.researcher.add_costs,
             embeddings=lambda: self.researcher.memory.get_embeddings(),
