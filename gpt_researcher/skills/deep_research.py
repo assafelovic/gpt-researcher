@@ -461,10 +461,22 @@ Return ONLY a JSON object using this exact schema:
                         on_progress(progress)
 
                     from .. import GPTResearcher
+                    parent = self.researcher
+                    # Only this source reads from the store. Passing it for the
+                    # others would load the same documents once per query.
+                    uses_vector_store = (
+                        parent.report_source == ReportSource.LangChainVectorStore.value
+                        and parent.vector_store is not None
+                    )
                     researcher = GPTResearcher(
                         query=serp_query['query'],
                         report_type=ReportType.ResearchReport.value,
-                        report_source=ReportSource.Web.value,
+                        report_source=parent.report_source,
+                        document_urls=parent.document_urls,
+                        documents=parent.documents,
+                        # The parent holds a wrapper and the child adds its own.
+                        vector_store=parent.vector_store.vector_store if uses_vector_store else None,
+                        vector_store_filter=parent.vector_store_filter,
                         tone=self.tone,
                         websocket=self.websocket,
                         config_path=self.config_path,
