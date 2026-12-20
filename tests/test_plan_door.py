@@ -1490,3 +1490,56 @@ def test_overflow_above_soft_cap_picks_least_loaded_seat_and_releases_on_error()
                 future.result()
 
     assert [row["inFlight"] for row in door.accounts()["accounts"]] == [0, 0]
+
+
+def test_sticky_prefix_affinity_routes_same_long_prompt_to_same_seat_and_overflows_cleanly():
+    pool = FakePool(["seat-1", "seat-2", "seat-3", "seat-4"])
+    seen_tokens: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_tokens.append(request.headers["Authorization"])
+        return httpx.Response(200, text=finished("ok"))
+
+    door = PlanDoor(
+        pool_loader=lambda: pool,
+        client_factory=lambda: httpx.Client(transport=httpx.MockTransport(handler)),
+        headers_for=lambda token: {"Authorization": f"Bearer {token}"},
+        to_input=plain_input,
+        clamp_effort=lambda effort, _slug: effort,
+        clock=lambda: 0.0,
+        max_inflight_per_seat=2,
+    )
+
+    long_prefix = "You are Victoria, HLT operations lead. " + ("Context block detail. " * 40)
+    body_a = {
+        "model": "openai/gpt-6.3-astra",
+        "messages": [
+            {"role": "system", "content": long_prefix},
+            {"role": "user", "content": "Check fleet health."},
+        ],
+    }
+    body_explicit = {
+        "model": "openai/gpt-6.3-astra",
+        "prompt_cache_key": "briefing:static:sha256:abc123",
+        "messages": [{"role": "user", "content": "Draft note."}],
+    }
+
+    for _ in range(3):
+        assert door.complete(body_a)["choices"][0]["message"]["content"] == "ok"
+    assert len(set(seen_tokens)) == 1
+
+    seen_tokens.clear()
+    for _ in range(3):
+        assert door.complete(body_explicit)["choices"][0]["message"]["content"] == "ok"
+    assert len(set(seen_tokens)) == 1
+
+    # Explicit prompt_cache_key selects a deterministic slot and falls over cleanly when that seat is at cap.
+    sticky_token = seen_tokens[0]
+    sticky_id = sticky_token.replace("Bearer token-", "")
+    door._acquire_seat(sticky_id)
+    door._acquire_seat(sticky_id)
+    seen_tokens.clear()
+    assert door.complete(body_explicit)["choices"][0]["message"]["content"] == "ok"
+    assert seen_tokens[0] != sticky_token
+    door._release_seat(sticky_id)
+    door._release_seat(sticky_id)

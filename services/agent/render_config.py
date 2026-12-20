@@ -851,6 +851,9 @@ def build_config(
             # Otherwise one person's thread writes durable facts for everyone.
             "write_approval": True,
         },
+        # Prevent unreviewed auto-skill creation from silently drifting shared
+        # workflows (KAT-1305); reusable skills belong in Katailyst's Library.
+        "skills": {"write_approval": True},
         "privacy": {"redact_pii": True},
         "security": {"allow_lazy_installs": False},
         # Managed fleet learning belongs in K2. Upstream's automatic background

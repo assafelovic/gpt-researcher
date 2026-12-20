@@ -296,3 +296,39 @@ def test_delivery_specialist_profile_enforces_zero_raw_key_and_three_bounded_hel
         "stuck-filing-investigator",
         "receipt-auditor",
     ]
+
+
+def test_hostinger_box_kit_cgroup_caps_staggered_crons_and_skills_write_approval():
+    compose = yaml.safe_load((KIT_DIR / "docker-compose.yml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    for name in ("main-agent", "helper-1", "helper-2"):
+        svc = services[name]
+        assert svc["pids_limit"] == 256
+        assert "1800m" in str(svc["mem_limit"])
+        assert "1.5" in str(svc["cpus"])
+    offsets = [str(services[name]["environment"]["HLT_CRON_OFFSET_MIN"]) for name in ("main-agent", "helper-1", "helper-2")]
+    assert len(set(offsets)) == 3
+
+    render_config = _load_module("render_config_kat1305", AGENT_DIR / "render_config.py")
+    cfg = render_config.build_config({"HLT_AGENT_REF": "agent:victoria"})
+    assert cfg["memory"]["write_approval"] is True
+    assert cfg["skills"]["write_approval"] is True
+
+
+def test_heartbeat_host_metrics_detect_memory_swap_cpu_steal_and_oom_kills():
+    hb = _load_module("hostinger_heartbeat_metrics", KIT_DIR / "heartbeat.py")
+    parsed = hb.parse_meminfo(
+        "MemTotal:       8000000 kB\n"
+        "MemAvailable:   1600000 kB\n"
+        "SwapTotal:      2000000 kB\n"
+        "SwapFree:       1000000 kB\n"
+    )
+    assert parsed == {"mem_used_pct": 80.0, "swap_used_pct": 50.0}
+    assert hb.parse_cpu_steal_pct("cpu  100 0 100 700 0 0 0 100 0 0\n") == 10.0
+    assert hb.count_oom_kills("normal\nOut of memory: Killed process 123 (python)\noom-kill:constraint\n") == 2
+
+    healthy_health = {"reachable": True, "status": "ok", "mode": "missions_gateway"}
+    assert hb.resolve_status(healthy_health, ["hlt-main-agent"], {"mem_used_pct": 72.0, "swap_used_pct": 5.0, "cpu_steal_pct": 2.0, "oom_kills": 0})[0] == "healthy"
+    assert hb.resolve_status(healthy_health, ["hlt-main-agent"], {"mem_used_pct": 92.5, "swap_used_pct": 0.0, "cpu_steal_pct": 1.0, "oom_kills": 0}) == ("degraded", "host_memory_pressure:92.5%")
+    assert hb.resolve_status(healthy_health, ["hlt-main-agent"], {"mem_used_pct": 65.0, "swap_used_pct": 40.0, "cpu_steal_pct": 1.0, "oom_kills": 0}) == ("degraded", "host_swap_thrash:40.0%")
+    assert hb.resolve_status(healthy_health, ["hlt-main-agent"], {"mem_used_pct": 65.0, "swap_used_pct": 0.0, "cpu_steal_pct": 1.0, "oom_kills": 1}) == ("degraded", "host_oom_kills:1")

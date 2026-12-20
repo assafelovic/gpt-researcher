@@ -7,6 +7,11 @@ x-agent-common: &agent-common
   image: ${HLT_AGENT_IMAGE:-ghcr.io/awhitter/hlt-hermes-agent:latest}
   restart: unless-stopped
   init: true
+  # Bounded cgroup caps protect shared KVM 2 / KVM 4 hosts from silent OOMKills
+  # and fork storms (KAT-1305: max 2-3 containers on KVM 2, 4-5 on KVM 4).
+  mem_limit: ${HLT_AGENT_MEM_LIMIT:-1800m}
+  pids_limit: 256
+  cpus: ${HLT_AGENT_CPUS:-1.5}
   logging:
     driver: json-file
     options:
@@ -27,6 +32,7 @@ services:
       OPENCLAW_HQ_HOOK_TOKEN: ${MAIN_HOOK_TOKEN}
       HLT_PLAN_DOOR_TOKEN: ${HLT_PLAN_DOOR_TOKEN}
       HLT_AGENT_PUBLIC_ORIGIN: https://${BOX_DOMAIN}
+      HLT_CRON_OFFSET_MIN: ${MAIN_CRON_OFFSET_MIN:-3}
       PORT: "8080"
     ports:
       - "127.0.0.1:8080:8080"
@@ -46,6 +52,7 @@ services:
       KATAILYST2_MCP_TOKEN: ${HELPER1_K2_MCP_TOKEN}
       OPENCLAW_HQ_HOOK_TOKEN: ${HELPER1_HOOK_TOKEN}
       HLT_PLAN_DOOR_TOKEN: ${HLT_PLAN_DOOR_TOKEN}
+      HLT_CRON_OFFSET_MIN: ${HELPER1_CRON_OFFSET_MIN:-17}
       PORT: "8081"
     ports:
       - "127.0.0.1:8081:8081"
@@ -65,6 +72,7 @@ services:
       KATAILYST2_MCP_TOKEN: ${HELPER2_K2_MCP_TOKEN}
       OPENCLAW_HQ_HOOK_TOKEN: ${HELPER2_HOOK_TOKEN}
       HLT_PLAN_DOOR_TOKEN: ${HLT_PLAN_DOOR_TOKEN}
+      HLT_CRON_OFFSET_MIN: ${HELPER2_CRON_OFFSET_MIN:-31}
       PORT: "8082"
     ports:
       - "127.0.0.1:8082:8082"

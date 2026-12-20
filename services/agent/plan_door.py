@@ -15,6 +15,7 @@ the message text never reaches a log. A stream request is answered when the plan
 stream of chunks, so a failure is always a status code Katailyst can fall back on, never a cut stream.
 """
 
+import hashlib
 import hmac
 import json
 import logging
@@ -828,14 +829,29 @@ class PlanDoor:
             else:
                 self._inflight_by_seat[entry_id] = remaining
 
+    @staticmethod
+    def _affinity_key(request: Mapping[str, Any], raw_body: Mapping[str, Any] | None = None) -> str | None:
+        """Derive a stable cache-affinity key from an explicit prompt_cache_key or long static instructions."""
+        if raw_body is not None:
+            explicit = raw_body.get("prompt_cache_key")
+            if isinstance(explicit, str) and explicit.strip():
+                return explicit.strip()
+        instructions = request.get("instructions")
+        if isinstance(instructions, str):
+            trimmed = instructions.strip()
+            if trimmed and trimmed != DEFAULT_INSTRUCTIONS and len(trimmed) >= 512:
+                return trimmed
+        return None
+
     def _select_and_acquire_seat(
         self,
         candidates: list[Any],
         *,
         tried: set[str],
         model_slug: str,
+        affinity_key: str | None = None,
     ) -> tuple[Any | None, bool, bool]:
-        """Pick and reserve a ready seat: fill-first below the soft cap, least-loaded overflow above it."""
+        """Pick and reserve a ready seat: sticky prefix-cache seat below cap when affinity_key is set, else fill-first/least-loaded."""
         skipped_for_model = False
         skipped_degraded = False
         eligible: list[Any] = []
@@ -853,13 +869,18 @@ class PlanDoor:
         if not eligible:
             return None, skipped_for_model, skipped_degraded
         cap = self.max_inflight_per_seat()
+        ordered = eligible
+        if affinity_key and len(eligible) > 1:
+            digest = hashlib.sha256(affinity_key.encode("utf-8")).digest()
+            slot = int.from_bytes(digest[:4], "big") % len(eligible)
+            ordered = eligible[slot:] + eligible[:slot]
         with self._inflight_lock:
             chosen = next(
-                (item for item in eligible if self._inflight_by_seat.get(item.id, 0) < cap),
+                (item for item in ordered if self._inflight_by_seat.get(item.id, 0) < cap),
                 None,
             )
             if chosen is None:
-                chosen = min(eligible, key=lambda item: self._inflight_by_seat.get(item.id, 0))
+                chosen = min(ordered, key=lambda item: self._inflight_by_seat.get(item.id, 0))
             self._inflight_by_seat[chosen.id] = self._inflight_by_seat.get(chosen.id, 0) + 1
         return chosen, skipped_for_model, skipped_degraded
 
@@ -951,7 +972,13 @@ class PlanDoor:
         current = next((item for item in pool.entries() if item.id == entry_id), None)
         return current is not None and getattr(current, "last_status", None) != "dead"
 
-    def _execute_responses(self, request: Mapping[str, Any], *, single_attempt: bool = False) -> dict[str, Any]:
+    def _execute_responses(
+        self,
+        request: Mapping[str, Any],
+        *,
+        single_attempt: bool = False,
+        affinity_key: str | None = None,
+    ) -> dict[str, Any]:
         model_slug = str(request["model"])
         pool = self._pool_loader()
         ft_timeout = self.first_token_timeout_seconds()
@@ -974,6 +1001,7 @@ class PlanDoor:
                         self._ready_entries(pool),
                         tried=tried,
                         model_slug=model_slug,
+                        affinity_key=affinity_key,
                     )
                     skipped_for_model = skipped_for_model or iter_skipped_model
                     skipped_degraded = skipped_degraded or iter_skipped_degraded
@@ -1105,7 +1133,8 @@ class PlanDoor:
     def complete(self, body: Mapping[str, Any], *, single_attempt: bool = False) -> dict[str, Any]:
         request = responses_request(body, to_input=self._to_input, clamp_effort=self._clamp_effort)
         requested = str(body.get("model"))
-        finished = self._execute_responses(request, single_attempt=single_attempt)
+        affinity = self._affinity_key(request, body)
+        finished = self._execute_responses(request, single_attempt=single_attempt, affinity_key=affinity)
         return chat_completion(finished, requested)
 
     def complete_single_attempt(self, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -1121,7 +1150,8 @@ class PlanDoor:
     def complete_responses(self, body: Mapping[str, Any]) -> dict[str, Any]:
         request = responses_passthrough_request(body, clamp_effort=self._clamp_effort)
         requested = str(body.get("model"))
-        finished = self._execute_responses(request)
+        affinity = self._affinity_key(request, body)
+        finished = self._execute_responses(request, affinity_key=affinity)
         return {
             **finished,
             "object": str(finished.get("object") or "response"),

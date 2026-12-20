@@ -22,6 +22,95 @@ from typing import Any
 DEFAULT_ENV_FILE = Path("/etc/hlt/heartbeat.env")
 DEFAULT_MCP_URL = "https://katailyst.com/api/mcp"
 DEFAULT_HEALTH_URL = "http://127.0.0.1:8080/health"
+MEM_DEGRADED_PCT = 90.0
+SWAP_DEGRADED_PCT = 35.0
+CPU_STEAL_DEGRADED_PCT = 25.0
+
+
+def parse_meminfo(raw: str) -> dict[str, float | None]:
+    """Parse Linux /proc/meminfo into memory and swap usage percentages."""
+    kb: dict[str, int] = {}
+    for line in raw.splitlines():
+        if ":" not in line:
+            continue
+        key, _, rest = line.partition(":")
+        parts = rest.strip().split()
+        if parts and parts[0].isdigit():
+            kb[key.strip()] = int(parts[0])
+    mem_total = kb.get("MemTotal", 0)
+    mem_avail = kb.get("MemAvailable", kb.get("MemFree", 0))
+    swap_total = kb.get("SwapTotal", 0)
+    swap_free = kb.get("SwapFree", 0)
+    mem_used_pct = (
+        round(((mem_total - mem_avail) / mem_total) * 100.0, 1)
+        if mem_total > 0
+        else None
+    )
+    swap_used_pct = (
+        round(((swap_total - swap_free) / swap_total) * 100.0, 1)
+        if swap_total > 0
+        else 0.0
+    )
+    return {"mem_used_pct": mem_used_pct, "swap_used_pct": swap_used_pct}
+
+
+def parse_cpu_steal_pct(raw: str) -> float | None:
+    """Compute cumulative CPU steal share from the first aggregate `cpu ` line in /proc/stat."""
+    for line in raw.splitlines():
+        if line.startswith("cpu "):
+            parts = line.split()[1:]
+            if len(parts) >= 8 and all(p.isdigit() for p in parts[:8]):
+                nums = [int(p) for p in parts]
+                total = sum(nums)
+                steal = nums[7]
+                return round((steal / total) * 100.0, 2) if total > 0 else 0.0
+            break
+    return None
+
+
+def count_oom_kills(dmesg_output: str) -> int:
+    """Count kernel OOM killer events present in dmesg output."""
+    count = 0
+    for line in dmesg_output.splitlines():
+        lowered = line.lower()
+        if "out of memory: killed process" in lowered or "oom-kill" in lowered:
+            count += 1
+    return count
+
+
+def collect_host_metrics(
+    *,
+    meminfo_path: Path = Path("/proc/meminfo"),
+    stat_path: Path = Path("/proc/stat"),
+) -> dict[str, Any]:
+    """Read Linux host RAM, swap, CPU steal, and OOM-kill counts (fail-soft off Linux)."""
+    metrics: dict[str, Any] = {
+        "mem_used_pct": None,
+        "swap_used_pct": None,
+        "cpu_steal_pct": None,
+        "oom_kills": 0,
+    }
+    try:
+        if meminfo_path.is_file():
+            metrics.update(parse_meminfo(meminfo_path.read_text(encoding="utf-8", errors="ignore")))
+    except OSError:
+        pass
+    try:
+        if stat_path.is_file():
+            metrics["cpu_steal_pct"] = parse_cpu_steal_pct(stat_path.read_text(encoding="utf-8", errors="ignore"))
+    except OSError:
+        pass
+    try:
+        out = subprocess.check_output(
+            ["dmesg", "--ctime"],
+            stderr=subprocess.DEVNULL,
+            text=True,
+            timeout=5,
+        )
+        metrics["oom_kills"] = count_oom_kills(out)
+    except Exception:
+        metrics["oom_kills"] = 0
+    return metrics
 
 
 def load_env_file(path: Path = DEFAULT_ENV_FILE) -> dict[str, str]:
@@ -72,7 +161,24 @@ def running_containers() -> list[str]:
         return []
 
 
-def resolve_status(health: dict[str, Any], containers: list[str]) -> tuple[str, str]:
+def resolve_status(
+    health: dict[str, Any],
+    containers: list[str],
+    metrics: dict[str, Any] | None = None,
+) -> tuple[str, str]:
+    if metrics:
+        oom_kills = int(metrics.get("oom_kills") or 0)
+        mem_pct = metrics.get("mem_used_pct")
+        swap_pct = metrics.get("swap_used_pct")
+        steal_pct = metrics.get("cpu_steal_pct")
+        if oom_kills > 0:
+            return "degraded", f"host_oom_kills:{oom_kills}"
+        if isinstance(mem_pct, (int, float)) and mem_pct >= MEM_DEGRADED_PCT:
+            return "degraded", f"host_memory_pressure:{mem_pct}%"
+        if isinstance(swap_pct, (int, float)) and swap_pct >= SWAP_DEGRADED_PCT:
+            return "degraded", f"host_swap_thrash:{swap_pct}%"
+        if isinstance(steal_pct, (int, float)) and steal_pct >= CPU_STEAL_DEGRADED_PCT:
+            return "degraded", f"host_cpu_steal:{steal_pct}%"
     if health.get("reachable") and health.get("status") in {"ok", "healthy"}:
         return "healthy", str(health.get("mode") or "health_ok")
     if not health.get("reachable") and any("hermes" in name.lower() for name in containers):
@@ -85,8 +191,9 @@ def build_heartbeat_payload(
     system_code: str,
     health: dict[str, Any],
     containers: list[str],
+    metrics: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    status, _reason = resolve_status(health, containers)
+    status, _reason = resolve_status(health, containers, metrics)
     return {
         "jsonrpc": "2.0",
         "id": 1,
@@ -180,8 +287,11 @@ def main() -> int:
     health_url = (env.get("HLT_HEALTH_URL") or DEFAULT_HEALTH_URL).strip()
     health = probe_local_health(health_url)
     containers = running_containers()
-    status, reason = resolve_status(health, containers)
-    payload = build_heartbeat_payload(system_code=code, health=health, containers=containers)
+    metrics = collect_host_metrics()
+    status, reason = resolve_status(health, containers, metrics)
+    payload = build_heartbeat_payload(
+        system_code=code, health=health, containers=containers, metrics=metrics
+    )
 
     out: dict[str, Any] = {
         "code": code,
@@ -189,6 +299,7 @@ def main() -> int:
         "status": status,
         "check": reason,
         "containers": len(containers),
+        "metrics": metrics,
         "mode": "dry_run" if cli_args.dry_run else "send",
     }
     if cli_args.dry_run:
