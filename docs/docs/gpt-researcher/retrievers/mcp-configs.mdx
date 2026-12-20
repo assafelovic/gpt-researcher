@@ -333,6 +333,32 @@ researcher = GPTResearcher(
 
 Set `MCP_TOKEN` in the process environment and replace the placeholder URL with your server's Streamable HTTP endpoint. Header values are passed literally: `$MCP_TOKEN` and `${MCP_TOKEN}` are not expanded automatically. Keep real tokens out of source files and logs.
 
+### Public Streamable HTTP (No Auth)
+
+Public, read-only Streamable HTTP MCP servers require only `name` and `connection_url`—no `connection_headers` or `env` credentials are needed. For example, to query public health guides, WHO Asia-Pacific clinical methodologies, or medical directory data with [Health Vietnam](https://github.com/healthvietnam/healthvietnam.com):
+
+```python
+import os
+from gpt_researcher import GPTResearcher
+
+os.environ["RETRIEVER"] = "mcp"
+
+researcher = GPTResearcher(
+    query="Summarize WHO Asia-Pacific BMI classification cutoffs and metabolic screening methodology",
+    mcp_configs=[
+        {
+            "name": "healthvietnam",
+            "connection_url": "https://healthvietnam.com/mcp",
+        }
+    ],
+)
+
+context = await researcher.conduct_research()
+report = await researcher.write_report()
+```
+
+Always keep personally identifiable health information (PHI) out of queries sent to public remote MCP endpoints.
+
 ## Combining MCP with Web Search
 
 MCP works seamlessly alongside traditional web search for comprehensive research:
