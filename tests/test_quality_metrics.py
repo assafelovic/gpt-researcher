@@ -365,6 +365,22 @@ class TestUnsupportedClaim(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["unsupported_count"], 1)
         self.assertNotIn("error", result)
 
+    async def test_invalid_verdict_does_not_corrupt_other_claims(self):
+        sample = EvalSample(query="question", report="report", context="source context")
+        claims = ["Valid claim", "Invalid claim"]
+        for score in ("NaN", float("inf"), 2, True, None):
+            with self.subTest(score=score):
+                scored = self._scored([
+                    ("Valid claim", "supported", 1.0),
+                    ("Invalid claim", "inferred", score),
+                ])
+                result = await UnsupportedClaimMetric().measure(sample, _mock_unsupported(claims, scored))
+                self.assertEqual(result.score, 0.5)
+                self.assertEqual(result.breakdown["supported_count"], 1)
+                self.assertEqual(result.breakdown["unsupported_count"], 1)
+                self.assertEqual(result.breakdown["breakdown"][1]["reason"], "verification failed")
+                json.dumps(result.breakdown, allow_nan=False)
+
 
 # ---------------------------------------------------------------------------
 # 6. evaluate_report  (orchestration shared by run_eval + benchmark)
