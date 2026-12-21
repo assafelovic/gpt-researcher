@@ -25,6 +25,7 @@ from langchain_classic.retrievers.document_compressors import (
     EmbeddingsFilter,
 )
 from langchain_core.documents import Document
+from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from ..memory.embeddings import OPENAI_EMBEDDING_MODEL
@@ -51,8 +52,8 @@ def embedding_timeout() -> float:
     return timeout
 
 
-async def _invoke_with_timeout(retriever, query: str, **kwargs) -> list[Document]:
-    """Run a compression retriever in a thread, bounded by ``EMBEDDING_TIMEOUT``.
+async def _invoke_with_timeout(retriever, query: str, *, use_async=False, **kwargs) -> list[Document]:
+    """Run a compression retriever bounded by ``EMBEDDING_TIMEOUT``.
 
     Raises:
         TimeoutError: The embedding provider did not finish in time.
@@ -61,6 +62,8 @@ async def _invoke_with_timeout(retriever, query: str, **kwargs) -> list[Document
     deadline = asyncio.timeout(timeout or None)
     try:
         async with deadline:
+            if use_async:
+                return await retriever.ainvoke(query, **kwargs)
             # A thread cannot be interrupted: on timeout the run moves on and the
             # stalled embedding request finishes in the background. :-)
             return await asyncio.to_thread(retriever.invoke, query, **kwargs)
@@ -240,6 +243,45 @@ class ContextCompressor:
         return self.prompt_family.pretty_print_docs(relevant_docs, max_results)
 
 
+class WrittenSectionCache:
+    """Document vectors for one report, after splitting and before ranking."""
+
+    def __init__(self):
+        self.vectors: dict[str, list[float]] = {}
+        self.lock = asyncio.Lock()
+
+
+class _SectionEmbeddings(Embeddings):
+    def __init__(self, provider, cache, cost_callback):
+        self.provider = provider
+        self.cache = cache
+        self.cost_callback = cost_callback
+
+    def embed_query(self, text):
+        return self.provider.embed_query(text)
+
+    def embed_documents(self, texts):
+        return self.provider.embed_documents(texts)
+
+    async def aembed_documents(self, texts):
+        # The title queries fan out concurrently. Only serialize the cache
+        # fill, so each query still embeds and ranks independently.
+        async with self.cache.lock:
+            vectors = self.cache.vectors
+            missing = list(dict.fromkeys(text for text in texts if text not in vectors))
+            if missing:
+                if self.cost_callback is not None:
+                    self.cost_callback(estimate_embedding_cost(model=OPENAI_EMBEDDING_MODEL, docs=missing))
+                batch = await super().aembed_documents(missing)
+                # An incomplete response must not poison later queries.
+                additions = dict(zip(missing, batch, strict=True))
+                width = len(next(iter(vectors.values()), additions[missing[0]]))
+                if not width or any(len(row) != width for row in additions.values()):
+                    raise ValueError("Invalid written-section embedding dimensions")
+                vectors.update(additions)
+            return [vectors[text] for text in texts]
+
+
 class WrittenContentCompressor:
     """Compresses previously written content sections.
 
@@ -253,28 +295,33 @@ class WrittenContentCompressor:
         similarity_threshold: Minimum similarity score for inclusion.
     """
 
-    def __init__(self, documents, embeddings, similarity_threshold: float, **kwargs):
+    def __init__(self, documents, embeddings, similarity_threshold: float, *, section_cache=None, **kwargs):
         """Initialize the WrittenContentCompressor.
 
         Args:
             documents: List of written content sections.
             embeddings: Embedding model instance.
             similarity_threshold: Minimum similarity score for inclusion.
+            section_cache: Shared document vectors for this report's title queries.
             **kwargs: Additional keyword arguments.
         """
         self.documents = documents
         self.kwargs = kwargs
         self.embeddings = embeddings
+        self.section_cache = section_cache
         self.similarity_threshold = similarity_threshold
 
-    def __get_contextual_retriever(self):
+    def __get_contextual_retriever(self, cost_callback):
         """Build the contextual compression retriever for sections.
 
         Returns:
             A ContextualCompressionRetriever configured for section retrieval.
         """
         splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=100)
-        relevance_filter = EmbeddingsFilter(embeddings=self.embeddings,
+        embeddings = self.embeddings
+        if self.section_cache is not None:
+            embeddings = _SectionEmbeddings(embeddings, self.section_cache, cost_callback)
+        relevance_filter = EmbeddingsFilter(embeddings=embeddings,
                                             similarity_threshold=self.similarity_threshold)
         pipeline_compressor = DocumentCompressorPipeline(
             transformers=[splitter, relevance_filter]
@@ -310,8 +357,10 @@ class WrittenContentCompressor:
         Returns:
             List of formatted section strings.
         """
-        compressed_docs = self.__get_contextual_retriever()
-        if cost_callback:
+        compressed_docs = self.__get_contextual_retriever(cost_callback)
+        if self.section_cache is None and cost_callback:
             cost_callback(estimate_embedding_cost(model=OPENAI_EMBEDDING_MODEL, docs=self.documents))
-        relevant_docs = await _invoke_with_timeout(compressed_docs, query, **self.kwargs)
+        relevant_docs = await _invoke_with_timeout(
+            compressed_docs, query, use_async=self.section_cache is not None, **self.kwargs
+        )
         return self.__pretty_docs_list(relevant_docs, max_results)

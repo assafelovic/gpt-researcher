@@ -5,6 +5,7 @@ from typing import List, Dict, Set, Optional, Any
 from fastapi import WebSocket
 
 from gpt_researcher import GPTResearcher
+from gpt_researcher.context.compression import WrittenSectionCache
 
 
 class DetailedReport:
@@ -129,8 +130,21 @@ class DetailedReport:
                 raise
             raise
 
+        # Each writer is a different researcher, but sees the same growing
+        # collection of sections. Keep vectors local to this report and model.
+        section_cache = None
+        previous_model = None
         for subtopic, (subtopic_assistant, draft_section_titles) in zip(subtopics, researched):
-            result = await self._write_subtopic_report(subtopic, subtopic_assistant, draft_section_titles)
+            cfg = subtopic_assistant.cfg
+            model = (cfg.embedding_provider, cfg.embedding_model, cfg.embedding_kwargs)
+            if model != previous_model:
+                section_cache = WrittenSectionCache()
+                previous_model = model
+            subtopic_assistant.context_manager.written_section_cache = section_cache
+            try:
+                result = await self._write_subtopic_report(subtopic, subtopic_assistant, draft_section_titles)
+            finally:
+                subtopic_assistant.context_manager.written_section_cache = None
             if result["report"]:
                 subtopic_reports.append(result)
                 subtopics_report_body += f"\n\n\n{result['report']}"

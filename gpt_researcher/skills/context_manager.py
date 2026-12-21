@@ -9,7 +9,7 @@ import logging
 from typing import Dict, List, Optional
 
 from ..actions.utils import stream_output
-from ..context.compression import VectorstoreCompressor, WrittenContentCompressor
+from ..context.compression import VectorstoreCompressor, WrittenContentCompressor, WrittenSectionCache
 from ..context.lexical import rank_written_sections
 from ..context.select import select_context
 
@@ -34,6 +34,7 @@ class ContextManager:
             researcher: The GPTResearcher instance that owns this manager.
         """
         self.researcher = researcher
+        self.written_section_cache: Optional[WrittenSectionCache] = None
 
     async def get_similar_content_by_query(self, query: str, pages: list) -> str:
         """Get similar content from pages based on the query.
@@ -108,10 +109,13 @@ class ContextManager:
             List of relevant written content strings.
         """
         all_queries = [current_subtopic] + draft_section_titles
+        section_cache = self.written_section_cache or WrittenSectionCache()
 
         async def process_query(query: str) -> List[str]:
             try:
-                return await self.__get_similar_written_contents_by_query(query, written_contents, **self.researcher.kwargs)
+                return await self.__get_similar_written_contents_by_query(
+                    query, written_contents, section_cache=section_cache, **self.researcher.kwargs
+                )
             except Exception as e:
                 # One failing query (e.g. a transient embeddings error) must not
                 # abort its siblings or the report write; fall back to the same
@@ -134,13 +138,16 @@ class ContextManager:
         query: str,
         written_contents: List[Dict],
         similarity_threshold: float = 0.5,
-        max_results: int = 10
+        max_results: int = 10,
+        *,
+        section_cache: WrittenSectionCache,
     ) -> List[str]:
         """Get similar written contents for a single query.
 
         Args:
             query: The query to find similar content for.
             written_contents: List of written content dictionaries.
+            section_cache: Shared document vectors for this batch of queries.
             similarity_threshold: Minimum similarity score threshold.
             max_results: Maximum number of results to return.
 
@@ -166,6 +173,7 @@ class ContextManager:
         written_content_compressor = WrittenContentCompressor(
             documents=written_contents,
             embeddings=embeddings,
+            section_cache=section_cache,
             similarity_threshold=similarity_threshold,
             **self.researcher.kwargs
         )
