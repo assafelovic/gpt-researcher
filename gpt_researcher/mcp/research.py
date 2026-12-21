@@ -77,6 +77,11 @@ class MCPResearchSkill:
             # Invoke LLM with tools
             logger.info("LLM researching with bound tools...")
             response = await llm_with_tools.ainvoke(messages)
+            self._record_llm_cost(
+                messages=messages,
+                response=response,
+                provider_kwargs=provider_kwargs,
+            )
             
             # Process tool calls and results
             research_results = []
@@ -154,6 +159,43 @@ class MCPResearchSkill:
         except Exception as e:
             logger.error(f"Error in LLM research with tools: {e}")
             return []
+
+    def _record_llm_cost(
+        self,
+        messages: list[dict[str, Any]],
+        response: Any,
+        provider_kwargs: dict[str, Any],
+    ) -> None:
+        """Record cost for a tool-bound LLM invocation when a researcher callback is available."""
+        cost_callback = (
+            self.researcher.add_costs
+            if self.researcher is not None and callable(getattr(self.researcher, "add_costs", None))
+            else None
+        )
+        if cost_callback is None:
+            return
+
+        from ..utils.costs import calculate_llm_cost
+
+        content = getattr(response, "content", None)
+        if isinstance(content, str):
+            output_content = content
+        elif content:
+            output_content = str(content)
+        else:
+            tool_calls = getattr(response, "tool_calls", None)
+            output_content = str(tool_calls) if tool_calls else ""
+
+        llm_cost = calculate_llm_cost(
+            llm_provider=self.cfg.strategic_llm_provider,
+            model=self.cfg.strategic_llm_model,
+            input_content=str(messages),
+            output_content=output_content,
+            response_metadata=getattr(response, "response_metadata", None),
+            usage_metadata=getattr(response, "usage_metadata", None),
+            request_options=provider_kwargs,
+        )
+        cost_callback(llm_cost)
 
     def _process_tool_result(self, tool_name: str, result: Any) -> List[Dict[str, str]]:
         """
