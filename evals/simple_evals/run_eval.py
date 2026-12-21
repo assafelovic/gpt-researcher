@@ -156,6 +156,10 @@ async def main(num_examples: int):
             successful = len([r for r in results if 'error' not in r])
             print(f"Successful queries: {successful}")
             print(f"Failed queries: {len(evaluator.examples) - successful}")
+            aggregate_metrics = {
+                "successful": successful,
+                "failed": len(evaluator.examples) - successful,
+            }
             
             if successful > 0:
                 # Count the different grades
@@ -212,34 +216,32 @@ async def main(num_examples: int):
                 print(f"Average cost per query: ${total_cost/successful:.4f}")
                 print(f"Latency — avg: {avg_latency:.1f}s  p50: {p50_latency:.1f}s  p95: {p95_latency:.1f}s")
 
-                # Write structured JSON log
-                run_metadata = {
+                aggregate_metrics.update(
+                    metrics,
+                    total_cost=round(total_cost, 6),
+                    avg_cost_per_query=round(total_cost / successful, 6),
+                    avg_latency_seconds=round(avg_latency, 2),
+                    p50_latency_seconds=round(p50_latency, 2),
+                    p95_latency_seconds=round(p95_latency, 2),
+                )
+
+            log_record = {
+                "run_metadata": {
                     "timestamp": run_timestamp,
                     "git_commit": get_git_commit(),
                     "grader_model": GRADER_MODEL_NAME,
                     "researcher_model": os.getenv("SMART_LLM", "openai:gpt-4.1"),
                     "num_examples": num_examples,
                     "total_duration_seconds": round(time.perf_counter() - run_start, 2),
-                }
-                log_record = {
-                    "run_metadata": run_metadata,
-                    "aggregate_metrics": {
-                        **metrics,
-                        "total_cost": round(total_cost, 6),
-                        "avg_cost_per_query": round(total_cost / successful, 6),
-                        "avg_latency_seconds": round(avg_latency, 2),
-                        "p50_latency_seconds": round(p50_latency, 2),
-                        "p95_latency_seconds": round(p95_latency, 2),
-                        "successful": successful,
-                        "failed": len(evaluator.examples) - successful,
-                    },
-                    "results": [r for r in results],
-                }
-                LOGS_DIR.mkdir(exist_ok=True)
-                log_filename = LOGS_DIR / f"eval_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}_n{num_examples}.jsonl"
-                with open(log_filename, "w", encoding="utf-8") as f:
-                    f.write(json.dumps(log_record) + "\n")
-                print(f"\nStructured log saved → {log_filename}")
+                },
+                "aggregate_metrics": aggregate_metrics,
+                "results": results,
+            }
+            LOGS_DIR.mkdir(exist_ok=True)
+            log_filename = LOGS_DIR / f"eval_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}_n{num_examples}.jsonl"
+            with open(log_filename, "w", encoding="utf-8") as f:
+                f.write(json.dumps(log_record) + "\n")
+            print(f"\nStructured log saved → {log_filename}")
 
     except Exception as e:
         print(f"Fatal error in main: {str(e)}")
