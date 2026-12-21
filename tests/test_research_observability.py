@@ -44,6 +44,55 @@ async def test_observer_accepts_sync_async_and_object_handlers():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_callable_observer_with_inactive_on_event_still_receives_events(
+    asynchronous,
+):
+    events = []
+
+    if asynchronous:
+        class Tracker:
+            def __init__(self, on_event=None):
+                self.on_event = on_event
+
+            async def __call__(self, event, **fields):
+                events.append((event, fields))
+    else:
+        class Tracker:
+            def __init__(self, on_event=None):
+                self.on_event = on_event
+
+            def __call__(self, event, **fields):
+                events.append((event, fields))
+
+    await emit_research_event(
+        Tracker(), "candidate_discovered", url="https://example.test"
+    )
+
+    assert events == [
+        ("candidate_discovered", {"url": "https://example.test"})
+    ]
+
+
+@pytest.mark.asyncio
+async def test_valid_on_event_keeps_priority_over_callable_observer():
+    events = []
+
+    class Tracker:
+        def __init__(self):
+            self.on_event = lambda event, **fields: events.append(
+                ("on_event", event)
+            )
+
+        def __call__(self, event, **fields):
+            events.append(("call", event))
+
+    await emit_research_event(Tracker(), "query_planned", position=1)
+
+    assert events == [("on_event", "query_planned")]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("observer", [None, lambda *args, **kwargs: None])
 async def test_observer_noop_and_success_return_none(observer):
     assert await emit_research_event(observer, "query_planned", position=1) is None
