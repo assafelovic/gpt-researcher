@@ -10,6 +10,32 @@ from typing import List, Dict, Any
 logger = logging.getLogger(__name__)
 
 
+def _analysis_text(response) -> str:
+    """Extract plain text from a LangChain response.
+
+    Anthropic, OpenAI Responses and Gemini adapters can expose ``content``
+    as a list of structured blocks (text, tool_use, function_call, ...)
+    instead of a string. Only the text blocks are analysis; tool-call
+    metadata must not be stored as a research result, and a tool-only
+    response yields an empty string.
+    """
+    content = getattr(response, "content", None)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") in ("text", "output_text"):
+                text = block.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+        return "\n".join(parts)
+    text = getattr(response, "text", None)
+    return text if isinstance(text, str) else ""
+
+
 class MCPResearchSkill:
     """
     Handles research execution using selected MCP tools.
@@ -134,17 +160,22 @@ class MCPResearchSkill:
                         logger.error(f"Error executing tool {tool_name}: {e}")
                         continue
                         
-            # Also include the LLM's own analysis/response as a result
-            if hasattr(response, 'content') and response.content:
+            # Also include the LLM's own analysis/response as a result.
+            # Structured content blocks must be reduced to their text first:
+            # storing the raw list makes context aggregation fail on
+            # ``content.strip()`` and discard the tool results above, and a
+            # >300-block list breaks the preview concatenation below.
+            analysis = _analysis_text(response)
+            if analysis.strip():
                 llm_analysis = {
                     "title": f"LLM Analysis: {query}",
                     "href": "mcp://llm_analysis",
-                    "body": response.content
+                    "body": analysis
                 }
                 research_results.append(llm_analysis)
-                
+
                 # Log LLM analysis content
-                analysis_preview = response.content[:300] + "..." if len(response.content) > 300 else response.content
+                analysis_preview = analysis[:300] + "..." if len(analysis) > 300 else analysis
                 logger.debug(f"LLM Analysis: {analysis_preview}")
                 logger.info("Added LLM analysis to results")
             
