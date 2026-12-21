@@ -59,6 +59,21 @@ asyncio.run(main())
 
 That's it! Images will be automatically generated and embedded in your report.
 
+### Using ImagineArt instead of Google
+
+Set the provider to `imagineart` and provide an ImagineArt API key. Report
+illustrations are then generated with the `imagineart-2.0` model by default;
+set `IMAGE_GENERATION_MODEL` to another ImagineArt image model id if you
+prefer a different one.
+
+```bash
+IMAGE_GENERATION_ENABLED=true
+IMAGE_GENERATION_PROVIDER=imagineart
+IMAGINE_API_KEY=<redacted>
+# Optional: defaults to imagineart-2.0
+IMAGE_GENERATION_MODEL=imagineart-2.0
+```
+
 ## How It Works
 
 ### The Smart Pre-Generation Flow
@@ -97,6 +112,7 @@ Research Phase          Image Planning          Report Writing
 | `IMAGE_GENERATION_MODEL` | `models/gemini-2.5-flash-image` | Gemini model to use |
 | `IMAGE_GENERATION_MAX_IMAGES` | `3` | Maximum images per report |
 | `IMAGE_GENERATION_STYLE` | `dark` | Image style: `dark`, `light`, `auto` |
+| `IMAGE_GENERATION_PROVIDER` | `google` | Image provider: `google`, `modelslab`, or `imagineart` |
 
 ### Supported Models
 

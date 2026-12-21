@@ -13,7 +13,11 @@ import json_repair
 from typing import Any, Dict, List, Optional, Tuple
 
 from ..actions.utils import stream_output
-from ..llm_provider.image import ImageGeneratorProvider, ModelsLabImageGeneratorProvider
+from ..llm_provider.image import (
+    ImageGeneratorProvider,
+    ImagineArtImageGeneratorProvider,
+    ModelsLabImageGeneratorProvider,
+)
 from ..utils.llm import create_chat_completion
 
 logger = logging.getLogger(__name__)
@@ -61,6 +65,8 @@ class ImageGenerator:
             model = getattr(self.cfg, 'image_generation_model', None)
             if provider_name == 'modelslab':
                 provider = ModelsLabImageGeneratorProvider(model_id=model)
+            elif provider_name == 'imagineart':
+                provider = ImagineArtImageGeneratorProvider(model_id=model)
             else:
                 provider = ImageGeneratorProvider(model_name=model)
             if provider.is_available():
