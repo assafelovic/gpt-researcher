@@ -62,11 +62,16 @@ async def context_precision(model: str, r: dict) -> float | None:
         "that would help write an accurate answer to the research question; passages that are only "
         "on the same general topic, navigation, boilerplate or unrelated are NOT relevant.\n\n"
         f"{listing}\n\nReply with only a JSON list of the numbers of the RELEVANT passages, e.g. [0, 3]."))
-    try:
-        relevant = {int(i) for i in json.loads(re.search(r"\[.*?\]", text, re.S).group(0))}
-    except (AttributeError, ValueError):
+    match = re.search(r"\[.*?\]", text, re.S)
+    if not match:
         return None
-    return len(relevant & set(range(len(chunks)))) / len(chunks)
+    try:
+        indices = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return None
+    if any(not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(chunks) for i in indices):
+        return None
+    return len(set(indices)) / len(chunks)
 
 
 PAIRWISE = """You are comparing two research reports that answer the same question.
