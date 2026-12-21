@@ -104,12 +104,18 @@ class DetailedReport:
         # scraped pages that returned content, and prefetched retriever
         # results (stored as a bare {"url": ...} dict). A URL that was
         # merely attempted and failed never lands here.
-        for page in researcher.get_research_sources():
+        get_sources = getattr(researcher, "get_research_sources", None)
+        if not callable(get_sources):
+            return
+        retrieved = getattr(self, "retrieved_source_urls", None)
+        if retrieved is None:
+            retrieved = self.retrieved_source_urls = set()
+        for page in get_sources() or []:
             if not isinstance(page, dict):
                 continue
             url = page.get("url")
             if isinstance(url, str) and url.startswith(("http://", "https://")):
-                self.retrieved_source_urls.add(url)
+                retrieved.add(url)
 
     async def _get_all_subtopics(self) -> List[Dict]:
         subtopics_data = await self.gpt_researcher.get_subtopics()
