@@ -472,6 +472,19 @@ EMBEDDING=nebius:Qwen/Qwen3-Embedding-8B
 
 Browse the full model catalog [_here_](https://tokenfactory.nebius.com/models). To point at a self-hosted or regional endpoint, set `NEBIUS_BASE_URL` (defaults to `https://api.tokenfactory.nebius.com/v1`).
 
+## MartLLM
+
+[MartLLM](https://martllm.com) serves an OpenAI-compatible API, so GPT Researcher can reach it through the `openai` provider with `OPENAI_BASE_URL` pointed at MartLLM. The same key also works for embeddings through `POST /v1/embeddings`, so `EMBEDDING` can use the `openai` provider too. Model IDs keep their `vendor/model` form.
+
+```env
+OPENAI_BASE_URL=https://api.martllm.com/v1
+OPENAI_API_KEY=ull_... # your MartLLM API key
+FAST_LLM=openai:deepseek/deepseek-v4-flash
+SMART_LLM=openai:deepseek/deepseek-v4-flash
+STRATEGIC_LLM=openai:deepseek/deepseek-v4-flash
+EMBEDDING=openai:baai/bge-m3
+```
+
 ## vLLM
 ```env
 VLLM_OPENAI_API_KEY=[Your Key] # you can set this to 'EMPTY' or anything
