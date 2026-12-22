@@ -512,6 +512,24 @@ Rapid-MLX does not require an API key; `local` is a placeholder for the OpenAI c
 
 The example pins port 8080 because GPT Researcher's web app uses 8000. Without `--port`, Rapid-MLX picks the first free port from 8000, so `OPENAI_BASE_URL` could point at the wrong port.
 
+## Hopscotch
+
+[Hopscotch](https://hopscotchlabs.ai) is an OpenAI-compatible LLM router. GPT Researcher can use its chat and embedding models through the existing `openai` and `custom` providers. Model ids use the `provider/model` form.
+
+Create an API key at [platform.hopscotchlabs.ai/keys](https://platform.hopscotchlabs.ai/keys), then set the following environment variables in GPT Researcher's `.env` file:
+
+```env
+OPENAI_BASE_URL=https://api.hopscotchlabs.ai/v1
+OPENAI_API_KEY=[Your Hopscotch Key]
+FAST_LLM=openai:z-ai/glm-5.3
+SMART_LLM=openai:z-ai/glm-5.3
+STRATEGIC_LLM=openai:z-ai/glm-5.3
+
+EMBEDDING=custom:cohere/embed-english-v3.0
+```
+
+The available chat and embedding model ids are listed by `GET https://api.hopscotchlabs.ai/v1/models` (send the key). See the [Hopscotch docs](https://docs.hopscotchlabs.ai/integrations/overview) for details.
+
 ## Other Embedding Models
 
 ### Nomic
