@@ -128,13 +128,13 @@ class CRWRetriever:
             sources = results.get("data") or []
             if not isinstance(sources, list) or not sources:
                 raise Exception("No results found with fastCRW API search.")
-            # Return the results. A source missing "url" is unusable, so skip it
-            # rather than raising a KeyError that discards the whole result set.
+            # Only sources with a nonblank URL count toward max_results.
             search_response = []
             for obj in sources:
                 if not isinstance(obj, dict):
                     continue
-                href = obj.get("url") or ""
+                url = obj.get("url")
+                href = url.strip() if isinstance(url, str) else ""
                 if not href:
                     continue
                 item = {
