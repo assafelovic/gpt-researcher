@@ -13,15 +13,15 @@ UnstructuredEPubLoader,
     UnstructuredPowerPointLoader,
     UnstructuredWordDocumentLoader
 )
-from langchain_community.document_loaders import BSHTMLLoader
 
+from gpt_researcher.document.html_loader import HTMLLoader
 from gpt_researcher.document.pdf_loader import PDFLoader
 
 
 def detect_utf8(file_path: str) -> str | None:
     """Return "utf-8-sig" if the file decodes as UTF-8, else None.
 
-    TextLoader and BSHTMLLoader otherwise open files with the locale encoding,
+    TextLoader and HTMLLoader otherwise open files with the locale encoding,
     which on Windows is a code page such as cp1252 that rejects or garbles
     UTF-8. Non-UTF-8 files keep that default; "utf-8-sig" also drops a BOM.
     """
@@ -136,8 +136,8 @@ class DocumentLoader:
                 "xls": lambda: UnstructuredExcelLoader(file_path, mode="elements"),
                 "xlsx": lambda: UnstructuredExcelLoader(file_path, mode="elements"),
                 "md": lambda: UnstructuredMarkdownLoader(file_path),
-                "html": lambda: BSHTMLLoader(file_path, open_encoding=encoding),
-                "htm": lambda: BSHTMLLoader(file_path, open_encoding=encoding)
+                "html": lambda: HTMLLoader(file_path, open_encoding=encoding),
+                "htm": lambda: HTMLLoader(file_path, open_encoding=encoding)
             }
 
             loader_factory = loader_factories.get(file_extension)
