@@ -9,6 +9,11 @@ quotes / whitespace) so real critical notes are never treated as approval.
 from __future__ import annotations
 
 
+def require_usable_review(response):
+    if not isinstance(response, str) or not response.strip():
+        raise RuntimeError("Model returned no usable review response")
+
+
 def is_none_accept_response(response: str | None) -> bool:
     """True only when *response* is exactly the accept sentinel ``None``.
 

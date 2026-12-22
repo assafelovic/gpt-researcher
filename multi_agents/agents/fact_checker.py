@@ -44,8 +44,9 @@ class FactCheckerAgent:
 
         review = await self.check_facts(research_state)
 
-        from .utils.none_sentinels import is_none_accept_response
+        from .utils.none_sentinels import is_none_accept_response, require_usable_review
 
+        require_usable_review(review)
         if is_none_accept_response(review):
             review = None
             if self.websocket and self.stream_output:
