@@ -2,6 +2,8 @@
 
 import json
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import AsyncMock
@@ -463,3 +465,92 @@ def test_gpt_researcher_builds_cache_from_config(monkeypatch, tmp_path):
     monkeypatch.setenv("RESEARCH_CACHE_MODE", "sometimes")
     with pytest.raises(ValueError, match="RESEARCH_CACHE_MODE"):
         GPTResearcher(query="q")
+
+
+# ------------------------------------------------- shared directory (#2436)
+
+
+async def test_independent_researchers_share_one_cache_directory(monkeypatch, tmp_path):
+    """A second run reuses the first run's results until the domain filter changes."""
+    from gpt_researcher import GPTResearcher
+
+    searches = []
+    scraped = []
+
+    class OfflineRetriever:
+        requires_scraping = True
+
+        def __init__(self, query, query_domains=None, **_):
+            self.query = query
+            self.query_domains = list(query_domains or [])
+
+        def search(self, max_results=5):
+            searches.append((self.query, self.query_domains))
+            return [
+                {"href": f"https://{domain}/page", "body": "snippet"}
+                for domain in self.query_domains
+            ]
+
+    async def fake_scrape_urls(urls, cfg, worker_pool, event_handler=None):
+        scraped.append(list(urls))
+        return [{**_row(url), "image_urls": []} for url in urls], []
+
+    monkeypatch.setattr(browser_module, "scrape_urls", fake_scrape_urls)
+    monkeypatch.setenv("RESEARCH_CACHE_DIR", str(tmp_path))
+    monkeypatch.delenv("RESEARCH_CACHE_TTL", raising=False)
+    monkeypatch.delenv("RESEARCH_CACHE_MODE", raising=False)
+
+    async def run(domains):
+        # A new researcher each time: only the directory is shared.
+        researcher = GPTResearcher(query="q", query_domains=domains, verbose=False)
+        researcher.retrievers = [OfflineRetriever]
+        rows = await researcher.research_conductor._scrape_data_by_urls(
+            "sub q", researcher.query_domains
+        )
+        return rows, researcher.get_research_cache_stats()
+
+    first, first_stats = await run(["a.com"])
+    assert [row["url"] for row in first] == ["https://a.com/page"]
+    assert first_stats["search_hits"] == first_stats["scrape_hits"] == 0
+    assert first_stats["writes"] == 2
+
+    second, second_stats = await run(["a.com"])
+    assert second == first
+    assert searches == [("sub q", ["a.com"])]
+    assert scraped == [["https://a.com/page"]]
+    assert second_stats["search_hits"] == second_stats["scrape_hits"] == 1
+    assert second_stats["writes"] == 0
+
+    other, other_stats = await run(["b.com"])
+    assert [row["url"] for row in other] == ["https://b.com/page"]
+    assert searches == [("sub q", ["a.com"]), ("sub q", ["b.com"])]
+    assert other_stats["search_hits"] == 0
+    assert other_stats["search_misses"] == 1
+
+
+def test_concurrent_writes_for_one_key_leave_one_complete_entry(tmp_path):
+    writers = 8
+    # Different sizes, so interleaved or partial writes would not parse or match.
+    payloads = [
+        [{"href": f"https://e.com/{n}", "body": str(n) * (50_000 * (n + 1))}]
+        for n in range(writers)
+    ]
+    barrier = threading.Barrier(writers)
+
+    def write(results):
+        cache = ResearchCache(tmp_path)
+        barrier.wait(timeout=30)
+        for _ in range(10):
+            assert cache.set_search_results("R", "q", ["e.com"], 5, results)
+            # Other writers are still busy; a reader must never see a partial entry.
+            assert cache.get_search_results("R", "q", ["e.com"], 5) in payloads
+
+    with ThreadPoolExecutor(max_workers=writers) as pool:
+        list(pool.map(write, payloads))
+
+    # One entry, and no temp files.
+    (path,) = _entry_files(tmp_path)
+    assert path.endswith(".json")
+    with open(path, encoding="utf-8") as fh:
+        assert json.load(fh)["value"] in payloads
+    assert ResearchCache(tmp_path).get_search_results("R", "q", ["e.com"], 5) in payloads
