@@ -110,7 +110,9 @@ class GoogleSearch:
             link = result.get("link") or ""
             if not link:
                 continue
-            hostname = urlparse(link).hostname or ""
+            # A trailing DNS root dot (www.youtube.com.) is the same host;
+            # strip it so the YouTube exclusion below still applies.
+            hostname = (urlparse(link).hostname or "").removesuffix(".")
             if hostname == "youtube.com" or hostname.endswith(".youtube.com"):
                 continue
             search_response.append(
