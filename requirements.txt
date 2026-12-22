@@ -54,7 +54,7 @@ loguru>=0.7.2
 colorama>=0.4.6
 
 # Output Formats
-md2pdf>=1.0.1
+md2pdf>=5.0.0
 mistune>=3.0.2
 htmldocx>=0.0.6
 
