@@ -75,6 +75,10 @@ class OnlineDocumentLoader:
                         # can still serve the original document type.
                         if extension not in {".pdf", ".txt", ".doc", ".docx", ".pptx", ".csv", ".xls", ".xlsx", ".md"}:
                             extension = self._get_extension(url)
+                        # Some PDF links have no suffix (arxiv.org/pdf/<id>,
+                        # ".../download"), so go by the file signature.
+                        if content.startswith(b"%PDF-"):
+                            extension = ".pdf"
                         with tempfile.NamedTemporaryFile(delete=False, suffix=extension) as tmp_file:
                             tmp_file.write(content)
                             tmp_file_path = tmp_file.name
