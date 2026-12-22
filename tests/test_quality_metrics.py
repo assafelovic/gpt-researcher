@@ -241,6 +241,23 @@ class TestSourceAuthorityRules(unittest.IsolatedAsyncioTestCase):
         result = await source_authority(["https://obscuresite.io/article"], grader_model=mock)
         self.assertAlmostEqual(result["avg_authority_score"], 0.4)
 
+    async def test_invalid_authority_scores_fall_back_without_discarding_valid_scores(self):
+        for invalid in ("NaN", "Infinity", -0.2, 1.2, False, "unknown"):
+            with self.subTest(invalid=invalid):
+                mock = _mock_model([
+                    {"domain": "invalid.example", "score": invalid},
+                    {"domain": "valid.example", "score": 0.8},
+                ])
+                result = await source_authority(
+                    ["https://invalid.example/one", "https://valid.example/two"], grader_model=mock,
+                )
+                json.dumps(result, allow_nan=False)
+                self.assertAlmostEqual(result["avg_authority_score"], 0.6)
+                self.assertEqual(
+                    {entry["domain"]: entry["score"] for entry in result["breakdown"]},
+                    {"invalid.example": 0.4, "valid.example": 0.8},
+                )
+
 
 # ---------------------------------------------------------------------------
 # 4. subtopic_coverage  (mocked LLM)
