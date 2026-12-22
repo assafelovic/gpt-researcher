@@ -84,14 +84,16 @@ relevance (no padding or off-topic material), then completeness. Length alone is
 Reply with exactly one of: "1", "2", or "tie"."""
 
 
-async def pairwise(model: str, r: dict, base: dict) -> str:
-    """'win', 'loss' or 'tie' for r against base, requiring agreement across both orders."""
+async def pairwise(model: str, r: dict, base: dict) -> str | None:
+    """Return the outcome for r against base, or None if a verdict is invalid."""
     first = await ask(model, PAIRWISE.format(query=r["query"], a=r["report"], b=base["report"]))
     second = await ask(model, PAIRWISE.format(query=r["query"], a=base["report"], b=r["report"]))
     first, second = first.strip('"').lower(), second.strip('"').lower()
-    if first.startswith("1") and second.startswith("2"):
+    if first not in {"1", "2", "tie"} or second not in {"1", "2", "tie"}:
+        return None
+    if first == "1" and second == "2":
         return "win"
-    if first.startswith("2") and second.startswith("1"):
+    if first == "2" and second == "1":
         return "loss"
     return "tie"
 
