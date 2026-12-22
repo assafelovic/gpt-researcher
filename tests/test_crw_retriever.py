@@ -8,6 +8,7 @@ def make_response(json_data, status_code=200):
     """Build a fake requests.Response-like object."""
     response = MagicMock()
     response.status_code = status_code
+    response.is_redirect = False
     response.json.return_value = json_data
     response.raise_for_status.return_value = None
     return response
@@ -20,7 +21,7 @@ class CRWRetrieverTests(unittest.TestCase):
         config = {"crw_api_key": "key", "other_api_key": "private"}
         extra = {"X-Tenant-ID": "tenant", "authorization": "other", "content-type": "text/plain"}
         retriever = CRWRetriever("query", headers=config, request_headers=extra)
-        retriever.search()
+        retriever._search("query")
 
         self.assertEqual(mock_post.call_args.kwargs["headers"], {
             "X-Tenant-ID": "tenant",
