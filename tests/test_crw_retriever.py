@@ -14,6 +14,22 @@ def make_response(json_data, status_code=200):
 
 
 class CRWRetrieverTests(unittest.TestCase):
+    @patch("gpt_researcher.retrievers.crw.crw.requests.post")
+    def test_sends_only_explicit_request_headers(self, mock_post):
+        mock_post.return_value = make_response({"success": True, "data": []})
+        config = {"crw_api_key": "key", "other_api_key": "private"}
+        extra = {"X-Tenant-ID": "tenant", "authorization": "other", "content-type": "text/plain"}
+        retriever = CRWRetriever("query", headers=config, request_headers=extra)
+        retriever.search()
+
+        self.assertEqual(mock_post.call_args.kwargs["headers"], {
+            "X-Tenant-ID": "tenant",
+            "Authorization": "Bearer key",
+            "Content-Type": "application/json",
+        })
+        self.assertFalse(mock_post.call_args.kwargs["allow_redirects"])
+        self.assertEqual(extra["authorization"], "other")
+
     @patch.dict("os.environ", {"CRW_API_KEY": "test-key"}, clear=False)
     @patch("gpt_researcher.retrievers.crw.crw.requests.post")
     def test_search_returns_href_body_shape(self, mock_post):
