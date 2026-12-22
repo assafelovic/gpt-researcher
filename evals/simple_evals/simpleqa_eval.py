@@ -6,7 +6,6 @@ Adapted for GPT-Researcher from OpenAI's simple-evals
 import os
 import re
 import json
-import pandas
 import random
 from typing import Dict, List, Any
 from langchain_openai import ChatOpenAI
@@ -107,6 +106,8 @@ class SimpleQAEval:
         
         # Load all examples from CSV
         csv_url = "https://openaipublic.blob.core.windows.net/simple-evals/simple_qa_test_set.csv"
+        # Imported here so the grader can be used without the simple_evals requirements
+        import pandas
         df = pandas.read_csv(csv_url)
         all_examples = df.to_dict('records')
         
