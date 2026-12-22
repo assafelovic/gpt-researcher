@@ -300,3 +300,55 @@ The entry-point name (`acme` above) is the value users put in `RETRIEVER`.
 - Return `[]` on network or parsing errors instead of raising, so one failing provider does not abort a research run.
 
 If a plugin fails to import, GPT Researcher logs a warning and falls back to the default retriever. Use the snippet in [Testing your Retriever](./test-your-retriever.md) to check your results.
+
+## Scraper plugins
+
+A page scraper can also ship as its own package. Install it, set `SCRAPER` to the name it registers, and GPT Researcher uses it like a built-in scraper (see [Scraping Options](../gptr/scraping.md)). It is registered under the `gpt_researcher.scrapers` entry-point group.
+
+```python
+# acme_scraper/__init__.py
+import os
+import requests
+
+
+class AcmeScraper:
+    def __init__(self, link, session=None):
+        self.link = link
+        self.session = session
+        self.api_key = os.environ["ACME_API_KEY"]
+        # Optional: a short reason GPT Researcher reports when scrape() returns no content.
+        self.failure_reason = None
+
+    def scrape(self):
+        try:
+            response = requests.get(
+                "https://api.acme.invalid/read",
+                params={"url": self.link},
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                timeout=30,
+            )
+            response.raise_for_status()
+            page = response.json()
+        except (requests.RequestException, ValueError):
+            self.failure_reason = "REQUEST_ERROR"
+            return "", [], ""
+        return page.get("markdown", ""), [], page.get("title", "")
+```
+
+```toml
+# pyproject.toml
+[project]
+name = "gptr-acme-scraper"
+version = "0.1.0"
+dependencies = ["gpt-researcher", "requests"]
+
+[project.entry-points."gpt_researcher.scrapers"]
+acme = "acme_scraper:AcmeScraper"
+```
+
+The entry-point name (`acme` above) is the value users put in `SCRAPER`.
+
+- `__init__(self, link, session=None)` receives the URL and the shared `requests` session, which may be `None`.
+- `scrape(self)` returns `(content, image_urls, title)`: the page text (Markdown or plain text), a list of image URLs and the title. Return `("", [], "")` on errors instead of raising, so one failing page does not abort a research run. An optional `async def scrape_async(self)` with the same return value is used instead when present.
+- Built-in names (`bs`, `browser`, `tavily_extract`, `firecrawl` and the rest) cannot be replaced by a plugin, and `.pdf` and arXiv links keep their built-in scrapers.
+- Plugins are loaded on first use only. If a plugin fails to import, or does not resolve to a class, GPT Researcher logs a warning and raises "Scraper not found." for that name, the same as for an unknown `SCRAPER` value.
