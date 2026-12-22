@@ -278,9 +278,8 @@ class TestSubtopicCoverage(unittest.IsolatedAsyncioTestCase):
         self.assertIn("error", result)
         self.assertIsNone(result.get("subtopic_coverage_rate"))
 
-    async def test_independent_subtopic_check_failure_marks_missing(self):
-        """With independent checks, a subtopic whose check fails is marked
-        missing (self-contained) rather than failing the whole evaluation."""
+    async def test_independent_subtopic_check_failure_marks_unjudged(self):
+        """A missing verdict leaves coverage unscored and preserves valid checks."""
         subtopics = ["A", "B"]
         gen_msg   = MagicMock(); gen_msg.content = json.dumps(subtopics)   # generate
         ok_msg    = MagicMock(); ok_msg.content  = json.dumps({"covered": True})
@@ -288,9 +287,11 @@ class TestSubtopicCoverage(unittest.IsolatedAsyncioTestCase):
         mock      = AsyncMock()
         mock.ainvoke = AsyncMock(side_effect=[gen_msg, ok_msg, bad_msg])
         result = await subtopic_coverage("query", "report", mock)
-        self.assertNotIn("error", result)
         self.assertEqual(result["expected_subtopics"], subtopics)
-        self.assertAlmostEqual(result["subtopic_coverage_rate"], 0.5)  # 1 ok, 1 failed→missing
+        self.assertIsNone(result["subtopic_coverage_rate"])
+        self.assertEqual(result["covered"], ["A"])
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(result["unjudged"], ["B"])
 
 
 # ---------------------------------------------------------------------------
