@@ -177,6 +177,32 @@ researcher = GPTResearcher(
 )
 ```
 
+### Persistent Cross-Session Memory with Claude-Mem (Local Stdio)
+
+To recall prior coding decisions and session history alongside web search as an opt-in local stdio MCP server, configure [Claude-Mem](https://github.com/thedotmack/claude-mem) (requires Node.js 20.19+ or 22.12+ and Bun; no API key required for local MCP reads):
+
+```python
+from gpt_researcher import GPTResearcher
+import os
+
+# Opt-in hybrid research: web search + local Claude-Mem MCP
+os.environ["RETRIEVER"] = "tavily,mcp"
+
+researcher = GPTResearcher(
+    query="Recall prior authentication fixes and summarize current best practices",
+    mcp_configs=[
+        {
+            "name": "claude_mem",
+            "command": "npx",
+            "args": ["-y", "claude-mem@17.18.1", "mcp"],
+        }
+    ],
+)
+
+context = await researcher.conduct_research()
+report = await researcher.write_report()
+```
+
 ## Multi-Server Research: Comprehensive Market Analysis
 
 Here's a real-world example combining multiple MCP servers for comprehensive business intelligence:
