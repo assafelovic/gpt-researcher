@@ -189,12 +189,11 @@ class NoDriverScraper:
 
     async def scrape_async(self) -> Tuple[str, list[dict], str]:
         """Returns tuple of (text, image_urls, title)"""
+        # Failures return empty content, so Scraper drops the page instead of
+        # treating the error text as its content.
         if not self.url:
-            return (
-                "A URL was not specified, cancelling request to browse website.",
-                [],
-                "",
-            )
+            self.logger.error("A URL was not specified, cancelling request to browse website.")
+            return "", [], ""
 
         browser: NoDriverScraper.Browser | None = None
         page = None
@@ -203,7 +202,7 @@ class NoDriverScraper:
                 browser = await self.get_browser()
             except ImportError as e:
                 self.logger.error(f"Failed to initialize browser: {str(e)}")
-                return str(e), [], ""
+                return "", [], ""
 
             page = await browser.get(self.url)
             if page is None:
@@ -211,7 +210,8 @@ class NoDriverScraper:
                 # a None result means the connection timed out. Decrement to
                 # avoid leaking the slot and deadlocking the browser pool.
                 browser.processing_count -= 1
-                return "Browser failed to open page (returned None)", [], ""
+                self.logger.error(f"Browser failed to open page {self.url} (returned None)")
+                return "", [], ""
             await browser.wait_or_timeout(page, "complete", 2)
             # wait for potential redirection
             await page.sleep(random.uniform(0.3, 0.7))
@@ -249,7 +249,7 @@ class NoDriverScraper:
                 "Full stack trace:\n"
                 f"{traceback.format_exc()}"
             )
-            return str(e), [], ""
+            return "", [], ""
         finally:
             try:
                 if page and browser:
