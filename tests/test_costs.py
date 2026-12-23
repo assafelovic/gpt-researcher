@@ -181,5 +181,78 @@ class TestOpenAICachedInputPricing(unittest.TestCase):
         self.assertAlmostEqual(cost, expected, places=12)
 
 
+    def test_cache_read_exceeding_input_tokens_is_clamped(self):
+        cost = calculate_llm_cost(
+            llm_provider="openai",
+            model="gpt-4o",
+            input_content="",
+            output_content="",
+            usage_metadata={
+                "input_tokens": 100,
+                "output_tokens": 0,
+                "input_token_details": {"cache_read": 500},
+            },
+        )
+        expected = (100 * 2.5 * 0.5) / 1_000_000
+        self.assertAlmostEqual(cost, expected)
+        self.assertGreaterEqual(cost, 0.0)
+
+    def test_negative_cache_read_is_clamped_to_zero(self):
+        cost = calculate_llm_cost(
+            llm_provider="openai",
+            model="gpt-4o",
+            input_content="",
+            output_content="",
+            usage_metadata={
+                "input_tokens": 100,
+                "output_tokens": 50,
+                "input_token_details": {"cache_read": -100},
+            },
+        )
+        expected = (100 * 2.5 + 50 * 10.0) / 1_000_000
+        self.assertAlmostEqual(cost, expected)
+
+    def test_invalid_cache_read_defaults_to_zero(self):
+        cost = calculate_llm_cost(
+            llm_provider="openai",
+            model="gpt-4o",
+            input_content="",
+            output_content="",
+            usage_metadata={
+                "input_tokens": 100,
+                "output_tokens": 50,
+                "input_token_details": {"cache_read": "invalid"},
+            },
+        )
+        expected = (100 * 2.5 + 50 * 10.0) / 1_000_000
+        self.assertAlmostEqual(cost, expected)
+
+    def test_invalid_input_tokens_falls_back_to_estimator(self):
+        cost = calculate_llm_cost(
+            llm_provider="openai",
+            model="gpt-4o",
+            input_content="hello",
+            output_content="world",
+            usage_metadata={
+                "input_tokens": "invalid",
+                "output_tokens": 50,
+            },
+        )
+        self.assertEqual(cost, estimate_llm_cost("hello", "world"))
+
+    def test_negative_input_and_output_tokens_are_clamped(self):
+        cost = calculate_llm_cost(
+            llm_provider="openai",
+            model="gpt-4o",
+            input_content="",
+            output_content="",
+            usage_metadata={
+                "input_tokens": -100,
+                "output_tokens": -50,
+                "input_token_details": {"cache_read": 20},
+            },
+        )
+        self.assertEqual(cost, 0.0)
+
 if __name__ == "__main__":
     unittest.main()

@@ -277,15 +277,22 @@ def _extract_usage_tokens(
     non-cached calls are unaffected.
     """
     usage = _mapping_to_dict(usage_metadata)
-    input_tokens = usage.get("input_tokens")
-    output_tokens = usage.get("output_tokens")
-    if input_tokens is None or output_tokens is None:
+    raw_input_tokens = usage.get("input_tokens")
+    raw_output_tokens = usage.get("output_tokens")
+    if raw_input_tokens is None or raw_output_tokens is None:
+        return None
+
+    try:
+        input_tokens = max(0, int(raw_input_tokens))
+        output_tokens = max(0, int(raw_output_tokens))
+    except (TypeError, ValueError):
         return None
 
     input_token_details = _mapping_to_dict(usage.get("input_token_details"))
-    cache_read_tokens = int(input_token_details.get("cache_read") or 0)
+    cache_read_tokens = _coerce_token_count(input_token_details.get("cache_read"))
+    cache_read_tokens = min(max(0, cache_read_tokens), input_tokens)
 
-    return int(input_tokens), int(output_tokens), cache_read_tokens
+    return input_tokens, output_tokens, cache_read_tokens
 
 
 def _get_openai_pricing(model: str | None) -> tuple[float, float] | None:
