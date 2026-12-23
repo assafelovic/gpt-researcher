@@ -58,7 +58,7 @@ def extract_sections(markdown_text: str) -> List[Dict[str, str]]:
     sections = []
     parsed_md = markdown.markdown(markdown_text, extensions=["fenced_code"])
     
-    pattern = r'<h\d>(.*?)</h\d>(.*?)(?=<h\d>|$)'
+    pattern = r'<h[1-6]\b[^>]*>(.*?)</h[1-6]>(.*?)(?=<h[1-6]\b|$)'
     matches = re.findall(pattern, parsed_md, re.DOTALL)
     
     for title, content in matches:
