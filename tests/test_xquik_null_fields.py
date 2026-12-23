@@ -46,6 +46,21 @@ class TestXquikNullFields(unittest.TestCase):
         self.assertIn("@unknown", results[0]["title"])
         self.assertIn("hello world", results[0]["body"])
 
+    def test_non_dict_author_preserves_surrounding_tweets(self):
+        for author in ("alice", ["alice"]):
+            with self.subTest(author=author):
+                results = self._run_with_payload({
+                    "tweets": [
+                        {"id": "1", "text": "first", "author": {"username": "bob"}},
+                        {"id": "2", "text": "middle", "author": author},
+                        {"id": "3", "text": "last", "author": {"username": "eve"}},
+                    ]
+                })
+                self.assertEqual(
+                    [result["title"] for result in results],
+                    ["@bob: first", "@unknown: middle", "@eve: last"],
+                )
+
     def test_null_text_and_id_do_not_crash(self):
         results = self._run_with_payload(
             {"tweets": [{"author": {"username": "bob"}, "text": None, "id": None}]}

@@ -84,7 +84,9 @@ class XquikSearch:
         for tweet in tweets[:max_results]:
             if not isinstance(tweet, dict):
                 continue
-            author = tweet.get("author") or {}
+            author = tweet.get("author")
+            if not isinstance(author, dict):
+                author = {}
             username = author.get("username") or "unknown"
             text = tweet.get("text") or ""
             tweet_id = tweet.get("id") or ""
