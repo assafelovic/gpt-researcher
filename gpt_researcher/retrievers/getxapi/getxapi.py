@@ -38,6 +38,9 @@ class GetXAPISearch:
         Returns:
             list: Search results as [{title, href, body}, ...]
         """
+        if max_results <= 0:
+            return []
+
         print(f"Searching X/Twitter with query: {self.query}...")
 
         try:
