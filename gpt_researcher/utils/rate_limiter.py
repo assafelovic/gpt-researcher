@@ -7,6 +7,7 @@ rate-limited APIs like Firecrawl.
 """
 
 import asyncio
+import math
 import threading
 import time
 from typing import ClassVar
@@ -64,6 +65,8 @@ class GlobalRateLimiter:
                 raise ValueError(
                     f"rate_limit_delay must be a number, got {rate_limit_delay!r}"
                 ) from e
+            if not math.isfinite(delay):
+                raise ValueError(f"rate_limit_delay must be finite, got {delay}")
             if delay < 0:
                 raise ValueError(f"rate_limit_delay must be non-negative, got {delay}")
         with self._lock:
