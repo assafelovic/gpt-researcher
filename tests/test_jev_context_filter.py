@@ -282,3 +282,16 @@ def test_embeddings_are_built_only_when_used(monkeypatch):
     assert built == [], "constructing a researcher must not build an embedding model"
     first = researcher.memory
     assert researcher.memory is first and len(built) == 1
+
+
+def test_configured_limit_is_used_without_an_override():
+    pages = [_page(f"p{i}", _long("answer")) for i in range(3)]
+    context = _run(JevContextCompressor(pages, max_results=2, client=FakeClient({"answer": 3.0})).async_get_context("q"))
+    assert context.count("Source: ") == 2
+
+
+def test_explicit_limit_takes_precedence():
+    pages = [_page(f"p{i}", _long("answer")) for i in range(3)]
+    context = _run(JevContextCompressor(pages, max_results=1, client=FakeClient({"answer": 3.0}))
+                   .async_get_context("q", max_results=3))
+    assert context.count("Source: ") == 3
