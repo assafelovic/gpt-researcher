@@ -10,6 +10,7 @@ from .semantic_scholar.semantic_scholar import SemanticScholarSearch
 from .searchapi.searchapi import SearchApiSearch
 from .serpapi.serpapi import SerpApiSearch
 from .serper.serper import SerperSearch
+from .serpwiz.serpwiz import SerpWizSearch
 from .tavily.tavily_search import TavilySearch
 from .groundroute.groundroute import GroundRouteSearch
 from .exa.exa import ExaSearch
@@ -27,6 +28,7 @@ __all__ = [
     "Duckduckgo",
     "SearchApiSearch",
     "SerperSearch",
+    "SerpWizSearch",
     "SerpApiSearch",
     "GoogleSearch",
     "SearxSearch",

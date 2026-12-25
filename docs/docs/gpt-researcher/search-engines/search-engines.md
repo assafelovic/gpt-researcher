@@ -38,6 +38,7 @@ Thanks to our community, we have integrated the following web search engines and
 - [SearchApi](https://www.searchapi.io/) - Env: `RETRIEVER=searchapi`
 - [Serp API](https://serpapi.com/) - Env: `RETRIEVER=serpapi`
 - [Serper](https://serper.dev/) - Env: `RETRIEVER=serper` - [Setup Guide](#serper)
+- [SerpWiz](https://serpwiz.com/) - Env: `RETRIEVER=serpwiz` and `SERPWIZ_API_KEY` - [Setup Guide](#serpwiz)
 - [Searx](https://searx.github.io/searx/) - Env: `RETRIEVER=searx`
 - [Duckduckgo](https://pypi.org/project/duckduckgo-search/) - Env: `RETRIEVER=duckduckgo`
 - [Arxiv](https://info.arxiv.org/help/api/index.html) - Env: `RETRIEVER=arxiv`
@@ -121,6 +122,27 @@ SERPER_REGION=us                    # Country code (us, kr, jp, etc.)
 SERPER_LANGUAGE=en                  # Language code (en, ko, ja, etc.)
 SERPER_TIME_RANGE=qdr:w            # Time filter (qdr:h, qdr:d, qdr:w, qdr:m, qdr:y)
 SERPER_EXCLUDE_SITES=youtube.com   # Exclude sites (comma-separated)
+```
+
+### SerpWiz
+
+To use [SerpWiz](https://serpwiz.com/) as your search engine:
+
+1. Get your API key from [serpwiz.com](https://serpwiz.com/dashboard/keys). SerpWiz costs $0.1125 per 1,000 queries and includes 1,000 free queries every month.
+2. Set the required environment variables:
+
+```bash
+RETRIEVER=serpwiz
+SERPWIZ_API_KEY=your_api_key_here
+```
+
+**Optional Configuration:**
+
+```bash
+SERPWIZ_REGION=us                    # Country code (us, kr, jp, etc.)
+SERPWIZ_LANGUAGE=en                  # Language code (en, ko, ja, etc.)
+SERPWIZ_TIME_RANGE=qdr:w            # Time filter (qdr:h, qdr:d, qdr:w, qdr:m, qdr:y)
+SERPWIZ_EXCLUDE_SITES=youtube.com   # Exclude sites (comma-separated)
 ```
 
 ### OpenAlex

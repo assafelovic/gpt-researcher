@@ -28,6 +28,7 @@ def get_retriever(retriever: str):
         - searchapi: SearchAPI service
         - serpapi: SerpAPI service
         - serper: Serper API
+        - serpwiz: SerpWiz Google Search API
         - duckduckgo: DuckDuckGo search
         - bing: Bing search
         - bocha: BoCha Search API
@@ -68,6 +69,10 @@ def get_retriever(retriever: str):
             from gpt_researcher.retrievers import SerperSearch
 
             return SerperSearch
+        case "serpwiz":
+            from gpt_researcher.retrievers import SerpWizSearch
+
+            return SerpWizSearch
         case "duckduckgo":
             from gpt_researcher.retrievers import Duckduckgo
 

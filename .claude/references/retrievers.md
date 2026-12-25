@@ -20,6 +20,7 @@
 | DuckDuckGo | `Duckduckgo` | None |
 | SearX | `SearxSearch` | `SEARX_URL` |
 | Serper | `SerperSearch` | `SERPER_API_KEY` |
+| SerpWiz | `SerpWizSearch` | `SERPWIZ_API_KEY` |
 | SerpAPI | `SerpApiSearch` | `SERPAPI_API_KEY` |
 | SearchAPI | `SearchApiSearch` | `SEARCHAPI_API_KEY` |
 | Exa | `ExaSearch` | `EXA_API_KEY` |

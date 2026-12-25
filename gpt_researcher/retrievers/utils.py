@@ -66,6 +66,7 @@ VALID_RETRIEVERS = [
     "duckduckgo",
     "searchapi",
     "serper",
+    "serpwiz",
     "serpapi",
     "google",
     "searx",
