@@ -308,11 +308,13 @@ class MCPRetriever:
             return self._all_tools_cache
             
         try:
-            all_tools = await self.client_manager.get_all_tools()
+            all_tools, complete = await self.client_manager.discover_tools()
             
             if all_tools:
                 await self.streamer.stream_log(f"📋 Loaded {len(all_tools)} total tools from MCP servers")
-                self._all_tools_cache = all_tools
+                # A failed server may recover on the next search.
+                if complete:
+                    self._all_tools_cache = all_tools
                 return all_tools
             else:
                 await self.streamer.stream_warning("No tools available from MCP servers")
