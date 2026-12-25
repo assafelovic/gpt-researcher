@@ -472,6 +472,22 @@ EMBEDDING=nebius:Qwen/Qwen3-Embedding-8B
 
 Browse the full model catalog [_here_](https://tokenfactory.nebius.com/models). To point at a self-hosted or regional endpoint, set `NEBIUS_BASE_URL` (defaults to `https://api.tokenfactory.nebius.com/v1`).
 
+## Sidehop
+
+[Sidehop](https://sidehop.com) is an OpenAI-compatible API for 35 open models, 13 of them uncensored. It works with the existing `openai` provider.
+
+Create an API key in the [dashboard](https://sidehop.com/dashboard/keys/), then set the following environment variables:
+
+```env
+OPENAI_API_KEY=[Your Sidehop key]
+OPENAI_BASE_URL=https://api.sidehop.com/v1
+FAST_LLM=openai:glm-5.3-flash
+SMART_LLM=openai:glm-5.4
+STRATEGIC_LLM=openai:deepseek-v4-pro
+```
+
+Sidehop does not serve embedding models, so set `EMBEDDING` to another provider from this page. Model IDs are listed [_here_](https://sidehop.com/models/).
+
 ## vLLM
 ```env
 VLLM_OPENAI_API_KEY=[Your Key] # you can set this to 'EMPTY' or anything
