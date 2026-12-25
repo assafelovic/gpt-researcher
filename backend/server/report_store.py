@@ -1,5 +1,7 @@
 import asyncio
 import json
+import os
+import uuid
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -13,21 +15,32 @@ class ReportStore:
         self._path.parent.mkdir(parents=True, exist_ok=True)
 
     async def _read_all_unlocked(self) -> Dict[str, Dict[str, Any]]:
-        if not self._path.exists():
-            return {}
         try:
-            data = json.loads(self._path.read_text(encoding="utf-8"))
+            # An empty file has nothing to lose, so it counts as a new store.
+            data = json.loads(self._path.read_text(encoding="utf-8").strip() or "{}")
             if isinstance(data, dict):
                 return data  # type: ignore[return-value]
-        except Exception:
+            reason = "not a JSON object"
+        except FileNotFoundError:
             return {}
-        return {}
+        except ValueError as e:
+            reason = str(e)
+        # Returning {} here would let the next save erase every report.
+        raise ValueError(f"Report store {self._path} is damaged, repair or move the file: {reason}")
 
     async def _write_all_unlocked(self, data: Dict[str, Dict[str, Any]]) -> None:
         await self._ensure_parent_dir()
-        tmp_path = self._path.with_suffix(self._path.suffix + ".tmp")
-        tmp_path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-        tmp_path.replace(self._path)
+        content = json.dumps(data, ensure_ascii=False)
+        # The lock does not cover other worker processes, so each save needs its own temporary file.
+        tmp_path = self._path.with_name(f"{self._path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            with tmp_path.open("x", encoding="utf-8") as f:
+                f.write(content)
+                f.flush()
+                os.fsync(f.fileno())
+            tmp_path.replace(self._path)
+        finally:
+            tmp_path.unlink(missing_ok=True)
 
     async def list_reports(self, report_ids: List[str] | None = None) -> List[Dict[str, Any]]:
         async with self._lock:
