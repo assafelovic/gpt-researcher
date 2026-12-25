@@ -15,6 +15,8 @@ from langchain_community.document_loaders import (
     UnstructuredWordDocumentLoader
 )
 
+MAX_CONTENT_BYTES = 10 * 1024 * 1024  # Skip documents larger than 10MB, same cap as the HTML scraper
+
 
 class OnlineDocumentLoader:
 
@@ -69,7 +71,13 @@ class OnlineDocumentLoader:
                             print(f"Failed to download {url}: HTTP {response.status}")
                             return []
 
-                        content = await response.read()
+                        chunks = bytearray()
+                        async for chunk in response.content.iter_chunked(64 * 1024):
+                            chunks.extend(chunk)
+                            if len(chunks) > MAX_CONTENT_BYTES:
+                                print(f"Skipping document larger than {MAX_CONTENT_BYTES} bytes: {url}")
+                                return []
+                        content = bytes(chunks)
                         extension = self._get_extension(current_url)
                         # A redirect to a download handler (e.g. download.php)
                         # can still serve the original document type.
