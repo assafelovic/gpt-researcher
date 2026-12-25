@@ -68,11 +68,8 @@ class XquikSearch:
         with urllib.request.urlopen(req, timeout=15) as resp:
             data = json.loads(resp.read().decode("utf-8"))
 
-        # Use `or` fallbacks so an explicit JSON null ("tweets": null,
-        # "author": null, "text": null) does not slip a None past `.get()`'s
-        # default and crash slicing / attribute access below — which the
-        # broad except in search() would swallow, silently dropping every
-        # result. Mirrors the sibling GetXAPI retriever.
+        # Handle explicit nulls and malformed text before formatting. An
+        # exception in one tweet would make search() drop the entire page.
         # Also reject non-list `tweets` and non-dict tweet rows: an API could
         # return a string/object envelope or sparse tuples that would either
         # iterate characters or AttributeError on .get — same silent drop.
@@ -86,7 +83,9 @@ class XquikSearch:
                 continue
             author = tweet.get("author") or {}
             username = author.get("username") or "unknown"
-            text = tweet.get("text") or ""
+            text = tweet.get("text")
+            if not isinstance(text, str):
+                text = ""
             tweet_id = tweet.get("id") or ""
 
             likes = tweet.get("likeCount", 0)
