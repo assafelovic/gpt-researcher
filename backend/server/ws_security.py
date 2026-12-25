@@ -32,6 +32,7 @@ logger = logging.getLogger(__name__)
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 NETWORK_MCP_SCHEMES = frozenset({"http", "https", "ws", "wss"})
 _TRUTHY = {"1", "true", "yes", "on"}
+_FALSY = {"", "0", "false", "no", "off"}
 
 
 def _normalize_origin(origin: str) -> Optional[str]:
@@ -83,9 +84,21 @@ def _uses_network_transport(config: Any) -> bool:
         return False
 
 
+def _stdio_restriction_enabled() -> bool:
+    """Read ``RESTRICT_CLIENT_MCP_STDIO``; an unknown value counts as true, so a typo does not leave it off."""
+    raw = os.getenv("RESTRICT_CLIENT_MCP_STDIO", "")
+    # `docker run --env-file` keeps the quotes and trailing comments that dotenv and Compose remove.
+    value = raw.split("#")[0].strip().strip("\"'").strip().lower()
+    if value in _FALSY:
+        return False
+    if value not in _TRUTHY:
+        logger.warning("Unknown RESTRICT_CLIENT_MCP_STDIO value %r, treating it as true; use true or false", raw)
+    return True
+
+
 def restrict_client_mcp_configs(mcp_configs: Any) -> Any:
     """Drop stdio-bound MCP configs when ``RESTRICT_CLIENT_MCP_STDIO`` is enabled (off by default)."""
-    if not mcp_configs or os.getenv("RESTRICT_CLIENT_MCP_STDIO", "").strip().lower() not in _TRUTHY:
+    if not mcp_configs or not _stdio_restriction_enabled():
         return mcp_configs
     configs = mcp_configs if isinstance(mcp_configs, list) else []
     kept = [config for config in configs if _uses_network_transport(config)]
