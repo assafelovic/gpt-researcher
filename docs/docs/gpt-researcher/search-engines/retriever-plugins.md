@@ -25,6 +25,7 @@ Install them in the same Python environment as GPT Researcher.
 | DeepSeek | [`gpt-researcher-deepseek`](https://github.com/SSStray/gpt-researcher-deepseek/tree/v0.1.0) | [SSStray/gpt-researcher-deepseek](https://github.com/SSStray/gpt-researcher-deepseek) · [Issues](https://github.com/SSStray/gpt-researcher-deepseek/issues) |
 | Helve | [`gpt-researcher-helve`](https://pypi.org/project/gpt-researcher-helve/) | [helve-dev/gpt-researcher-helve](https://github.com/helve-dev/gpt-researcher-helve) · [Issues](https://github.com/helve-dev/gpt-researcher-helve/issues) |
 | Keenable | [`gpt-researcher-keenable`](https://pypi.org/project/gpt-researcher-keenable/) | [PyPI project page](https://pypi.org/project/gpt-researcher-keenable/) |
+| Limecrawl | [`gpt-researcher-limecrawl`](https://pypi.org/project/gpt-researcher-limecrawl/) | [limecrawl/gpt-researcher-limecrawl](https://github.com/limecrawl/gpt-researcher-limecrawl) · [Issues](https://github.com/limecrawl/gpt-researcher-limecrawl/issues) |
 | Piloterr | [`gpt-researcher-piloterr`](https://pypi.org/project/gpt-researcher-piloterr/) | [piloterr/gpt-researcher-piloterr](https://github.com/piloterr/gpt-researcher-piloterr) · [Issues](https://github.com/piloterr/gpt-researcher-piloterr/issues) |
 | Sciverse | [`gpt-researcher-sciverse`](https://pypi.org/project/gpt-researcher-sciverse/) | [Sciverse-Agent-Tools](https://github.com/opendatalab/Sciverse-Agent-Tools) · [Issues](https://github.com/opendatalab/Sciverse-Agent-Tools/issues) |
 | SpecStream | [`gpt-researcher-specstream`](https://pypi.org/project/gpt-researcher-specstream/) | [specstream-tools](https://github.com/specstream/specstream-tools) · [Issues](https://github.com/specstream/specstream-tools/issues) |
@@ -123,6 +124,33 @@ maintainer.
 ### Keenable
 
 `pip install gpt-researcher-keenable`, then set `RETRIEVER=keenable`. It works without an API key; `KEENABLE_API_KEY` is optional.
+
+### Limecrawl
+
+[Limecrawl](https://limecrawl.com) is a public data API for social, video, shopping, ad and search
+platforms. For each search, your `FAST_LLM` picks up to 3 of its tools: for example the Meta Ad Library
+for a question about ads, TikTok Shop for products, or Reddit comments and YouTube transcripts for opinions.
+
+```bash
+pip install gpt-researcher-limecrawl
+export RETRIEVER=limecrawl
+export LIMECRAWL_API_KEY="your-limecrawl-key"
+```
+
+Create an API key at [limecrawl.com](https://limecrawl.com). Optional settings:
+
+- `LIMECRAWL_PLATFORMS`: skip the choice and always search these, any of `reddit`, `youtube`,
+  `tiktok`, `threads` and `bluesky`.
+- `LIMECRAWL_MAX_CREDITS`: the most credits one search may use (default `6`).
+- Combine with a web retriever, e.g. `RETRIEVER=duckduckgo,limecrawl`.
+
+The retriever returns the text under `raw_content` with a link to the source
+(`requires_scraping=False`), up to `max_results` per tool. `query_domains` limits the tools to those
+platforms. Without a usable choice it searches Reddit, YouTube and TikTok. On a missing key or a failed
+request it logs a warning and continues, so one failing tool does not stop a research run.
+
+See the [plugin documentation](https://github.com/limecrawl/gpt-researcher-limecrawl#readme)
+for details. API access and integration support are provided by Limecrawl.
 
 ### Piloterr
 
