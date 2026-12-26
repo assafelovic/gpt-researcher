@@ -25,9 +25,9 @@ class PublisherAgent:
 
     def generate_layout(self, research_state: dict):
         errors = publication_errors(research_state)
-        if errors:
-            raise ValueError("Cannot publish an invalid report: " + " ".join(errors))
         if research_state.get("custom_report"):
+            if errors:
+                raise ValueError("Cannot publish an invalid report: " + " ".join(errors))
             if research_state.get("fact_check_notes"):
                 raise ValueError("Cannot publish the requested layout with unresolved fact-check findings.")
             return research_state["custom_report"]
@@ -63,7 +63,10 @@ class PublisherAgent:
                 "\n## Visualizations\n" + "\n\n".join(str(d) for d in diagrams) + "\n"
             )
 
+        # A finished standard report is worth keeping; tell the reader what to check. :-)
         fact_check_notes = (research_state.get("fact_check_notes") or "").strip()
+        new_errors = [error for error in errors if error not in fact_check_notes]
+        fact_check_notes = "\n\n".join(filter(None, [fact_check_notes, *new_errors]))
         fact_check_notice = (
             f"## Unresolved fact-check findings\n\n{fact_check_notes}\n\n"
             if fact_check_notes

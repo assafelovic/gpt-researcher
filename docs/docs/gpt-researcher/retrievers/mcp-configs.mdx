@@ -99,6 +99,19 @@ Each MCP configuration dictionary supports these keys:
 **Local servers**: Require `name`, `command`, and `args`  
 **Remote servers**: Require `name` and `connection_url`
 
+### Local MCP servers in the web UI
+
+MCP servers added in the web UI can use a `connection_url`. Servers that start a
+local `command` are skipped by default, because anyone who can reach the server
+could use them to run a program on it. To allow them, set this on the server and
+restart it:
+
+```bash
+RESTRICT_CLIENT_MCP_STDIO=false
+```
+
+This does not affect `mcp_configs` passed in Python.
+
 ## Examples
 
 ### News and Web Research with Tavily

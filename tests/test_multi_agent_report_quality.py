@@ -111,6 +111,19 @@ async def test_no_unverified_doi_after_revision_cap(workflow):
     assert not list(Path("outputs").rglob("*.md"))
 
 
+def test_standard_report_with_an_unknown_link_is_published_with_a_warning():
+    state = {
+        "headers": {"title": "T"}, "introduction": "See https://example.org/unseen",
+        "evidence": [selected_evidence("Source: https://example.org/a")],
+    }
+    layout = PublisherAgent(".").generate_layout(state)
+    assert "## Unresolved fact-check findings" in layout
+    assert "https://example.org/unseen" in layout.split("See ")[0]
+
+    state["fact_check_notes"] = "\n".join(publication_errors(state))
+    assert PublisherAgent(".").generate_layout(state).count("Remove or correct identifiers") == 1
+
+
 def test_identifier_check_uses_selected_text_not_generated_draft():
     evidence = [selected_evidence("Source: https://example.org/a(b)\nStudy DOI: 10.1234/real")]
     good = "[Study](https://example.org/a(b)) https://doi.org/10.1234/REAL"

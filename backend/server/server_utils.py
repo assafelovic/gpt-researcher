@@ -199,7 +199,7 @@ async def handle_start_command(websocket, data: str, manager):
         mcp_configs,
         max_search_results,
     ) = extract_command_data(json_data)
-    # No-op unless the operator sets RESTRICT_CLIENT_MCP_STDIO=true.
+    requested_mcp_configs = mcp_configs
     mcp_configs = restrict_client_mcp_configs(mcp_configs)
 
     if not task or not report_type:
@@ -215,6 +215,17 @@ async def handle_start_command(websocket, data: str, manager):
         "context": [],
         "report": ""
     })
+
+    if mcp_enabled and mcp_configs != requested_mcp_configs:
+        await logs_handler.send_json({
+            "type": "logs",
+            "content": "mcp_restricted",
+            "output": (
+                "⚠️ Skipped MCP servers that start a local command. To allow them, set "
+                "RESTRICT_CLIENT_MCP_STDIO=false on the server and restart it. "
+                "MCP servers with a URL still work."
+            ),
+        })
 
     # The report files share the log's unique name :-)
     sanitized_filename = Path(logs_handler.log_file).stem

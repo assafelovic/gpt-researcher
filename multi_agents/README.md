@@ -64,9 +64,9 @@ abstention. Identifier matching checks presence, not whether a source supports
 a particular claim. Review precise figures against the original sources.
 
 In LangGraph, the fact checker can request changes to section bodies and references.
-After the revision limit, the standard layout displays unresolved findings.
-Unresolved custom briefs, invalid layouts and unknown citation identifiers in
-the body fail before export. The AG2 example shares the publication checks but
+After the revision limit, the standard layout displays unresolved findings,
+including links and DOIs that match no retrieved source. Custom layouts with
+unresolved findings or unknown identifiers fail before export. The AG2 example shares the publication checks but
 does not run the LangGraph fact-check loop.
 
 ## How to run
