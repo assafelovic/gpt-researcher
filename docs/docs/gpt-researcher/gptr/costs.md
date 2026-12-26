@@ -78,6 +78,14 @@ The REST API returns the same total: `POST /report/` includes it as `research_in
 
 If you pass a `log_handler` to `GPTResearcher`, its async `on_research_step(step, details)` method receives a `cost_update` event after every billed call, with `cost` (that call), `total_cost` (the run so far) and `step_name` in `details`.
 
+## Setting a research budget
+
+Runs have no spending limit by default. Set `MAX_RESEARCH_COST=0.25` in your environment for a default budget of \$0.25 per run. Pass `max_cost` to `GPTResearcher` or `DetailedReport` to override it for one run.
+
+All deep research branches and detailed report subtopics share the run's budget. Each time a request reports its cost, the parent updates the total. When the total reaches the budget, the parent emits `budget_exceeded` once and all researchers stop scheduling new research.
+
+This is a **soft stop**. Requests already in flight can finish and incur charges. Writing the final report from the context collected so far can also incur charges, even if the budget is exhausted. Both can push `get_costs()` above `max_cost`. The budget covers only the [costs tracked by GPT Researcher](#how-costs-are-calculated).
+
 ## How costs are calculated
 
 - **From real token usage.** Each LLM call's cost comes from the token counts the provider returns, multiplied by that model's price. Prices for OpenAI and Anthropic models live in [`gpt_researcher/utils/costs.py`](https://github.com/assafelovic/gpt-researcher/blob/main/gpt_researcher/utils/costs.py) and are current as of November 2026.

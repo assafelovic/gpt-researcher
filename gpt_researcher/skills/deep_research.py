@@ -280,6 +280,11 @@ class DeepResearchSkill:
         self.research_sources = []  # Track all research sources
         self.context = []  # Track all context
 
+    def _is_budget_exceeded(self) -> bool:
+        """Return True when the parent researcher has reached its cost budget."""
+        checker = getattr(self.researcher, "is_budget_exceeded", None)
+        return bool(checker()) if callable(checker) else False
+
     async def generate_search_queries(self, query: str, num_queries: int = 3) -> List[Dict[str, str]]:
         """Generate SERP queries for research"""
         messages = [
@@ -310,6 +315,7 @@ class DeepResearchSkill:
             temperature=0.4,
             llm_kwargs=self.researcher.cfg.llm_kwargs,
             cost_callback=getattr(self.researcher, "add_costs", None),
+            research_budget_exceeded=self._is_budget_exceeded,
         )
 
         return parse_search_queries_response(response, num_queries)
@@ -366,6 +372,7 @@ Return ONLY a JSON object using this exact schema:
             temperature=0.4,
             llm_kwargs=self.researcher.cfg.llm_kwargs,
             cost_callback=getattr(self.researcher, "add_costs", None),
+            research_budget_exceeded=self._is_budget_exceeded,
         )
 
         return parse_follow_up_questions_response(response, num_questions)
@@ -401,6 +408,7 @@ Return ONLY a JSON object using this exact schema:
             max_tokens=getattr(self.researcher.cfg, "strategic_token_limit", 8000),
             llm_kwargs=self.researcher.cfg.llm_kwargs,
             cost_callback=getattr(self.researcher, "add_costs", None),
+            research_budget_exceeded=self._is_budget_exceeded,
         )
 
         return parse_research_results_response(response, num_learnings)
@@ -435,13 +443,26 @@ Return ONLY a JSON object using this exact schema:
         if on_progress:
             on_progress(progress)
 
+        if self._is_budget_exceeded():
+            logger.warning(
+                "Deep research cost budget reached at depth=%s; stopping descent.",
+                depth,
+            )
+            return {
+                'learnings': all_learnings,
+                'visited_urls': all_visited_urls,
+                'citations': all_citations,
+                'context': all_context,
+                'sources': all_sources,
+            }
+
         # Generate search queries
         print(f"🔎 Generating {breadth} search queries...", flush=True)
         serp_queries = await self.generate_search_queries(query, num_queries=breadth)
         print(f"✅ Generated {len(serp_queries)} queries: {[q['query'] for q in serp_queries]}", flush=True)
         progress.total_queries = len(serp_queries)
-        if not serp_queries:
-            logger.warning("Deep research generated zero search queries; stopping descent.")
+        if not serp_queries or self._is_budget_exceeded():
+            logger.info("No queries to run within the remaining research budget.")
             return {
                 'learnings': all_learnings,
                 'visited_urls': all_visited_urls,
@@ -456,6 +477,13 @@ Return ONLY a JSON object using this exact schema:
         async def process_query(serp_query: Dict[str, str]) -> Optional[Dict[str, Any]]:
             async with semaphore:
                 try:
+                    if self._is_budget_exceeded():
+                        logger.warning(
+                            "Cost budget reached; skipping deep-research query '%s'.",
+                            serp_query['query'],
+                        )
+                        return None
+
                     progress.current_query = serp_query['query']
                     if on_progress:
                         on_progress(progress)
@@ -488,14 +516,15 @@ Return ONLY a JSON object using this exact schema:
                         headers=self.headers,
                         visited_urls=self.visited_urls,
                         query_domains=self.researcher.query_domains,
-                        # Propagate MCP configuration to nested researchers
                         mcp_configs=self.researcher.mcp_configs,
-                        mcp_strategy=self.researcher.mcp_strategy
+                        mcp_strategy=self.researcher.mcp_strategy,
+                        _budget_parent=self.researcher,
                     )
 
                     # Conduct research
                     context = await researcher.conduct_research()
-                    self.researcher.add_costs(researcher.get_costs())
+                    if getattr(researcher, "_budget_parent", None) is not self.researcher:
+                        self.researcher.add_costs(researcher.get_costs())
 
                     # Get results and visited URLs
                     visited = researcher.visited_urls
@@ -503,13 +532,14 @@ Return ONLY a JSON object using this exact schema:
 
                     # Empty retrievals still count toward progress, costs and visited URLs.
                     context_text = "\n".join(context) if isinstance(context, list) else (context or "")
-                    if context_text.strip():
+                    if not context_text.strip():
+                        context_text = ""
+                    if context_text and not self._is_budget_exceeded():
                         results = await self.process_research_results(
                             query=serp_query['query'],
                             context=context
                         )
                     else:
-                        context_text = ""
                         results = {"learnings": [], "citations": {}, "followUpQuestions": []}
 
                     # Update progress
@@ -586,7 +616,7 @@ Return ONLY a JSON object using this exact schema:
                 continue
 
             # Continue deeper if needed
-            if depth > 1:
+            if depth > 1 and not self._is_budget_exceeded():
                 new_breadth = min(breadth, max(2, breadth // 2))
                 new_depth = depth - 1
                 progress.current_depth += 1
