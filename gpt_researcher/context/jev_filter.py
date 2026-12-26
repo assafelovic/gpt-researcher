@@ -187,7 +187,10 @@ class JevContextCompressor:
         ranked = [ScoredChunk(chunk, score, i) for i, (chunk, score) in enumerate(zip(chunks, scores))]
         return sorted(ranked, key=lambda c: (-c.score, c.position))
 
-    async def async_get_context(self, query: str, max_results: int = 5, cost_callback=None) -> str:
+    async def async_get_context(self, query: str, max_results: int | None = None, cost_callback=None) -> str:
+        # Default to the limit this compressor was constructed with, like ContextCompressor.
+        if max_results is None:
+            max_results = self.max_results
         # Same shortcut as ContextCompressor: little content needs no filtering.
         total_chars = sum(len(str(doc.get("raw_content") or "")) for doc in self.documents)
         if total_chars < int(os.environ.get("COMPRESSION_THRESHOLD", "8000")) and len(self.documents) <= max_results:
