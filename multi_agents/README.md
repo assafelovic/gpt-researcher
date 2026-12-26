@@ -57,8 +57,10 @@ produces the complete Markdown and the publisher skips the default report sectio
 and diagrams. Word counts use whitespace-separated tokens. The planner interprets
 natural language; only the constraints it extracts are checked before export.
 
-The workflow retains excerpts (up to 4,000 characters per research pass) and
-URL/DOI identifiers from the selected context. If all passes return empty context,
+The workflow retains the selected context and its URL/DOI identifiers. The fact
+checker reads up to 100,000 characters of it per round, starting with passages from
+the sources that the draft cites, so its model needs a context window of about
+50,000 tokens. If all passes return empty context,
 it returns the requested no-evidence response (for example, `NODATA`) or a short
 abstention. Identifier matching checks presence, not whether a source supports
 a particular claim. Review precise figures against the original sources.
