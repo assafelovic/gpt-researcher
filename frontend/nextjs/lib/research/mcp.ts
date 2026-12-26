@@ -52,10 +52,17 @@ export function checkMcp(text: string): McpCheck {
     return { state: 'invalid', servers: [], message: `Not valid JSON. ${(e as Error).message}` };
   }
   if (!Array.isArray(parsed)) return { state: 'invalid', servers: [], message: 'The config must be a list of servers, in [ ].' };
-  const problems = parsed.flatMap((server: Record<string, unknown> | null, i) => [
-    ...(server?.name ? [] : [`server ${i + 1} has no name`]),
-    ...(server?.command || server?.connection_url ? [] : [`server ${i + 1} needs a command or a connection_url`]),
-  ]);
+  const names = new Set<unknown>();
+  const problems = parsed.flatMap((server: Record<string, unknown> | null, i) => {
+    const name = server?.name;
+    const duplicate = !!name && names.has(name);
+    if (name) names.add(name);
+    return [
+      ...(name ? [] : [`server ${i + 1} has no name`]),
+      ...(duplicate ? [`server ${i + 1} reuses the name ${JSON.stringify(name)}`] : []),
+      ...(server?.command || server?.connection_url ? [] : [`server ${i + 1} needs a command or a connection_url`]),
+    ];
+  });
   if (problems.length) return { state: 'invalid', servers: [], message: `${problems.join(', ')}.`.replace(/^./, (c) => c.toUpperCase()) };
   const servers = parsed as McpServer[];
   return { state: 'ready', servers, message: `${servers.length} server${servers.length === 1 ? '' : 's'} ready.` };

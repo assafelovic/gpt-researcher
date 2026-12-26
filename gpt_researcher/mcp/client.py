@@ -61,6 +61,8 @@ class MCPClientManager:
             server_name = config.get("name")
             if server_name is None:
                 server_name = f"mcp_server_{i+1}"
+            if server_name in server_configs:
+                raise ValueError(f"Duplicate MCP server name: {server_name!r}")
             
             # Build the server config
             server_config = {}
