@@ -29,11 +29,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from dotenv import load_dotenv
-from langchain_openai import ChatOpenAI
-
 from gpt_researcher.agent import GPTResearcher
 from gpt_researcher.utils.enum import ReportType, ReportSource, Tone
 
+from evals.grader import build_grader_model
 from evals.quality_eval.metrics import evaluate_report, skipped as _skipped, is_skipped as _is_skipped
 
 try:
@@ -42,7 +41,6 @@ try:
 except ImportError:
     _HALLUCINATION_AVAILABLE = False
 
-GRADER_MODEL_NAME = "gpt-4-turbo"
 LOGS_DIR = Path(__file__).parent / "logs"
 QUERIES_FILE = Path(__file__).parent.parent / "hallucination_eval" / "inputs" / "search_queries.jsonl"
 
@@ -133,6 +131,7 @@ async def evaluate_single_query(
 
     result = {
         "query":             query,
+        "grader_model":      grader_model.model_name,
         "latency_seconds":   latency,
         "cost":              cost,
         "source_count":      len(sources),
@@ -190,11 +189,7 @@ async def main(num_examples: int, run_subtopic: bool, run_hallucination: bool, r
 
     run_start     = time.perf_counter()
     run_timestamp = datetime.now(timezone.utc).isoformat()
-    grader_model  = ChatOpenAI(
-        temperature=0,
-        model_name=GRADER_MODEL_NAME,
-        openai_api_key=os.getenv("OPENAI_API_KEY"),
-    )
+    grader_model  = build_grader_model()
 
     if run_hallucination and not _HALLUCINATION_AVAILABLE:
         print("Warning: judges library not installed — hallucination metric will be skipped.")
@@ -215,7 +210,7 @@ async def main(num_examples: int, run_subtopic: bool, run_hallucination: bool, r
             results.append(r)
         except Exception as e:
             print(f"   [ERROR] {e}")
-            results.append({"query": query, "error": str(e)})
+            results.append({"query": query, "grader_model": grader_model.model_name, "error": str(e)})
 
     successful = [r for r in results if "error" not in r]
     n = len(successful)
@@ -277,7 +272,7 @@ async def main(num_examples: int, run_subtopic: bool, run_hallucination: bool, r
         "run_metadata": {
             "timestamp":            run_timestamp,
             "git_commit":           _get_git_commit(),
-            "grader_model":         GRADER_MODEL_NAME,
+            "grader_model":         grader_model.model_name,
             "researcher_model":     os.getenv("SMART_LLM", "openai:gpt-4.1"),
             "num_examples":         num_examples,
             "subtopic_enabled":       run_subtopic,
