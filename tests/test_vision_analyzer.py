@@ -336,6 +336,7 @@ async def test_vlm_call_goes_through_shared_llm_layer(monkeypatch):
     captured = {}
 
     async def fake_create_chat_completion(**kwargs):
+        assert kwargs["max_tokens"] >= 2000  # Room for a reasoning model to think and answer :-)
         captured.update(kwargs)
         return '{"caption": "a chart", "text": "12%", "relevant": true}'
 

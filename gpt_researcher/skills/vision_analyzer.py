@@ -391,7 +391,10 @@ class VisionAnalyzer:
             model=self.model,
             messages=messages,
             temperature=0,
-            max_tokens=400,
+            # Reasoning models count their thinking against this limit; the
+            # description itself is shortened later. :-)
+            max_tokens=2000,
+            reasoning_effort="low",
             llm_provider=self.provider,
             llm_kwargs=self.cfg.llm_kwargs,
             cost_callback=getattr(self.researcher, "add_costs", None),
