@@ -139,11 +139,18 @@ async def test_markdown_output_encoding(
 
 
 @pytest.mark.asyncio
-async def test_unencodable_markdown_leaves_no_report(
-    tmp_path, monkeypatch, offline_research
+async def test_unencodable_markdown_is_saved_as_utf8(
+    tmp_path, monkeypatch, offline_research, capsys
 ):
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(UnicodeEncodeError):
-        await run_cli("Café", "--encoding", "ascii", "--no-pdf", "--no-docx")
+    await run_cli("Café", "--encoding", "ascii", "--no-pdf", "--no-docx")
 
-    assert not list(Path("outputs").glob("*.md"))
+    (report,) = Path("outputs").glob("*.md")
+    assert 'query: "Café"' in report.read_text(encoding="utf-8")
+    assert "using utf-8" in capsys.readouterr().out
+
+
+def test_unknown_encoding_is_rejected_before_the_research(capsys):
+    with pytest.raises(SystemExit):
+        cli.cli.parse_args(["Café", "--report_type", "research_report", "--encoding", "utf-88"])
+    assert "unknown encoding" in capsys.readouterr().err

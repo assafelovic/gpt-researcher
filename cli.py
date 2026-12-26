@@ -89,9 +89,18 @@ cli.add_argument(
 # Arg: Encoding
 # =====================================
 
+def _text_encoding(name: str) -> str:
+    # Reject a bad name before the research runs, not when its report is saved :-)
+    try:
+        "".encode(name)
+    except LookupError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+    return name
+
+
 cli.add_argument(
     "--encoding",
-    type=str,
+    type=_text_encoding,
     help="The encoding to use for the output file (default: utf-8).",
     default="utf-8"
 )
@@ -343,7 +352,13 @@ async def main(args):
     output_dir.mkdir(parents=True, exist_ok=True)
     md_path = _resolve_unique_path(output_dir, safe_stem, ".md")
     # Encode before opening the file so a codec error cannot leave an empty report.
-    markdown_bytes = final_markdown.replace("\n", os.linesep).encode(args.encoding)
+    markdown = final_markdown.replace("\n", os.linesep)
+    try:
+        markdown_bytes = markdown.encode(args.encoding)
+    except UnicodeEncodeError as e:
+        # The research is already paid for, so keep the report :-)
+        print(f"Warning: the report cannot be written as {args.encoding} ({e.reason}); using utf-8.")
+        markdown_bytes = markdown.encode("utf-8")
     md_path.write_bytes(markdown_bytes)
     print(f"Report written to '{md_path}'")
 
