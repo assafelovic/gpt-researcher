@@ -73,6 +73,21 @@ def extract_sections(markdown_text: str) -> List[Dict[str, str]]:
     
     return sections
 
+def _toc_label(text: str) -> str:
+    # Escape Markdown markers as character references so renderers display
+    # the original text. A single underscore inside a word can stay literal.
+    markers = (
+        r"[\\`*\[~|]|_{2,}|\b_|_\b"  # inline markup
+        r"|\.{3,}|[\r\n]"  # smart ellipses and line breaks
+        r"|^[#+=-]|^\d(?=\d*[.)](?:\s|$))"  # headings, rules and list markers
+    )
+    return re.sub(
+        markers,
+        lambda match: "".join(f"&#{ord(char)};" for char in match[0]),
+        escape(text, quote=False),
+    )
+
+
 def table_of_contents(markdown_text: str) -> str:
     """
     Generate a table of contents for the given markdown text.
@@ -89,7 +104,7 @@ def table_of_contents(markdown_text: str) -> str:
     def generate_table_of_contents(headers, indent_level=0):
         toc = ""
         for header in headers:
-            toc += " " * (indent_level * 4) + "- " + escape(header["text"], quote=False) + "\n"
+            toc += " " * (indent_level * 4) + "- " + _toc_label(header["text"]) + "\n"
             if "children" in header:
                 toc += generate_table_of_contents(header["children"], indent_level + 1)
         return toc
