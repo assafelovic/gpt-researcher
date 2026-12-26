@@ -142,3 +142,7 @@ messages. The plain chat fallback receives the original roles and may fail.
 A missing report returns HTTP 404. If the chat call raises an exception,
 the POST can return HTTP 200 with an `error` field. Check the JSON before
 sending the next question.
+
+If the backend cannot read its report store (`data/reports.json` by default),
+the `/api/reports` routes return HTTP 500 and leave the file as it is. The
+server log names the problem. Repair the file or move it away.
