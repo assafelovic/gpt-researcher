@@ -15,6 +15,8 @@ from ..context.select import select_context
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_WRITTEN_RESULTS = 10
+
 
 class ContextManager:
     """Manages context retrieval and compression for research.
@@ -90,7 +92,7 @@ class ContextManager:
         current_subtopic: str,
         draft_section_titles: List[str],
         written_contents: List[Dict],
-        max_results: int = 10
+        max_results: int = DEFAULT_WRITTEN_RESULTS
     ) -> List[str]:
         """Get similar written contents based on draft section titles.
 
@@ -106,11 +108,20 @@ class ContextManager:
         Returns:
             List of relevant written content strings.
         """
+        if max_results <= 0:
+            return []
+
         all_queries = [current_subtopic] + draft_section_titles
+        query_options = dict(self.researcher.kwargs)
+        # Keep the original candidate pool for small limits: duplicates are
+        # removed only after the results of all queries have been combined.
+        query_options.setdefault("max_results", max(DEFAULT_WRITTEN_RESULTS, max_results))
 
         async def process_query(query: str) -> List[str]:
             try:
-                return await self.__get_similar_written_contents_by_query(query, written_contents, **self.researcher.kwargs)
+                return await self.__get_similar_written_contents_by_query(
+                    query, written_contents, **query_options
+                )
             except Exception as e:
                 # One failing query (e.g. a transient embeddings error) must not
                 # abort its siblings or the report write; fall back to the same
@@ -133,7 +144,7 @@ class ContextManager:
         query: str,
         written_contents: List[Dict],
         similarity_threshold: float = 0.5,
-        max_results: int = 10
+        max_results: int = DEFAULT_WRITTEN_RESULTS
     ) -> List[str]:
         """Get similar written contents for a single query.
 

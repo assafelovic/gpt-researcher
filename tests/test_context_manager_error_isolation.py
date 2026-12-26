@@ -129,3 +129,20 @@ def test_failing_written_content_query_degrades_instead_of_aborting(monkeypatch)
     assert isinstance(results, list) and results
     assert any("Battery costs" in r for r in results)
     assert fallbacks == [FAILING_QUERY]
+
+
+@pytest.mark.parametrize("limit", [12, 25])
+def test_written_content_uses_requested_limit_during_ranking(monkeypatch, limit):
+    fallbacks = _count_fallbacks(monkeypatch)
+    manager = ContextManager(_FakeResearcher())
+    sections = [
+        {"section_title": f"Section {i}", "written_content": "battery cost"}
+        for i in range(30)
+    ]
+    results = asyncio.run(
+        manager.get_similar_written_contents_by_draft_section_titles(
+            "battery cost", [], sections, max_results=limit
+        )
+    )
+    assert fallbacks == []
+    assert len(set(results)) == limit
