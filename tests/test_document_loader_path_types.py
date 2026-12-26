@@ -47,6 +47,22 @@ def test_document_loader_directory_str_and_path(tmp_path):
     }
 
 
+@pytest.mark.asyncio
+async def test_blank_local_file_is_not_evidence_on_the_shortcut(tmp_path, monkeypatch):
+    monkeypatch.setenv("COMPRESSION_THRESHOLD", "8000")
+    blank = tmp_path / "blank.txt"
+    blank.write_text(" \t\n", encoding="utf-8")
+    study = tmp_path / "study.txt"
+    study.write_text("  cost: 17 USD", encoding="utf-8")
+    cfg = SimpleNamespace(context_filter="keyword")
+
+    assert await select_context("cost", await DocumentLoader(blank).load(), cfg) == ""
+    pages = await DocumentLoader([blank, study]).load()
+    context = await select_context("cost", pages, cfg)
+    assert "blank.txt" not in context
+    assert "Source: study.txt" in context and "  cost: 17 USD" in context
+
+
 def test_document_loader_list_of_mixed_paths(tmp_path):
     f1 = tmp_path / "file1.txt"
     f2 = tmp_path / "file2.txt"

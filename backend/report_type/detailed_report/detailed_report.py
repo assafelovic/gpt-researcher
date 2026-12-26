@@ -74,6 +74,10 @@ class DetailedReport:
         self.global_written_sections: List[str] = []
         self.global_urls: Set[str] = set(
             self.source_urls) if self.source_urls else set()
+        # URLs whose content was actually retrieved, for the References
+        # section. visited_urls also holds failed fetch attempts (it is the
+        # deduplication set), so it must not double as the bibliography.
+        self.retrieved_source_urls: Set[str] = set()
 
     def _generate_research_id(self, query: str) -> str:
         """Generate a unique research ID from query and timestamp."""
@@ -93,6 +97,25 @@ class DetailedReport:
     async def _initial_research(self) -> None:
         await self.gpt_researcher.conduct_research()
         self.global_urls = self.gpt_researcher.visited_urls
+        self._collect_retrieved_source_urls(self.gpt_researcher)
+
+    def _collect_retrieved_source_urls(self, researcher: GPTResearcher) -> None:
+        # research_sources only gains an entry once content is in hand:
+        # scraped pages that returned content, and prefetched retriever
+        # results (stored as a bare {"url": ...} dict). A URL that was
+        # merely attempted and failed never lands here.
+        get_sources = getattr(researcher, "get_research_sources", None)
+        if not callable(get_sources):
+            return
+        retrieved = getattr(self, "retrieved_source_urls", None)
+        if retrieved is None:
+            retrieved = self.retrieved_source_urls = set()
+        for page in get_sources() or []:
+            if not isinstance(page, dict):
+                continue
+            url = page.get("url")
+            if isinstance(url, str) and url.startswith(("http://", "https://")):
+                retrieved.add(url)
 
     async def _get_all_subtopics(self) -> List[Dict]:
         subtopics_data = await self.gpt_researcher.get_subtopics()
@@ -175,6 +198,7 @@ class DetailedReport:
             subtopic_assistant.cfg.max_search_results_per_query = int(self.max_search_results)
 
         await subtopic_assistant.conduct_research()
+        self._collect_retrieved_source_urls(subtopic_assistant)
 
         draft_section_titles = await subtopic_assistant.get_draft_section_titles(current_subtopic_task)
 
@@ -219,7 +243,7 @@ class DetailedReport:
         toc = self.gpt_researcher.table_of_contents(report_body)
         conclusion = await self.gpt_researcher.write_report_conclusion(report_body)
         conclusion_with_references = self.gpt_researcher.add_references(
-            conclusion, self.gpt_researcher.visited_urls)
+            conclusion, self.retrieved_source_urls)
         report = f"{introduction}\n\n{toc}\n\n{report_body}\n\n{conclusion_with_references}"
         
         # Note: Images are now pre-generated during conduct_research() and embedded during write_report()

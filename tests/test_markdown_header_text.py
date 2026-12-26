@@ -50,3 +50,13 @@ def test_toc_escapes_angle_brackets_from_code_spans():
     source = "## The `<div>` element\n\nBody."
     assert extract_headers(source)[0]["text"] == "The <div> element"
     assert "- The &lt;div&gt; element\n" in table_of_contents(source)
+
+
+def test_section_boundary_at_heading_with_attributes():
+    source = '## One\n\nFirst.\n\n<h2 id="two">Two</h2>\n\nSecond.'
+
+    assert [h["text"] for h in extract_headers(source)] == ["One", "Two"]
+    assert extract_sections(source) == [
+        {"section_title": "One", "written_content": "First."},
+        {"section_title": "Two", "written_content": "Second."},
+    ]

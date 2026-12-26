@@ -1,3 +1,4 @@
+import re
 import warnings
 from datetime import date, datetime, timezone
 
@@ -553,11 +554,15 @@ Instructions:
     @staticmethod
     def pretty_print_docs(docs: list[Document], top_n: int | None = None) -> str:
         """Compress the list of documents into a context string"""
-        return f"\n".join(f"Source: {d.metadata.get('source')}\n"
-                          f"Title: {d.metadata.get('title')}\n"
-                          f"Content: {d.page_content}\n"
-                          for i, d in enumerate(docs)
-                          if top_n is None or i < top_n)
+        parts = []
+        for i, d in enumerate(docs):
+            if top_n is not None and i >= top_n:
+                break
+            title = d.metadata.get('title')
+            parts.append(f"Source: {d.metadata.get('source')}\n"
+                         f"Title: {'' if title is None else title}\n"
+                         f"Content: {d.page_content}\n")
+        return "\n".join(parts)
 
     @staticmethod
     def join_local_web_documents(docs_context: str, web_context: str) -> str:
@@ -758,9 +763,14 @@ class GranitePromptFamily(PromptFamily):
 
     def _get_granite_class(self) -> type[PromptFamily]:
         """Get the right granite prompt family based on the version number"""
-        if "3.3" in self.cfg.smart_llm:
-            return Granite33PromptFamily
-        if "3" in self.cfg.smart_llm:
+        # Match the version token that follows "granite" (e.g. granite-3.3,
+        # granite3.3:8b), not any "3" in the identifier: parameter sizes
+        # such as 350m, 13b or 3b must not select Granite 3 formatting.
+        model = (self.cfg.smart_llm or "").rsplit("/", 1)[-1].lower()
+        match = re.search(r"granite[-_]?3(?:\.(\d+))?(?=$|[-_:])", model)
+        if match:
+            if match.group(1) == "3":
+                return Granite33PromptFamily
             return Granite3PromptFamily
         # If not a known version, return the default
         return PromptFamily
@@ -784,7 +794,7 @@ class Granite3PromptFamily(PromptFamily):
             return ""
         all_documents = "\n\n".join([
             f"Document {doc.metadata.get('source', i)}\n" + \
-            f"Title: {doc.metadata.get('title')}\n" + \
+            f"Title: {'' if (title := doc.metadata.get('title')) is None else title}\n" + \
             doc.page_content
             for i, doc in enumerate(docs)
             if top_n is None or i < top_n

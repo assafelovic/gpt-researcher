@@ -58,7 +58,7 @@ def extract_sections(markdown_text: str) -> List[Dict[str, str]]:
     sections = []
     parsed_md = markdown.markdown(markdown_text, extensions=["fenced_code"])
     
-    pattern = r'<h\d>(.*?)</h\d>(.*?)(?=<h\d>|$)'
+    pattern = r'<h[1-6]\b[^>]*>(.*?)</h[1-6]>(.*?)(?=<h[1-6]\b|$)'
     matches = re.findall(pattern, parsed_md, re.DOTALL)
     
     for title, content in matches:
@@ -102,6 +102,19 @@ def table_of_contents(markdown_text: str) -> str:
         print("table_of_contents Exception : ", e)
         return markdown_text
 
+def _reference_destination(url: str) -> str:
+    """Use an angle-bracket destination when the URL has unmatched parentheses."""
+    depth = 0
+    for char in url:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            if depth == 0:
+                return f"<{url}>"
+            depth -= 1
+    return f"<{url}>" if depth else url
+
+
 def add_references(report_markdown: str, visited_urls: set) -> str:
     """
     Add references to the markdown report.
@@ -123,7 +136,11 @@ def add_references(report_markdown: str, visited_urls: set) -> str:
         # set, whose iteration order varies from run to run (and across
         # processes), which made the final report's References section
         # non-reproducible for the same inputs.
-        url_markdown += "".join(f"- [{url}]({url})\n" for url in sorted(visited_urls))
+        reference_links = []
+        for url in sorted(visited_urls):
+            destination = _reference_destination(url)
+            reference_links.append(f"- [{url}]({destination})\n")
+        url_markdown += "".join(reference_links)
         updated_markdown_report = report_markdown + url_markdown
         return updated_markdown_report
     except Exception as e:

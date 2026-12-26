@@ -33,6 +33,7 @@ async def test_generated_queries_ignore_non_string_values(monkeypatch, response,
         query_processing, "create_chat_completion", AsyncMock(return_value=response)
     )
     config = SimpleNamespace(
+        temperature=0.4,
         max_iterations=3,
         strategic_llm_model="test-model",
         strategic_llm_provider="test-provider",
@@ -69,6 +70,7 @@ async def test_generated_queries_respect_max_iterations(
         query_processing, "create_chat_completion", AsyncMock(return_value=response)
     )
     config = SimpleNamespace(
+        temperature=0.4,
         max_iterations=max_iterations,
         strategic_llm_model="test-model",
         strategic_llm_provider="test-provider",
@@ -91,6 +93,7 @@ async def test_duplicate_generated_queries_are_searched_once(monkeypatch):
         query_processing, "create_chat_completion", AsyncMock(return_value=response)
     )
     config = SimpleNamespace(
+        temperature=0.4,
         max_iterations=3,
         strategic_llm_model="test-model",
         strategic_llm_provider="test-provider",

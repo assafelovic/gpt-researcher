@@ -7,6 +7,7 @@ autonomous research and report generation using LLMs and web search.
 import asyncio
 import json
 import os
+import re
 from collections.abc import Callable
 from typing import Any, Optional
 
@@ -37,6 +38,33 @@ from .vector_store import VectorStoreWrapper
 
 # Strong references so fire-and-forget log tasks aren't garbage-collected mid-flight.
 _PENDING_LOG_TASKS: set[asyncio.Task] = set()
+
+
+def _count_embedded_images(report: str, available_images: list) -> int:
+    """Count pre-generated images actually embedded in ``report``.
+
+    The model is only *asked* to embed the available images; it may use
+    some, none, or (when generation is skipped for lack of context) the
+    report may contain no images at all. Reporting ``len(available_images)``
+    therefore overstates what was embedded. Count an available image only
+    when its URL appears as a Markdown image (``![alt](url)``, optionally
+    with a title or angle-bracketed URL) or an HTML ``<img src="url">``,
+    so a bare mention/link of the URL does not count.
+    """
+    if not report or not available_images:
+        return 0
+
+    def is_embedded(url: str) -> bool:
+        target = re.escape(url)
+        return bool(
+            re.search(rf"!\[[^\]]*\]\(\s*(?:<{target}>|{target})(?:\s+[\"'][^\n]*?)?\s*\)", report)
+            or re.search(rf"<img\b[^>]*\bsrc\s*=\s*[\"']{target}[\"']", report, re.IGNORECASE)
+        )
+
+    return sum(
+        1 for img in available_images
+        if isinstance(img, dict) and img.get("url") and is_embedded(img["url"])
+    )
 
 
 class GPTResearcher:
@@ -158,6 +186,12 @@ class GPTResearcher:
         # on the researcher alone meant the documented option was never applied.
         if max_subtopics is not None:
             self.cfg.max_subtopics = max_subtopics
+        # temperature is a config value, not an LLM-call kwarg: leaving it in
+        # self.kwargs forwards it into calls that already pass temperature=
+        # explicitly (agent selection, planner fallback, report generation),
+        # raising "got multiple values for keyword argument 'temperature'".
+        if "temperature" in self.kwargs:
+            self.cfg.temperature = self.kwargs.pop("temperature")
         self.max_subtopics = getattr(self.cfg, "max_subtopics", max_subtopics)
         self.tone = tone if isinstance(tone, Tone) else Tone.Objective
         self.source_urls = source_urls
@@ -509,8 +543,7 @@ class GPTResearcher:
             The generated report as a string.
         """
         # Use pre-generated images if available (generated during conduct_research)
-        has_available_images = bool(self.available_images)
-        
+
         self._current_step = "report_writing"
         await self._log_event("research", step="writing_report", details={
             "existing_headers": existing_headers,
@@ -529,7 +562,7 @@ class GPTResearcher:
 
         await self._log_event("research", step="report_completed", details={
             "report_length": len(report),
-            "images_embedded": len(self.available_images) if has_available_images else 0,
+            "images_embedded": _count_embedded_images(report, self.available_images),
         })
         return report
 

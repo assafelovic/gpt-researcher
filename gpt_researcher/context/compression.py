@@ -168,7 +168,7 @@ class ContextCompressor:
         self.similarity_threshold = similarity_threshold
         self.prompt_family = prompt_family
 
-    def __get_contextual_retriever(self):
+    def __get_contextual_retriever(self, max_results: int):
         """Build the contextual compression retriever pipeline.
 
         Returns:
@@ -176,8 +176,11 @@ class ContextCompressor:
             and embedding-based filtering.
         """
         splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=100)
-        relevance_filter = EmbeddingsFilter(embeddings=self.embeddings,
-                                            similarity_threshold=self.similarity_threshold)
+        relevance_filter = EmbeddingsFilter(
+            embeddings=self.embeddings,
+            k=max_results,
+            similarity_threshold=self.similarity_threshold,
+        )
         pipeline_compressor = DocumentCompressorPipeline(
             transformers=[splitter, relevance_filter]
         )
@@ -225,6 +228,7 @@ class ContextCompressor:
                     },
                 )
                 for doc in self.documents[:max_results]
+                if (doc.get("raw_content") or "").strip()
             ]
             return self.prompt_family.pretty_print_docs(direct_docs, max_results)
 
@@ -233,8 +237,8 @@ class ContextCompressor:
             return self.prompt_family.pretty_print_docs([], max_results)
 
         # Standard path: use compression for large content
-        compressed_docs = self.__get_contextual_retriever()
-        if cost_callback:
+        compressed_docs = self.__get_contextual_retriever(max_results)
+        if cost_callback is not None:
             cost_callback(estimate_embedding_cost(model=OPENAI_EMBEDDING_MODEL, docs=self.documents))
         relevant_docs = await _invoke_with_timeout(compressed_docs, query, **self.kwargs)
         return self.prompt_family.pretty_print_docs(relevant_docs, max_results)
@@ -267,15 +271,18 @@ class WrittenContentCompressor:
         self.embeddings = embeddings
         self.similarity_threshold = similarity_threshold
 
-    def __get_contextual_retriever(self):
+    def __get_contextual_retriever(self, max_results: int):
         """Build the contextual compression retriever for sections.
 
         Returns:
             A ContextualCompressionRetriever configured for section retrieval.
         """
         splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=100)
-        relevance_filter = EmbeddingsFilter(embeddings=self.embeddings,
-                                            similarity_threshold=self.similarity_threshold)
+        relevance_filter = EmbeddingsFilter(
+            embeddings=self.embeddings,
+            k=max_results,
+            similarity_threshold=self.similarity_threshold,
+        )
         pipeline_compressor = DocumentCompressorPipeline(
             transformers=[splitter, relevance_filter]
         )
@@ -310,8 +317,8 @@ class WrittenContentCompressor:
         Returns:
             List of formatted section strings.
         """
-        compressed_docs = self.__get_contextual_retriever()
-        if cost_callback:
+        compressed_docs = self.__get_contextual_retriever(max_results)
+        if cost_callback is not None:
             cost_callback(estimate_embedding_cost(model=OPENAI_EMBEDDING_MODEL, docs=self.documents))
         relevant_docs = await _invoke_with_timeout(compressed_docs, query, **self.kwargs)
         return self.__pretty_docs_list(relevant_docs, max_results)

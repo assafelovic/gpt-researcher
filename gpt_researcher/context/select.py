@@ -55,7 +55,7 @@ async def select_context(
     pages: list[dict],
     cfg,
     *,
-    max_results: int = 10,
+    max_results: int | None = None,
     prompt_family: type[PromptFamily] | PromptFamily = PromptFamily,
     cost_callback: Callable[[float], None] | None = None,
     embeddings: Callable[[], object] | None = None,
@@ -64,22 +64,35 @@ async def select_context(
 
     ``embeddings`` is a zero-argument factory, called only in embeddings mode,
     so nothing builds an embedding model unless that mode is chosen.
+
+    ``max_results=None`` (the default) keeps each strategy's own budget: 10
+    for the short-content, Jev and embeddings paths, ``KEYWORD_MAX_RESULTS``
+    for keyword ranking. An explicitly supplied value is a hard cap on the
+    number of returned entries for every path, including keyword ranking and
+    the keyword fallback after a Jev/embeddings failure; keyword ranking
+    additionally stays within ``KEYWORD_MAX_RESULTS``.
     """
+    if max_results is not None:
+        max_results = max(0, max_results)
+    # Budget for the paths whose default has always been 10.
+    default_limit = 10 if max_results is None else max_results
     mode = resolve_context_filter(getattr(cfg, "context_filter", None))
     prompt_family = prompt_family or PromptFamily
 
     if mode == "none":
-        return prompt_family.pretty_print_docs(_as_documents(pages))
+        documents = SearchAPIRetriever(pages=pages, cap_content=False).invoke("")
+        return prompt_family.pretty_print_docs(documents)
 
     # Little content needs no filtering, whatever the mode.
     total_chars = sum(len(str(p.get("raw_content") or "")) for p in pages)
-    if total_chars < int(os.environ.get("COMPRESSION_THRESHOLD", "8000")) and len(pages) <= max_results:
-        return prompt_family.pretty_print_docs(_as_documents(pages)[:max_results], max_results)
+    if total_chars < int(os.environ.get("COMPRESSION_THRESHOLD", "8000")) and len(pages) <= default_limit:
+        docs = [doc for doc in _as_documents(pages) if doc.page_content.strip()]
+        return prompt_family.pretty_print_docs(docs, default_limit)
 
     if mode == "jev":
         try:
             return await JevContextCompressor(documents=pages, prompt_family=prompt_family).async_get_context(
-                query=query, max_results=max_results, cost_callback=cost_callback)
+                query=query, max_results=default_limit, cost_callback=cost_callback)
         except JevError as e:
             logger.warning(f"Jev context filter unavailable ({e}); using keyword ranking")
 
@@ -92,10 +105,11 @@ async def select_context(
                 embeddings=embeddings() if embeddings else None,
                 similarity_threshold=getattr(cfg, "similarity_threshold", None),
                 prompt_family=prompt_family,
-            ).async_get_context(query=query, max_results=max_results, cost_callback=cost_callback)
+            ).async_get_context(query=query, max_results=default_limit, cost_callback=cost_callback)
         except Exception as e:
             logger.warning(f"Embedding context filter unavailable ({e}); using keyword ranking")
 
+    keyword_limit = KEYWORD_MAX_RESULTS if max_results is None else min(max_results, KEYWORD_MAX_RESULTS)
     return await LexicalContextCompressor(
         documents=pages, relative_threshold=KEYWORD_RELATIVE_THRESHOLD, prompt_family=prompt_family,
-    ).async_get_context(query, KEYWORD_MAX_RESULTS)
+    ).async_get_context(query, keyword_limit)

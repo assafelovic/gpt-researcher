@@ -1,4 +1,5 @@
-const LINK_START = /\[([^\]]+)\]\((https?:\/\/)/y;
+const LINK_START = /\[([^\]]+)\]\((<)?(https?:\/\/)/y;
+const ANGLE_DESTINATION_END = /[^\s<>]+>\)/y;
 
 interface Link {
   label: string;
@@ -12,7 +13,15 @@ function readLink(markdown: string, start: number): Link | undefined {
   const match = LINK_START.exec(markdown);
   if (!match) return;
 
-  const urlStart = LINK_START.lastIndex - match[2].length;
+  const [, label, angleBracket, scheme] = match;
+  const urlStart = LINK_START.lastIndex - scheme.length;
+  if (angleBracket) {
+    ANGLE_DESTINATION_END.lastIndex = LINK_START.lastIndex;
+    if (!ANGLE_DESTINATION_END.test(markdown)) return;
+    const end = ANGLE_DESTINATION_END.lastIndex;
+    return { label, url: markdown.slice(urlStart, end - 2), end };
+  }
+
   let depth = 1;
   for (let i = LINK_START.lastIndex; i < markdown.length; i++) {
     const ch = markdown[i];
@@ -24,7 +33,7 @@ function readLink(markdown: string, start: number): Link | undefined {
     } else if (ch === ')' && --depth === 0) {
       if (i === LINK_START.lastIndex) return;
       const url = markdown.slice(urlStart, i).replace(/\\([\\()])/g, '$1');
-      return { label: match[1], url, end: i + 1 };
+      return { label, url, end: i + 1 };
     }
   }
 }
@@ -100,7 +109,8 @@ export function numberCitations(markdown: string, numberFor: (url: string) => nu
     const marks = links.map(({ label, url }) => {
       const n = numberFor(url);
       const safeLabel = label.replace(/"/g, '&quot;');
-      return `<a class="cite" href="${url}" data-cite="${n ?? ''}" data-label="${safeLabel}" aria-label="Source ${n ?? ''}: ${safeLabel}">${n ?? '•'}</a>`;
+      const safeUrl = url.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+      return `<a class="cite" href="${safeUrl}" data-cite="${n ?? ''}" data-label="${safeLabel}" aria-label="Source ${n ?? ''}: ${safeLabel}">${n ?? '•'}</a>`;
     });
     result += markdown.slice(offset, start) + `<sup class="cites">${marks.join('')}</sup>`;
     offset = end;

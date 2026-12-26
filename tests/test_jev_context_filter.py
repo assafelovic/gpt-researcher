@@ -71,6 +71,15 @@ def test_cost_is_reported_from_input_tokens():
     assert costs == [pytest.approx(client.calls * 100 / 1e6 * jev_filter.JEV_INPUT_PRICE_PER_MTOK)]
 
 
+def test_shortcut_drops_blank_pages_without_scoring():
+    client = FakeClient({})
+    pages = [_page("blank", " \t"), _page("study", "  evidence")]
+    context = _run(JevContextCompressor(pages, client=client).async_get_context("q"))
+    assert client.calls == 0
+    assert "blank" not in context
+    assert "Source: study" in context and "  evidence" in context
+
+
 def _transport(responses):
     """Serve the given (status, body) pairs in order and record requests."""
     seen = []
@@ -149,6 +158,37 @@ def test_request_shape_and_success(monkeypatch):
     question = seen[0]["questions"]["usefulness"]
     assert seen[0]["state"] == "x is y" and question["type"] == "score"
     assert "what is x?" in question["instructions"] and len(question["criteria"]) == 4
+
+
+@pytest.mark.parametrize("usage", [None, {"input_tokens": "unknown"}, {"input_tokens": []}])
+def test_valid_score_survives_unusable_usage(monkeypatch, usage):
+    transport, seen = _transport([(200, {**OK, "usage": usage})])
+    client, score = _score_with(transport, monkeypatch)
+    assert score == 2.5
+    assert client.input_tokens == 0
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize("installed, expected", [
+    ("1.2.3", "gpt-researcher/1.2.3"),
+    (None, "gpt-researcher"),  # source checkout without the package installed, as in Docker
+])
+def test_user_agent_names_gpt_researcher(monkeypatch, installed, expected):
+    def fake_version(name):
+        assert name == "gpt-researcher"
+        if installed is None:
+            raise jev_filter.PackageNotFoundError(name)
+        return installed
+
+    monkeypatch.setattr(jev_filter, "version", fake_version)
+    agents = []
+
+    def handler(request):
+        agents.append(request.headers["User-Agent"])
+        return httpx.Response(200, json=OK)
+
+    _score_with(httpx.MockTransport(handler), monkeypatch)
+    assert agents == [expected]
 
 
 def test_api_url_defaults_to_typesafe_systemone(monkeypatch):
@@ -262,10 +302,11 @@ def test_none_filter_passes_every_page_without_embeddings():
         verbose=False, websocket=None, kwargs={}, prompt_family=PromptFamily, add_costs=lambda c: None,
         cfg=SimpleNamespace(context_filter="none"), memory=SimpleNamespace(get_embeddings=no_embeddings),
     )
-    pages = [_page("a", "alpha " * 3000), _page("b", "beta " * 3000)]
+    long_page = "alpha " * 9000 + "\nFinal evidence from the long page."
+    pages = [_page("a", long_page), _page("b", "beta " * 3000)]
     context = _run(cm.ContextManager(researcher).get_similar_content_by_query("q", pages))
     assert "Source: a" in context and "Source: b" in context
-    assert context.count("alpha") == 3000
+    assert long_page in context
 
 
 def test_embeddings_are_built_only_when_used(monkeypatch):
@@ -282,3 +323,16 @@ def test_embeddings_are_built_only_when_used(monkeypatch):
     assert built == [], "constructing a researcher must not build an embedding model"
     first = researcher.memory
     assert researcher.memory is first and len(built) == 1
+
+
+def test_configured_limit_is_used_without_an_override():
+    pages = [_page(f"p{i}", _long("answer")) for i in range(3)]
+    context = _run(JevContextCompressor(pages, max_results=2, client=FakeClient({"answer": 3.0})).async_get_context("q"))
+    assert context.count("Source: ") == 2
+
+
+def test_explicit_limit_takes_precedence():
+    pages = [_page(f"p{i}", _long("answer")) for i in range(3)]
+    context = _run(JevContextCompressor(pages, max_results=1, client=FakeClient({"answer": 3.0}))
+                   .async_get_context("q", max_results=3))
+    assert context.count("Source: ") == 3
