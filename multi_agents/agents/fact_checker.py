@@ -15,7 +15,11 @@ class FactCheckerAgent:
         conclusion = research_state.get("conclusion", "")
         data = research_state.get("research_data", [])
         
-        draft = f"Introduction:\n{intro}\n\nSections Data:\n{data}\n\nConclusion:\n{conclusion}"
+        sources = research_state.get("sources") or []
+        draft = (
+            f"Introduction:\n{intro}\n\nSections Data:\n{data}\n\n"
+            f"Conclusion:\n{conclusion}\n\nReferences:\n{sources}"
+        )
 
         prompt = [
             {
@@ -24,7 +28,14 @@ class FactCheckerAgent:
             },
             {
                 "role": "user",
-                "content": f"Review the following draft for factual accuracy:\n\n{draft}\n\nIf you find critical errors, provide a list of them so the writer can revise the draft. If the draft is factually sound, return exactly the string 'None'. Do not return any other text if it is accepted."
+                "content": (
+                    f"Original request: {task.get('query') or research_state.get('title', '')}\n\n"
+                    f"Review the following draft for factual accuracy:\n\n{draft}\n\n"
+                    "Check that the references use links present in the research data and "
+                    "follow the original request's citation instructions. If you find critical "
+                    "errors, list them so the writer can revise the draft. If the draft is "
+                    "factually sound, return exactly the string 'None'."
+                ),
             }
         ]
 
