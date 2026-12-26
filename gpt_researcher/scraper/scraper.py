@@ -9,6 +9,7 @@ import importlib
 import logging
 import subprocess
 import sys
+from importlib.metadata import entry_points
 from urllib.parse import urlparse
 
 import requests
@@ -28,6 +29,11 @@ from . import (
     TavilyExtract,
     WebBaseLoaderScraper,
 )
+
+logger = logging.getLogger(__name__)
+
+#: Entry-point group that third-party packages use to register scrapers.
+SCRAPER_ENTRY_POINT_GROUP = "gpt_researcher.scrapers"
 
 # Known anti-bot/challenge-page markers, case-insensitive substring match.
 # These pages return HTTP 200 with real (often large) HTML bodies, so
@@ -111,6 +117,24 @@ def _looks_like_unextracted_pdf(text: str) -> bool:
         return True
     hits = sum(1 for marker in _PDF_STRUCTURE_MARKERS if marker in text)
     return hits >= _MIN_PDF_MARKER_HITS
+
+
+def _load_plugin_scraper(name: str):
+    """Load a scraper class that an installed package registered by name."""
+    for entry_point in entry_points(group=SCRAPER_ENTRY_POINT_GROUP, name=name):
+        try:
+            loaded = entry_point.load()
+        except Exception as exc:
+            logger.warning(f"Failed to load scraper plugin '{name}' ({entry_point.value}): {exc}")
+            return None
+        if not isinstance(loaded, type):
+            logger.warning(
+                f"Scraper plugin '{name}' ({entry_point.value}) resolved to "
+                f"{type(loaded).__name__}, not a scraper class; ignoring it"
+            )
+            return None
+        return loaded
+    return None
 
 
 class Scraper:
@@ -378,7 +402,9 @@ class Scraper:
         checks the link to determine the appropriate scraper class to use based on predefined mappings
         in the `SCRAPER_CLASSES` dictionary. If the link ends with ".pdf", it selects the
         `PDFScraper` class. URLs hosted by arxiv.org or its subdomains
-        select `ArxivScraper`.
+        select `ArxivScraper`. Any other name is looked up among installed
+        plugins registered under the `gpt_researcher.scrapers` entry-point
+        group. Built-in names always win.
         """
 
         SCRAPER_CLASSES = {
@@ -409,6 +435,8 @@ class Scraper:
             scraper_key = self.scraper
 
         scraper_class = SCRAPER_CLASSES.get(scraper_key)
+        if scraper_class is None:
+            scraper_class = _load_plugin_scraper(scraper_key)
         if scraper_class is None:
             raise Exception("Scraper not found.")
 
