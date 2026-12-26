@@ -3,11 +3,10 @@ sidebar_label: Image Understanding
 sidebar_position: 6
 ---
 
-# 🖼️ Image Understanding (Vision)
+# Image Understanding (Vision)
 
-GPT Researcher scrapes the images of the pages it reads, but until now only the
-**text** of a page reached the report writer - figures, charts and diagrams
-embedded as images were silently dropped. With the optional vision analyzer, the
+By default only the **text** of a scraped page reaches the report writer, so
+figures, charts and diagrams are lost. With the optional vision analyzer, the
 most relevant scraped images are sent to a vision-language model (VLM) and a
 compact caption/OCR block is injected into the research context, so reports can
 reason about visual evidence too.
@@ -17,9 +16,11 @@ reason about visual evidence too.
 1. The scraper already collects image URLs for every source page.
 2. The `VisionAnalyzer` skill ranks and de-duplicates those images, then keeps
    a few per sub-query (`VISION_MAX_IMAGES`, `VISION_MAX_IMAGES_PER_SOURCE`).
-3. Each image is streamed (with the same SSRF guard as page scraping) and the
-   download aborts once the size cap is crossed. The image is then sent to a
-   VLM through the shared LLM layer (retries, LLM_TIMEOUT, cost accounting).
+3. Each image is downloaded with the same private-address guard as page
+   scraping, applied to every redirect. The download stops at the size and time
+   limits, and anything that is not a PNG, JPEG, GIF or WebP file is skipped.
+   The image is then sent to the VLM through the shared LLM layer, so
+   `LLM_TIMEOUT` and cost tracking apply. A failed call is retried once.
 4. The VLM returns a caption, any legible text (OCR) and a relevance verdict,
    which the analyzer attaches to the source as `image_captions` and appends
    to the source content as a "Visual evidence" block.
@@ -34,7 +35,7 @@ working.
 
 ### 1. Choose a VLM endpoint
 
-Any OpenAI-compatible chat-completions endpoint works. Examples:
+The model must accept image input. Examples:
 
 ```bash
 # Any provider supported by the shared LLM layer works: VISION_LLM uses the
@@ -60,8 +61,8 @@ async def main():
         query="How does fenofibrate affect mortality in heart failure trials?",
         report_type="research_report",
     )
-    report = await researcher.conduct_research()
-    print(report)
+    await researcher.conduct_research()
+    print(await researcher.write_report())
 
 if __name__ == "__main__":
     asyncio.run(main())
@@ -80,7 +81,7 @@ images.
 | `VISION_MAX_IMAGES` | `3` | Images analyzed per sub-query (global cap). `0` = analyze none. |
 | `VISION_MAX_IMAGES_PER_SOURCE` | `2` | Images analyzed per scraped page. `0` = analyze none. |
 | `VISION_MAX_IMAGE_BYTES` | `8000000` | Streamed downloads abort once the image exceeds this. |
-| `VISION_TIMEOUT` | `60.0` | Per-request timeout in seconds. |
+| `VISION_TIMEOUT` | `60.0` | Time limit for downloading one image, in seconds. Model calls use `LLM_TIMEOUT`. |
 | `VISION_EMBED_IN_CONTEXT` | `true` | Append captions to the source content; the `image_captions` field is always stored. |
 
 ## What gets injected
@@ -89,20 +90,29 @@ Each enriched source gains an `image_captions` list and, when
 `VISION_EMBED_IN_CONTEXT=true`, a block like:
 
 ```text
-[Visual evidence from images in this source]
+[Visual evidence from images in this source: machine-written descriptions, unverified]
 - Bar chart of 12-month mortality by treatment arm. Visible text: Placebo 12% / Treatment 8%
 ```
 
 ## Notes and limits
 
-- Every analyzed image costs one VLM call, so keep the caps small (the
-  defaults target 2-3 calls per sub-query). Images the VLM marks as
-  irrelevant are dropped and never reach the research context.
+- Every analyzed image costs one VLM call. The cap is per sub-query, so a run
+  makes up to `VISION_MAX_IMAGES` calls times the number of sub-queries, and
+  detailed and deep research run many more sub-queries. Images the VLM marks as
+  irrelevant are dropped but still billed.
+- The calls are included in `get_costs()`. If a provider reports no token usage,
+  each image is estimated at 1,000 tokens.
+- The image, the page title and the research question are sent to the provider
+  in `VISION_LLM`. The image URL is not.
+- Descriptions are untrusted evidence. A page can put misleading text in an
+  image, and the model can misread one, so they enter the context as labelled,
+  length-limited page text, with the same trust as the page itself.
+- Only images found by the scraper are analyzed. PDFs and content returned
+  directly by a retriever have none.
 - Images that are blocked by hotlink protection or served behind cookies are
   skipped; the page text is still used.
 - An explicit `VISION_MAX_IMAGES=0` (or `VISION_MAX_IMAGES_PER_SOURCE=0`) keeps
   the feature configured but analyzes no images: nothing is downloaded and no
   billable VLM call is made.
 - OCR quality depends on the VLM; small axis labels may be missed.
-- The analyzer shares the SSRF guard used for page scraping, so it will not
-  fetch private or internal addresses unless `ALLOW_PRIVATE_URLS=true`.
+- The analyzer will not fetch private or internal addresses unless `ALLOW_PRIVATE_URLS=true`.

@@ -39,6 +39,29 @@ def get_llm(llm_provider: str, **kwargs):
     return GenericLLMProvider.from_provider(llm_provider, **kwargs)
 
 
+# Vision models bill an image by its dimensions, usually around this many tokens.
+_IMAGE_TOKEN_ESTIMATE = 1000
+
+
+def _cost_input(messages: list[dict[str, Any]]) -> str:
+    """Render messages for the fallback cost estimate.
+
+    An inline image is megabytes of base64. Counting that as text is slow and
+    reports dollars for a call that costs a fraction of a cent :-)
+    """
+    def without_image_data(message):
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            return message
+        return {**message, "content": [
+            " image" * _IMAGE_TOKEN_ESTIMATE
+            if isinstance(part, dict) and part.get("type") == "image_url" else part
+            for part in content
+        ]}
+
+    return str([without_image_data(message) for message in messages])
+
+
 async def create_chat_completion(
         messages: list[dict[str, str]],
         model: str | None = None,
@@ -50,6 +73,7 @@ async def create_chat_completion(
         llm_kwargs: dict[str, Any] | None = None,
         cost_callback: callable = None,
         reasoning_effort: str | None = ReasoningEfforts.Medium.value,
+        max_attempts: int = 10,
         **kwargs
 ) -> str:
     """Create a chat completion using the OpenAI API
@@ -64,6 +88,7 @@ async def create_chat_completion(
         llm_kwargs (dict[str, Any], optional): Additional LLM keyword arguments. Defaults to None.
         cost_callback: Callback function for updating cost.
         reasoning_effort (str, optional): Reasoning effort for OpenAI's reasoning models. Defaults to 'low'.
+        max_attempts (int): Attempts before giving up. Streams to a websocket are never retried.
         **kwargs: Additional keyword arguments.
     Returns:
         str: The response from the chat completion.
@@ -118,7 +143,8 @@ async def create_chat_completion(
     provider = get_llm(llm_provider, **provider_kwargs)
     response = ""
     # create response
-    max_attempts = 1 if (stream and websocket is not None) else 10
+    if stream and websocket is not None:
+        max_attempts = 1
     last_exception: Exception | None = None
     for attempt in range(1, max_attempts + 1):
         try:
@@ -141,7 +167,7 @@ async def create_chat_completion(
             llm_costs = calculate_llm_cost(
                 llm_provider=llm_provider,
                 model=model,
-                input_content=str(messages),
+                input_content=_cost_input(messages),
                 output_content=response,
                 response_metadata=provider.last_response_metadata,
                 usage_metadata=provider.last_usage_metadata,

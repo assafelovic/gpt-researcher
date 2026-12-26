@@ -201,6 +201,10 @@ RESEARCH_CACHE_DIR=~/.cache/gpt-researcher
 
 See [Research Cache](/docs/gpt-researcher/gptr/research-cache) for what is cached and how to replay a frozen snapshot.
 
+## Image Understanding
+
+Set `VISION_ENABLED=true` to have a vision model describe the most relevant images on scraped pages. It is off by default and adds model calls. See [Image Understanding](/docs/gpt-researcher/gptr/vision).
+
 ## Deep Research Configuration
 
 The deep research parameters allow you to fine-tune how GPT Researcher explores complex topics that require extensive knowledge gathering. These parameters work together to determine the thoroughness and efficiency of the research process:

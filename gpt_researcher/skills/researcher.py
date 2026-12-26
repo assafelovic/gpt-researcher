@@ -306,8 +306,9 @@ class ResearchConductor:
                 if page.get("url") in visited and page.get("raw_content")
             ]
         if new_search_urls:
+            new_pages = await self.researcher.scraper_manager.browse_urls(new_search_urls)
             scraped_content.extend(
-                await self.researcher.scraper_manager.browse_urls(new_search_urls)
+                await self._describe_images(new_pages, self.researcher.query)
             )
         self.logger.info(f"Collected content from {len(scraped_content)} URLs")
 
@@ -1065,6 +1066,13 @@ class ResearchConductor:
 
         return new_search_urls, prefetched_content
 
+    async def _describe_images(self, pages: list, query: str) -> list:
+        """Add descriptions of page images to the pages when VISION_ENABLED is set."""
+        analyzer = getattr(self.researcher, "vision_analyzer", None)
+        if analyzer is None or not analyzer.is_enabled():
+            return pages
+        return await analyzer.analyze(pages, query)
+
     async def _scrape_data_by_urls(self, sub_query, query_domains: list | None = None, *, initial_results=None):
         """
         Runs a sub-query across multiple retrievers and scrapes the resulting URLs.
@@ -1099,11 +1107,7 @@ class ResearchConductor:
         # Merge pre-fetched content from retrievers that already provide full text
         scraped_content.extend(prefetched_content)
 
-        # Optionally enrich sources with VLM descriptions of their images, so
-        # visual evidence reaches the same context pipeline as the page text.
-        vision_analyzer = getattr(self.researcher, "vision_analyzer", None)
-        if vision_analyzer is not None and vision_analyzer.is_enabled():
-            scraped_content = await vision_analyzer.analyze(scraped_content, sub_query)
+        scraped_content = await self._describe_images(scraped_content, sub_query)
 
         if self.researcher.vector_store:
             self.researcher.vector_store.load(scraped_content)
