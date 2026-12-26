@@ -45,6 +45,7 @@ class ResearchConductor:
         self.json_handler = get_json_handler()
         # Add cache for MCP results to avoid redundant calls
         self._mcp_results_cache = None
+        self._mcp_planning_results = {}
         # Guards cache population when research passes run concurrently
         self._mcp_cache_lock = asyncio.Lock()
         self._mcp_skip_reported = False
@@ -146,7 +147,9 @@ class ResearchConductor:
         
         self.logger.info(f"Starting research for query: {self.researcher.query}")
         
-        # Log active retrievers once at the start of research
+        # Share prefetches between concurrent passes, never across independent runs. :-)
+        self._mcp_results_cache = None
+        self._mcp_planning_results.clear()
         self._mcp_skip_reported = False
         retrievers = get_research_retrievers(self.researcher)
         retriever_names = [r.__name__ for r in retrievers]
@@ -446,13 +449,19 @@ class ResearchConductor:
                     self._mcp_results_cache = mcp_context
                     self.logger.info(f"MCP results cached: {len(mcp_context)} total context entries")
 
-        # Generate Sub-Queries including original query
-        initial_results = await self._get_initial_search_results(query, query_domains)
+        # MCP-only planning returns the original query without consulting search results. :-)
+        mcp_only = len(retrievers) == 1 and retrievers[0].__name__ == "MCPRetriever"
+        if mcp_only:
+            initial_results = []
+        elif mcp_strategy == "fast" and mcp_retrievers and (retrievers[0], query) in self._mcp_planning_results:
+            initial_results = self._mcp_planning_results[retrievers[0], query]
+        else:
+            initial_results = await self._get_initial_search_results(query, query_domains)
         sub_queries = await self.plan_research(query, query_domains, search_results=initial_results)
         self.logger.info(f"Generated sub-queries: {sub_queries}")
         
         # If this is not part of a sub researcher, add original query to research for better results
-        if self.researcher.report_type != "subtopic_report":
+        if not mcp_only and self.researcher.report_type != "subtopic_report":
             sub_queries.append(query)
 
         if self.researcher.verbose and not self._is_budget_exceeded():
@@ -517,6 +526,9 @@ class ResearchConductor:
                     return all_mcp_context
                 try:
                     mcp_results = await self._execute_mcp_research(retriever, query)
+                    if get_mcp_strategy(self.researcher) == "fast" and retriever is mcp_retrievers[0]:
+                        # Planning also needs links with no body, which the context cache omits. :-)
+                        self._mcp_planning_results[retriever, query] = mcp_results or []
                     if mcp_results:
                         for result in mcp_results:
                             content = result.get("body", "")
