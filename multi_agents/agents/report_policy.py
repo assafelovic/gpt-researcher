@@ -1,6 +1,7 @@
 """Keep publication requirements and selected evidence separate from generated prose."""
 
 import re
+from urllib.parse import urlsplit
 
 
 PLAN_OUTPUT = """Return JSON with title, date (today), sections (a list of research topics),
@@ -23,10 +24,13 @@ def output_constraints(plan: dict, query: str) -> dict:
         value = raw.get(key)
         if type(value) is int and value > 0:
             result[key] = value
-    limit = re.search(r"\b(under|fewer than|less than|at most|no more than)\s+([1-9]\d{0,6})\s+words\b", query, re.I)
-    if limit:
-        strict = limit[1].lower() in {"under", "fewer than", "less than"}
-        result["max_words"] = int(limit[2]) - int(strict)
+    # The planner decides whether a limit covers the whole answer; the wording only fixes its bound. :-)
+    for wording, words in re.findall(
+        r"\b(under|fewer than|less than|at most|no more than)\s+([1-9]\d{0,6})\s+words\b", query, re.I
+    ):
+        if result.get("max_words") in (int(words), int(words) - 1):
+            result["max_words"] = int(words) - int(wording.lower() in {"under", "fewer than", "less than"})
+            break
     headings = raw.get("headings")
     if isinstance(headings, list) and headings and all(
         isinstance(h, str) and h.strip() and h in query for h in headings
@@ -65,22 +69,34 @@ def layout_errors(markdown: str, output: dict) -> list[str]:
 
 
 def _trim_identifier(value: str) -> str:
-    value = value.rstrip(".,;:")
-    excess = value.count(")") - value.count("(")
-    if excess > 0:
-        value = value.removesuffix(")" * excess)
-    return value
+    """Drop the Markdown and punctuation that follow a link, keeping balanced parentheses."""
+    depth = 0
+    for index, char in enumerate(value):
+        depth += (char == "(") - (char == ")")
+        if depth < 0:
+            value = value[:index]
+            break
+    return value.rstrip(".,;:!?'_")
+
+
+def _page_key(url: str) -> str:
+    """Spell one page one way: a citation may add an anchor or change http or www."""
+    parts = urlsplit(url)
+    query = f"?{parts.query}" if parts.query else ""
+    return f"https://{parts.netloc.lower().removeprefix('www.')}{parts.path.rstrip('/')}{query}"
 
 
 def identifiers(text: str) -> set[str]:
     """Compare URLs and DOIs, including a DOI printed next to an unrelated link."""
-    urls = re.findall(r'https?://[^\s<>"\]]+', text)
     ids = set()
-    for url in urls:
+    for url in re.findall(r'https?://[^\s<>"\[\]|`*]+', text):
         url = _trim_identifier(url)
         if not re.match(r"https?://(?:dx\.)?doi\.org/10\.", url, re.I):
-            ids.add(url.rstrip("/"))
-    for doi in re.findall(r"\b10\.\d{4,9}/[^\s<>\"\]]+", text, re.I):
+            try:
+                ids.add(_page_key(url))
+            except ValueError:
+                ids.add(url)
+    for doi in re.findall(r'\b10\.\d{4,9}/[^\s<>"\[\]|`*]+', text, re.I):
         ids.add(_trim_identifier(doi).lower())
     return ids
 

@@ -120,6 +120,36 @@ def test_identifier_check_uses_selected_text_not_generated_draft():
     assert publication_errors({"research_data": [{"Study": bad}], "evidence": evidence})
 
 
+@pytest.mark.parametrize("citation", [
+    "[1](https://example.org/a)[2](https://example.org/b)",
+    "([A](https://example.org/a),[B](https://example.org/b))",
+    "([A](https://example.org/a))([B](https://example.org/b))",
+    "**[A](https://example.org/a)**",
+    "*([A](https://example.org/a))*",
+    "| https://example.org/a|text |",
+    "`https://example.org/a`",
+    "See https://example.org/a?",
+    "[A](https://example.org/a#results)",
+    "[A](http://www.example.org/a/)",
+    "**10.1234/real**",
+    "[Study](https://doi.org/10.1234/real)[B](https://example.org/b)",
+])
+def test_markdown_around_a_retrieved_source_does_not_block_publication(citation):
+    evidence = [selected_evidence(
+        "Source: https://example.org/a\nSource: https://example.org/b\nStudy DOI: 10.1234/real")]
+    assert publication_errors({"introduction": citation, "evidence": evidence}) == []
+    invented = citation.replace("example.org/a", "example.org/unseen").replace("10.1234/real", "10.1234/unseen")
+    assert publication_errors({"introduction": invented, "evidence": evidence})
+
+
+def test_word_limit_on_one_part_does_not_cap_the_whole_report():
+    query = "Write a 2000 word report with an abstract under 150 words"
+    assert output_constraints({"output": {}}, query) == {}
+    assert output_constraints({"output": {"max_words": 150}}, "Answer in under 150 words")["max_words"] == 149
+    both = "At most 3000 words, with an abstract under 150 words"
+    assert output_constraints({"output": {"max_words": 3000}}, both)["max_words"] == 3000
+
+
 def test_invalid_constraints_and_unresolved_custom_copy_do_not_silently_publish():
     assert output_constraints({"output": {"max_words": True, "headings": ["made up"]}}, "Topic") == {}
     assert len(layout_errors("## New\n- one", {"headings": ["Only"], "bullets": 2, "final_prefix": "End"})) == 3
