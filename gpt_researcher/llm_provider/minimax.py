@@ -33,6 +33,19 @@ MINIMAX_MODEL_SPECS = {
             "cache_write": None,
         },
     },
+    "MiniMax-M4": {
+        "context_window": 1_000_000,
+        "max_output_tokens": 262_144,
+        "input_modalities": ("text", "image", "video"),
+        "thinking": ("adaptive",),
+        "reasoning_effort": ("low", "medium", "high", "xhigh", "max"),
+        "pricing_usd_per_million_tokens": {
+            "input": 0.80,
+            "output": 3.10,
+            "cache_read": 0.05,
+            "cache_write": None,
+        },
+    },
     "MiniMax-M3": {
         "context_window": 1_000_000,
         "input_modalities": ("text", "image", "video"),

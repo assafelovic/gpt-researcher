@@ -41,6 +41,9 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+MAX_ERROR_LENGTH = 500
+STOP_TIMEOUT_SECONDS = 5
+
 class CustomLogsHandler:
     """Custom handler to capture streaming logs from the research process"""
     def __init__(self, websocket, task: str):
@@ -230,24 +233,34 @@ async def handle_start_command(websocket, data: str, manager):
     # The report files share the log's unique name :-)
     sanitized_filename = Path(logs_handler.log_file).stem
 
-    report = await manager.start_streaming(
-        task,
-        report_type,
-        report_source,
-        source_urls,
-        document_urls,
-        tone,
-        websocket,
-        headers,
-        query_domains,
-        mcp_enabled,
-        mcp_strategy,
-        mcp_configs,
-        max_search_results,
-        logs_handler=logs_handler,
-    )
-    report = str(report)
-    file_paths = await generate_report_files(report, sanitized_filename)
+    try:
+        report = await manager.start_streaming(
+            task,
+            report_type,
+            report_source,
+            source_urls,
+            document_urls,
+            tone,
+            websocket,
+            headers,
+            query_domains,
+            mcp_enabled,
+            mcp_strategy,
+            mcp_configs,
+            max_search_results,
+            logs_handler=logs_handler,
+        )
+        report = str(report)
+        file_paths = await generate_report_files(report, sanitized_filename)
+    except asyncio.CancelledError:
+        # Detach first: leftover work must not write into the next run on this socket :-)
+        logs_handler.websocket = None
+        await logs_handler.send_json({
+            "type": "logs",
+            "content": "stopped",
+            "output": "Research stopped before it finished.",
+        })
+        raise
     # Add JSON log path to file_paths
     file_paths["json"] = os.path.relpath(logs_handler.log_file)
     await send_file_paths(websocket, file_paths)
@@ -406,6 +419,29 @@ def is_human_feedback_message(data: str) -> bool:
         return False
 
 
+def describe_error(error: Exception) -> str:
+    """Error text for the client, with the provider's reason and without API keys."""
+    message = str(error) or type(error).__name__
+    cause = str(error.__cause__ or "")
+    if cause and cause not in message:
+        message = f"{message}: {cause}"
+    for name, value in os.environ.items():
+        if name.endswith(("_KEY", "_TOKEN", "_SECRET")) and len(value) >= 8:
+            message = message.replace(value, "[hidden]")
+    return message[:MAX_ERROR_LENGTH]
+
+
+async def cancel_running_task(task: asyncio.Task | None) -> str:
+    """Cancel the task, wait briefly for its cleanup and return a status message."""
+    if task is None or task.done():
+        return "No research is running."
+    task.cancel()
+    await asyncio.wait({task}, timeout=STOP_TIMEOUT_SECONDS)
+    if task.done():
+        return "Research stopped."
+    return "Research is stopping. Some work is still finishing."
+
+
 async def handle_websocket_communication(websocket, manager):
     running_task: asyncio.Task | None = None
     # This loop is the socket's only reader, so plan feedback for the
@@ -421,11 +457,13 @@ async def handle_websocket_communication(websocket, manager):
                 raise
             except Exception as e:
                 logger.error(f"Error running task: {e}\n{traceback.format_exc()}")
+                if asyncio.current_task().cancelling():
+                    return  # Cleanup failed after a stop; the run was not a failure :-)
                 await websocket.send_json(
                     {
                         "type": "logs",
                         "content": "error",
-                        "output": f"Error: {e}",
+                        "output": f"Error: {describe_error(e)}",
                     }
                 )
 
@@ -439,6 +477,14 @@ async def handle_websocket_communication(websocket, manager):
                 
                 if data == "ping":
                     await websocket.send_text("pong")
+                elif data.strip() == "stop":
+                    await websocket.send_json(
+                        {
+                            "type": "logs",
+                            "content": "stopped",
+                            "output": await cancel_running_task(running_task),
+                        }
+                    )
                 elif running_task and not running_task.done() and is_human_feedback_message(data):
                     await websocket.state.human_feedback.put(data)
                 elif running_task and not running_task.done():
@@ -456,6 +502,8 @@ async def handle_websocket_communication(websocket, manager):
                 # Normalize command detection by checking startswith after stripping whitespace
                 elif data.strip().startswith("start"):
                     logger.info(f"Processing start command")
+                    # Feedback left over from a stopped run must not answer this one :-)
+                    websocket.state.human_feedback = asyncio.Queue()
                     running_task = run_long_running_task(
                         handle_start_command(websocket, data, manager)
                     )

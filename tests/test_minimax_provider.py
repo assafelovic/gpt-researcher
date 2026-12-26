@@ -99,7 +99,7 @@ def requests(monkeypatch):
 
 def test_recommended_models():
     assert {"minimax", "minimax_anthropic"} <= LLM_PROVIDERS
-    assert tuple(MINIMAX_MODEL_SPECS) == ("MiniMax-M3.1-Flash", "MiniMax-M3")
+    assert tuple(MINIMAX_MODEL_SPECS) == ("MiniMax-M3.1-Flash", "MiniMax-M4", "MiniMax-M3")
     flash = MINIMAX_MODEL_SPECS[MINIMAX_DEFAULT_MODEL]
     assert flash["context_window"] == 1_000_000
     assert flash["max_output_tokens"] == 524_288
@@ -193,6 +193,62 @@ async def test_m3_multimodal_and_disabled_thinking(provider_name, requests):
     assert body["model"] == "MiniMax-M3"
     assert body["thinking"] == {"type": "disabled"}
     assert body["messages"][0]["content"] == content
+
+
+@pytest.mark.parametrize("model,limit", [("MiniMax-M4", 262_144), ("MiniMax-M3.1-Flash", 524_288), ("custom-model", 200_000)])
+async def test_documented_output_limit_is_accepted_and_enforced(provider_name, model, limit, requests):
+    async def complete(max_tokens):
+        return await create_chat_completion(
+            [{"role": "user", "content": "hello"}], model=model,
+            llm_provider=provider_name, max_tokens=max_tokens,
+        )
+
+    assert await complete(limit) == "ok"
+    body = requests[0][1]
+    assert (body.get("max_completion_tokens") or body.get("max_tokens")) == limit
+    with pytest.raises(ValueError, match=str(limit)):
+        await complete(limit + 1)
+    assert len(requests) == 1
+
+
+async def test_anthropic_route_replays_thinking_after_a_tool_call(monkeypatch):
+    pytest.importorskip("langchain_anthropic")
+    from langchain_core.tools import tool
+    from gpt_researcher.utils.tools import create_chat_completion_with_tools
+
+    @tool
+    def lookup_color(slot: int) -> str:
+        """Return the color of a slot."""
+        return "cobalt"
+
+    thinking = {"type": "thinking", "thinking": "step one", "signature": "test"}
+    replies = [
+        [thinking, {"type": "tool_use", "id": "call_1", "name": "lookup_color", "input": {"slot": 23}}],
+        [{"type": "text", "text": "cobalt"}],
+    ]
+    captured = []
+
+    async def send(client, request, **kwargs):
+        http = importlib.import_module(type(request).__module__.split(".")[0])
+        captured.append(json.loads(request.content))
+        return http.Response(200, request=request, json={
+            "id": "msg_test", "type": "message", "role": "assistant", "model": "MiniMax-M4",
+            "content": replies[len(captured) - 1], "stop_reason": "end_turn", "stop_sequence": None,
+            "usage": {"input_tokens": 1, "output_tokens": 1},
+        })
+
+    monkeypatch.setattr(httpx.AsyncClient, "send", send)
+    if importlib.util.find_spec("httpx2") is not None:
+        monkeypatch.setattr(importlib.import_module("httpx2").AsyncClient, "send", send)
+
+    answer, _ = await create_chat_completion_with_tools(
+        [{"role": "user", "content": "Look up slot 23."}], [lookup_color],
+        model="MiniMax-M4", llm_provider="minimax_anthropic",
+    )
+    assert answer == "cobalt"
+    assistant = captured[1]["messages"][1]
+    assert assistant["role"] == "assistant"
+    assert assistant["content"][0] == thinking
 
 
 @pytest.mark.parametrize("region", MINIMAX_ENDPOINTS)

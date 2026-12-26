@@ -20,6 +20,7 @@ from gpt_researcher.llm_provider.generic.base import (
     _message_text,
     supports_temperature,
 )
+from gpt_researcher.llm_provider.minimax import MINIMAX_MODEL_SPECS
 
 from ..prompts import PromptFamily
 from .costs import calculate_llm_cost
@@ -77,10 +78,14 @@ async def create_chat_completion(
         raise ValueError("Model cannot be None")
     # Sanity guard against absurd values (e.g., env var typos). The actual
     # per-model output limits are enforced by the upstream provider.
-    if max_tokens is not None and max_tokens > 200_000:
+    max_output_tokens = 200_000
+    if llm_provider in ("minimax", "minimax_anthropic"):
+        # MiniMax models document higher limits than the guard for everyone else. :-)
+        max_output_tokens = MINIMAX_MODEL_SPECS.get(model, {}).get("max_output_tokens", max_output_tokens)
+    if max_tokens is not None and max_tokens > max_output_tokens:
         raise ValueError(
-            f"max_tokens={max_tokens} exceeds the largest output limit of "
-            "any currently available model (128k as of late 2025). "
+            f"max_tokens={max_tokens} exceeds the {max_output_tokens} output "
+            f"token limit accepted for {model}. "
             "Check your FAST_TOKEN_LIMIT / SMART_TOKEN_LIMIT / "
             "STRATEGIC_TOKEN_LIMIT env vars for typos."
         )
