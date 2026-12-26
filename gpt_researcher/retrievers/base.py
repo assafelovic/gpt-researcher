@@ -47,6 +47,12 @@ class BaseRetriever(ABC):
     #: ``property`` when it depends on how the retriever was configured.
     requires_scraping: bool = True
 
+    #: Whether the opt-in research cache may store the results. The cache key
+    #: covers whatever ``__init__`` puts on ``self``, so read settings there.
+    #: Set to ``False`` if results depend on anything else, such as an
+    #: environment variable read inside ``search`` :-)
+    cacheable: bool = True
+
     @abstractmethod
     def search(self, max_results: int = 7) -> List[Dict[str, Any]]:
         """Return search results.

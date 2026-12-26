@@ -16,6 +16,7 @@ from gpt_researcher.skills import browser as browser_module
 from gpt_researcher.skills import researcher as researcher_module
 from gpt_researcher.skills.browser import BrowserManager
 from gpt_researcher.skills.researcher import ResearchConductor
+from gpt_researcher.utils import research_cache as research_cache_module
 from gpt_researcher.utils.research_cache import (
     SEARCH_NAMESPACE,
     ResearchCache,
@@ -376,6 +377,7 @@ def _browser(tmp_path, observer=None, cache=True):
         add_research_sources=sources.extend,
         add_research_images=images.extend,
         get_research_images=lambda: images,
+        research_images=images,
     )
     return BrowserManager(researcher), researcher, sources
 
@@ -554,3 +556,206 @@ def test_concurrent_writes_for_one_key_leave_one_complete_entry(tmp_path):
     with open(path, encoding="utf-8") as fh:
         assert json.load(fh)["value"] in payloads
     assert ResearchCache(tmp_path).get_search_results("R", "q", ["e.com"], 5) in payloads
+
+
+# ------------------------------------------------------- settings in the key
+
+
+@pytest.mark.parametrize(
+    ("name", "base_env", "variable"),
+    [
+        ("serper", {"SERPER_API_KEY": "k"}, "SERPER_REGION"),
+        ("serper", {"SERPER_API_KEY": "k"}, "SERPER_LANGUAGE"),
+        ("serper", {"SERPER_API_KEY": "k"}, "SERPER_TIME_RANGE"),
+        ("serper", {"SERPER_API_KEY": "k"}, "SERPER_EXCLUDE_SITES"),
+        ("serper", {"SERPER_API_KEY": "k"}, "SERPER_API_BASE"),
+        ("serper", {"SERPER_API_KEY": "k"}, "SERPER_API_KEY"),
+        ("searx", {"SEARX_URL": "http://a"}, "SEARX_URL"),
+        ("custom", {"RETRIEVER_ENDPOINT": "http://a"}, "RETRIEVER_ENDPOINT"),
+        ("custom", {"RETRIEVER_ENDPOINT": "http://a"}, "RETRIEVER_ARG_TENANT"),
+        ("pubmed_central", {}, "PUBMED_DB"),
+        ("pubmed_central", {}, "PUBMED_ARG_SORT"),
+        ("google", {"GOOGLE_API_KEY": "k", "GOOGLE_CX_KEY": "a"}, "GOOGLE_CX_KEY"),
+        ("crw", {}, "CRW_API_URL"),
+    ],
+)
+async def test_changing_a_retriever_setting_misses(tmp_path, monkeypatch, name, base_env, variable):
+    from gpt_researcher.actions.retriever import get_retriever
+
+    for key, value in base_env.items():
+        monkeypatch.setenv(key, value)
+    retriever_class = get_retriever(name)
+    searches = []
+
+    def fake_search(self, max_results=5):
+        searches.append(name)
+        return [{"href": f"https://e.com/{len(searches)}"}]
+
+    monkeypatch.setattr(retriever_class, "search", fake_search)
+    researcher = SimpleNamespace(research_cache=ResearchCache(tmp_path))
+
+    async def search():
+        return await query_processing.get_search_results(
+            "q", retriever_class, researcher=researcher, max_results=3
+        )
+
+    first = await search()
+    assert await search() == first
+    monkeypatch.setenv(variable, "changed-value")
+    assert await search() != first
+    assert len(searches) == 2
+
+
+async def test_settings_held_by_a_client_object_are_part_of_the_key(tmp_path):
+    class Client:
+        def __init__(self, region):
+            self.region = region
+            self.lock = threading.Lock()
+
+    class PluginRetriever(CountingRetriever):
+        def __init__(self, query, region):
+            super().__init__(query)
+            self.client = Client(region)
+
+    cache = ResearchCache(tmp_path)
+    for region in ("us", "us", "kr"):
+        await cached_retriever_search(
+            PluginRetriever("q", region), PluginRetriever, "q", None, 5, cache
+        )
+
+    assert len(CountingRetriever.calls) == 2
+
+
+async def test_retriever_can_opt_out(tmp_path):
+    class Uncacheable(CountingRetriever):
+        cacheable = False
+
+    for _ in range(2):
+        await cached_retriever_search(
+            Uncacheable("q"), Uncacheable, "q", None, 5, ResearchCache(tmp_path)
+        )
+
+    assert len(CountingRetriever.calls) == 2
+    assert _entry_files(tmp_path) == []
+
+
+# ------------------------------------------------------- privacy and limits
+
+
+async def test_credentials_are_never_written(tmp_path):
+    class PrivateRetriever(CountingRetriever):
+        def __init__(self, query, key):
+            super().__init__(query)
+            self.headers = {"Authorization": f"Bearer {key}"}
+
+    cache = ResearchCache(tmp_path)
+    await cached_retriever_search(
+        PrivateRetriever("q", "sekret-a"), PrivateRetriever, "q", None, 5, cache
+    )
+    # Another user's key must not read the first user's results.
+    await cached_retriever_search(
+        PrivateRetriever("q", "sekret-b"), PrivateRetriever, "q", None, 5, cache
+    )
+    assert len(CountingRetriever.calls) == 2
+
+    signed = "https://bucket.example/doc?signature=sekret-c"
+    assert cache.set_scraped_page("bs", _row(signed) | {"raw_content": "body", "image_urls": [], "title": "t"})
+    assert cache.get_scraped_page("bs", signed)["url"] == signed
+    assert not cache.set_scraped_page("bs", _row("https://user:sekret-d@e.com/"))
+
+    files = _entry_files(tmp_path)
+    assert len(files) == 3
+    for path in files:
+        with open(path, encoding="utf-8") as fh:
+            assert "sekret" not in fh.read()
+
+
+def test_private_pages_are_not_served_once_private_urls_are_blocked(tmp_path, monkeypatch):
+    cache = ResearchCache(tmp_path)
+    monkeypatch.setenv("ALLOW_PRIVATE_URLS", "true")
+    assert cache.set_scraped_page("bs", _row("http://10.0.0.5/wiki"))
+    assert cache.get_scraped_page("bs", "http://10.0.0.5/wiki")
+
+    monkeypatch.delenv("ALLOW_PRIVATE_URLS")
+    assert cache.get_scraped_page("bs", "http://10.0.0.5/wiki") is None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permissions")
+def test_files_and_directories_are_private(tmp_path):
+    root = tmp_path / "cache"
+    old_umask = os.umask(0o022)
+    try:
+        ResearchCache(root).set_search_results("R", "q", None, 5, [{"href": "u"}])
+    finally:
+        os.umask(old_umask)
+
+    (path,) = _entry_files(root)
+    assert os.stat(path).st_mode & 0o777 == 0o600
+    for directory, _, _ in os.walk(root):
+        assert os.stat(directory).st_mode & 0o777 == 0o700
+
+
+def test_oldest_entries_are_removed_above_the_size_limit(tmp_path):
+    cache = ResearchCache(tmp_path, max_mb=0.1)
+    for n in range(30):
+        assert cache.set_search_results("R", f"q{n}", None, 5, [{"body": "x" * 10_000}])
+        for path in _entry_files(tmp_path):
+            os.utime(path, (os.stat(path).st_mtime - 10,) * 2)
+
+    assert sum(os.path.getsize(p) for p in _entry_files(tmp_path)) <= 0.1 * 1024 * 1024 * 1.2
+    assert cache.get_search_results("R", "q29", None, 5) is not None
+    assert cache.get_search_results("R", "q0", None, 5) is None
+
+
+def test_oversized_entries_are_neither_written_nor_read(tmp_path, monkeypatch):
+    cache = ResearchCache(tmp_path)
+    cache.set_search_results("R", "q", None, 5, [{"body": "x" * 5_000}])
+    monkeypatch.setattr(research_cache_module, "MAX_ENTRY_BYTES", 1_000)
+
+    assert cache.get_search_results("R", "q", None, 5) is None
+    assert cache.set_search_results("R", "q2", None, 5, [{"body": "x" * 5_000}]) is False
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        lambda entry: b"[" * 200_000,
+        lambda entry: b"\xff\xfe\x00",
+        lambda entry: json.dumps({**entry, "created_at": float("nan")}).encode(),
+        lambda entry: json.dumps({**entry, "created_at": 9e12}).encode(),
+        lambda entry: json.dumps({**entry, "value": [None]}).encode(),
+    ],
+)
+def test_damaged_search_entries_are_misses(tmp_path, damage):
+    cache = ResearchCache(tmp_path)
+    cache.set_search_results("R", "q", None, 5, [{"href": "u"}])
+    (path,) = _entry_files(tmp_path)
+    with open(path, "rb") as fh:
+        entry = json.load(fh)
+    with open(path, "wb") as fh:
+        fh.write(damage(entry))
+
+    assert cache.get_search_results("R", "q", None, 5) is None
+
+
+def test_damaged_image_rows_are_misses(tmp_path):
+    cache = ResearchCache(tmp_path)
+    cache.set_scraped_page("bs", _row("https://a"))
+    (path,) = _entry_files(tmp_path)
+    with open(path, encoding="utf-8") as fh:
+        entry = json.load(fh)
+    entry["value"]["image_urls"] = [{"url": "https://a/img.png"}]
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(entry, fh)
+
+    assert cache.get_scraped_page("bs", "https://a") is None
+
+
+async def test_unencodable_query_does_not_fail_the_search(tmp_path):
+    cache = ResearchCache(tmp_path)
+
+    results = await cached_retriever_search(
+        CountingRetriever("\ud800"), CountingRetriever, "\ud800", None, 5, cache
+    )
+
+    assert results

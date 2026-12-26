@@ -31,6 +31,7 @@ class BaseConfig(TypedDict):
     RESEARCH_CACHE_DIR: Union[str, None]
     RESEARCH_CACHE_TTL: int
     RESEARCH_CACHE_MODE: str
+    RESEARCH_CACHE_MAX_MB: int
     MAX_SUBTOPICS: int
     REPORT_SOURCE: Union[str, None]
     DOC_PATH: str

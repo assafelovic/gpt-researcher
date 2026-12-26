@@ -10,6 +10,7 @@ The cache is off by default. Nothing is read or written until you set `RESEARCH_
 RESEARCH_CACHE_DIR=~/.cache/gpt-researcher   # unset = disabled (default)
 RESEARCH_CACHE_TTL=86400                     # seconds; 0 = never expire
 RESEARCH_CACHE_MODE=read_write               # read_write | read_only | refresh
+RESEARCH_CACHE_MAX_MB=500                    # oldest entries are removed above this; 0 = no limit
 ```
 
 The same keys work in a [JSON config file](/docs/gpt-researcher/gptr/config). Nothing else changes in how you call GPT Researcher:
@@ -35,13 +36,18 @@ print(researcher.get_research_cache_stats())
 
 | | Key | Stored |
 |---|---|---|
-| Search results | retriever, query, `query_domains` (order ignored), `MAX_SEARCH_RESULTS_PER_QUERY` | The list the retriever returned |
+| Search results | retriever and its settings, query, `query_domains` (order ignored), `MAX_SEARCH_RESULTS_PER_QUERY` | The list the retriever returned |
 | Scraped pages | `SCRAPER` backend, URL | Page text, title and image candidates |
+
+Retriever settings are everything the retriever reads when it is created: region, language, time range, endpoint, `RETRIEVER_ARG_*` values and API key. Changing any of them starts fresh instead of replaying the old results. Two API keys never share search results.
+
+Scraper settings other than `SCRAPER` are not part of the key. After changing one, for example `FIRECRAWL_SERVER_URL`, run once with `RESEARCH_CACHE_MODE=refresh`.
 
 A few things are never cached:
 
 - **Empty search results and failed scrapes.** A provider outage, a timeout or a block page is not stored, so the next run tries again.
 - **MCP retrievers.** Their output depends on LLM tool selection and on the server's state, not only on the query.
+- **URLs with a user name or password in them**, and single entries above 10 MB.
 - **LLM calls.** Planning, summarizing and writing always run, so a cached run still costs LLM tokens. Only search and scraping are skipped.
 
 The cache sits in front of the network, not the pipeline. Cached pages go through URL deduplication, the context filter, the vector store and source tracking exactly like freshly scraped ones.
@@ -62,7 +68,11 @@ Each entry is a JSON file under `<RESEARCH_CACHE_DIR>/search/` or `<RESEARCH_CAC
 
 A cache problem never stops a run. An unreadable or corrupt entry counts as a miss, and a failed write is logged and counted in `write_errors`.
 
-The cache directory holds the text of every page your runs read. Store it where you would store the reports themselves, and clear it if your sources are sensitive.
+The cache directory holds the text of every page your runs read. Files and directories the cache creates are readable by their owner only. API keys and request headers are never written, only hashed into the key. Search results are stored as returned, including their URLs.
+
+All users of one server share the cache: a page one user's run fetched is served to another run that asks for the same URL. Pages fetched with `ALLOW_PRIVATE_URLS=true` are not served once that setting is off. If your sources are sensitive, leave the cache off or clear it.
+
+The size limit is checked while writing, so the directory can briefly exceed it. A `read_only` run never deletes anything. Set `RESEARCH_CACHE_MAX_MB=0` while recording a snapshot you want to keep.
 
 ## Housekeeping
 
@@ -79,3 +89,7 @@ cache.clear()           # delete everything
 ## Observing cache hits
 
 When a page is served from the cache, the [research observer](/docs/gpt-researcher/handling-logs/research-observer) receives a `fetch_cached` event instead of `fetch_succeeded`, so tooling can tell cached pages from live fetches.
+
+## Custom retrievers
+
+A [retriever plugin](/docs/gpt-researcher/search-engines/retriever-plugins) works with the cache if it reads its settings in `__init__` and keeps them on `self`. If its results depend on anything else, set `cacheable = False` on the class.

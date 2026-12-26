@@ -18,6 +18,11 @@ Design constraints:
   and URLs do not leak into directory listings.
 * Writes are atomic (temp file + ``os.replace``), so several runs or worker
   processes can share one directory.
+* Settings and credentials are part of the key, never of the entry. The key
+  covers every setting the retriever read when it was constructed, so a new
+  region, endpoint or API key misses instead of replaying another setup's
+  results.
+* Files are readable by the owner only, and the directory has a size limit.
 * A cache failure is never a research failure: unreadable, corrupt or
   mismatched entries count as misses, and failed writes are logged and
   counted.
@@ -26,21 +31,27 @@ Design constraints:
 from __future__ import annotations
 
 import asyncio
+import enum
 import hashlib
 import json
 import logging
+import math
 import os
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
+from types import ModuleType
 from typing import Any
+from urllib.parse import urlsplit
+
+from .url_security import _private_urls_allowed
 
 logger = logging.getLogger(__name__)
 
 # Bump when the on-disk entry layout changes; older entries become misses.
-CACHE_FORMAT_VERSION = 1
+CACHE_FORMAT_VERSION = 2
 
 SEARCH_NAMESPACE = "search"
 SCRAPE_NAMESPACE = "scrape"
@@ -52,14 +63,69 @@ MODE_REFRESH = "refresh"
 MODES = (MODE_READ_WRITE, MODE_READ_ONLY, MODE_REFRESH)
 
 DEFAULT_TTL_SECONDS = 86_400
+DEFAULT_MAX_MB = 500
+
+# Larger entries are neither written nor read, so one huge or damaged file
+# cannot exhaust memory :-)
+MAX_ENTRY_BYTES = 10 * 1024 * 1024
+
+# Entries dated further ahead than this are damaged, not clock skew :-)
+_CLOCK_SKEW_SECONDS = 300
 
 # The fields of a scraped row that downstream code reads. Anything else a
-# backend adds is transient and is not persisted.
-_SCRAPE_FIELDS = ("url", "raw_content", "image_urls", "title")
+# backend adds is transient and is not persisted. The URL is left out because
+# it can carry a signature or token; the reader already knows it :-)
+_SCRAPE_FIELDS = ("raw_content", "image_urls", "title")
+
+_FINGERPRINT_DEPTH = 4
 
 
 def _canonical_json(value: Any) -> str:
     return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _describe(value: Any, depth: int = _FINGERPRINT_DEPTH) -> Any:
+    """Reduce ``value`` to JSON data that is equal for equal settings.
+
+    Objects are described by type and attributes, never by ``repr``, which can
+    hold a memory address and would make every key unique :-)
+    """
+    if isinstance(value, enum.Enum):
+        return [type(value).__qualname__, value.name]
+    if value is None or isinstance(value, (bool, int, float, str)):
+        return value
+    if isinstance(value, bytes):
+        return hashlib.sha256(value).hexdigest()
+    kind = f"{type(value).__module__}.{type(value).__qualname__}"
+    if depth <= 0:
+        return kind
+    if isinstance(value, Mapping):
+        return {str(k): _describe(v, depth - 1) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_describe(v, depth - 1) for v in value]
+    if isinstance(value, (set, frozenset)):
+        return sorted(_canonical_json(_describe(v, depth - 1)) for v in value)
+    if callable(value):
+        return [kind, getattr(value, "__qualname__", "")]
+    if isinstance(value, (ModuleType, logging.Logger)) or not hasattr(value, "__dict__"):
+        return kind
+    return [kind, _describe(vars(value), depth - 1)]
+
+
+def retriever_settings(retriever: Any) -> str:
+    """Return a digest of the settings ``retriever`` was constructed with.
+
+    Retrievers read their environment variables and headers in ``__init__``
+    and keep them on ``self``, so the instance state covers regions, time
+    ranges, endpoints, extra arguments and credentials without a list of
+    variable names. Only the digest is used, and only inside the key :-)
+    """
+    state = {
+        name: value
+        for name, value in getattr(retriever, "__dict__", {}).items()
+        if name not in ("query", "query_domains")
+    }
+    return hashlib.sha256(_canonical_json(_describe(state)).encode("utf-8", "surrogatepass")).hexdigest()
 
 
 class ResearchCache:
@@ -73,6 +139,8 @@ class ResearchCache:
             ones; ``read_only`` replays without writing; ``refresh`` ignores
             existing entries and overwrites them.
         clock: Returns the current time in seconds. Injectable for tests.
+        max_mb: Approximate size limit of the directory. The oldest entries
+            are removed when it is exceeded. ``0`` means no limit.
     """
 
     def __init__(
@@ -81,6 +149,7 @@ class ResearchCache:
         ttl_seconds: float = DEFAULT_TTL_SECONDS,
         mode: str = MODE_READ_WRITE,
         clock: Callable[[], float] = time.time,
+        max_mb: float = DEFAULT_MAX_MB,
     ) -> None:
         if mode not in MODES:
             raise ValueError(
@@ -91,7 +160,15 @@ class ResearchCache:
                 f"RESEARCH_CACHE_TTL must be a non-negative number of seconds "
                 f"(0 never expires), got {ttl_seconds!r}"
             )
+        if max_mb is None or max_mb < 0:
+            raise ValueError(
+                f"RESEARCH_CACHE_MAX_MB must be a non-negative number of megabytes "
+                f"(0 is unlimited), got {max_mb!r}"
+            )
         self.directory = Path(os.path.expanduser(os.fspath(directory)))
+        self.max_bytes = int(max_mb * 1024 * 1024)
+        # Infinite, so the first write also checks what earlier runs left :-)
+        self._unchecked_bytes = math.inf
         self.ttl_seconds = float(ttl_seconds)
         self.mode = mode
         self._clock = clock
@@ -112,8 +189,8 @@ class ResearchCache:
         is the default.
 
         Raises:
-            ValueError: ``RESEARCH_CACHE_MODE`` or ``RESEARCH_CACHE_TTL`` is
-                invalid.
+            ValueError: ``RESEARCH_CACHE_MODE``, ``RESEARCH_CACHE_TTL`` or
+                ``RESEARCH_CACHE_MAX_MB`` is invalid.
         """
         directory = getattr(cfg, "research_cache_dir", None)
         if not isinstance(directory, (str, os.PathLike)) or not os.fspath(directory).strip():
@@ -121,11 +198,15 @@ class ResearchCache:
         ttl = getattr(cfg, "research_cache_ttl", DEFAULT_TTL_SECONDS)
         if ttl is None:
             ttl = DEFAULT_TTL_SECONDS
+        max_mb = getattr(cfg, "research_cache_max_mb", DEFAULT_MAX_MB)
+        if max_mb is None:
+            max_mb = DEFAULT_MAX_MB
         mode = getattr(cfg, "research_cache_mode", None) or MODE_READ_WRITE
         return cls(
             os.fspath(directory).strip(),
             ttl_seconds=ttl,
             mode=str(mode).strip().lower(),
+            max_mb=max_mb,
         )
 
     # ------------------------------------------------------------------ stats
@@ -146,7 +227,7 @@ class ResearchCache:
     def make_key(namespace: str, parts: dict[str, Any]) -> str:
         """Return the stable SHA-256 key for ``parts`` within ``namespace``."""
         material = _canonical_json({"ns": namespace, "v": CACHE_FORMAT_VERSION, "k": parts})
-        return hashlib.sha256(material.encode("utf-8")).hexdigest()
+        return hashlib.sha256(material.encode("utf-8", "surrogatepass")).hexdigest()
 
     def _path(self, namespace: str, key: str) -> Path:
         return self.directory / namespace / key[:2] / f"{key}.json"
@@ -156,7 +237,16 @@ class ResearchCache:
             return False
         if not isinstance(created_at, (int, float)):
             return True
-        return self._clock() - created_at > self.ttl_seconds
+        # Written so that NaN and far-future dates count as expired :-)
+        return not -_CLOCK_SKEW_SECONDS <= self._clock() - created_at <= self.ttl_seconds
+
+    @staticmethod
+    def _load(path: Path) -> Any:
+        with open(path, "rb") as fh:
+            payload = fh.read(MAX_ENTRY_BYTES + 1)
+        if len(payload) > MAX_ENTRY_BYTES:
+            raise ValueError("entry is too large")
+        return json.loads(payload)
 
     def get(self, namespace: str, parts: dict[str, Any]) -> Any | None:
         """Return the cached value for ``parts``, or ``None`` on a miss."""
@@ -168,11 +258,10 @@ class ResearchCache:
 
         key = self.make_key(namespace, parts)
         try:
-            with open(self._path(namespace, key), encoding="utf-8") as fh:
-                entry = json.load(fh)
+            entry = self._load(self._path(namespace, key))
         except FileNotFoundError:
             entry = None
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, RecursionError) as exc:
             logger.debug("Ignoring unreadable research cache entry %s: %s", key, exc)
             entry = None
 
@@ -180,7 +269,7 @@ class ResearchCache:
             not isinstance(entry, dict)
             or entry.get("version") != CACHE_FORMAT_VERSION
             or entry.get("key") != key
-            or "value" not in entry
+            or not self._is_valid(namespace, entry.get("value"))
             or self._is_expired(entry.get("created_at"))
         ):
             self._count(f"{namespace}_misses")
@@ -188,6 +277,24 @@ class ResearchCache:
 
         self._count(f"{namespace}_hits")
         return entry["value"]
+
+    @staticmethod
+    def _is_valid(namespace: str, value: Any) -> bool:
+        """Whether a stored value has the shape downstream code indexes into."""
+        if namespace == SEARCH_NAMESPACE:
+            return isinstance(value, list) and all(isinstance(r, dict) for r in value)
+        return (
+            isinstance(value, dict)
+            and isinstance(value.get("raw_content"), str)
+            and bool(value["raw_content"])
+            and isinstance(value.get("image_urls"), list)
+            and all(
+                isinstance(img, dict)
+                and isinstance(img.get("url"), str)
+                and isinstance(img.get("score"), (int, float))
+                for img in value["image_urls"]
+            )
+        )
 
     def set(self, namespace: str, parts: dict[str, Any], value: Any) -> bool:
         """Store ``value`` for ``parts``. Returns whether it was written."""
@@ -204,20 +311,26 @@ class ResearchCache:
             "value": value,
         }
         try:
-            payload = json.dumps(entry, ensure_ascii=False)
-        except (TypeError, ValueError) as exc:
+            payload = json.dumps(entry, ensure_ascii=False).encode("utf-8")
+        except (TypeError, ValueError, RecursionError) as exc:
             # A retriever returned something JSON can't hold; skip, don't fail.
             logger.debug("Not caching non-JSON research cache value %s: %s", key, exc)
             self._count("write_errors")
             return False
 
+        if len(payload) > MAX_ENTRY_BYTES:
+            logger.debug("Not caching oversized research cache value %s", key)
+            return False
+
         path = self._path(namespace, key)
         tmp_name = None
         try:
-            path.parent.mkdir(parents=True, exist_ok=True)
+            # One level at a time: with parents=True only the last directory
+            # would get the private mode. Temp files are created 0600 :-)
+            self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+            path.parent.parent.mkdir(mode=0o700, exist_ok=True)
+            path.parent.mkdir(mode=0o700, exist_ok=True)
             with tempfile.NamedTemporaryFile(
-                "w",
-                encoding="utf-8",
                 dir=path.parent,
                 prefix=f".{key[:8]}-",
                 suffix=".tmp",
@@ -239,9 +352,45 @@ class ResearchCache:
                     pass
 
         self._count("writes")
+        self._limit_size(len(payload))
         return True
 
     # ------------------------------------------------------------ maintenance
+
+    def _limit_size(self, written: int) -> None:
+        """Remove the oldest files once the directory exceeds its limit.
+
+        Listing the directory on every write would be slow, so it happens on
+        the first write and then after every 5% of the limit written :-)
+        """
+        if not self.max_bytes:
+            return
+        with self._lock:
+            self._unchecked_bytes += written
+            if self._unchecked_bytes < self.max_bytes * 0.05:
+                return
+            self._unchecked_bytes = 0
+
+        files = []
+        for namespace in NAMESPACES:
+            # Includes temp files that a killed process left behind :-)
+            for path in (self.directory / namespace).glob("*/*"):
+                try:
+                    info = path.stat()
+                except OSError:
+                    continue
+                files.append((info.st_mtime, info.st_size, path))
+        total = sum(size for _, size, _ in files)
+        if total <= self.max_bytes:
+            return
+        for _, size, path in sorted(files, key=lambda item: item[0]):
+            if total <= self.max_bytes * 0.9:
+                break
+            try:
+                path.unlink()
+            except OSError:
+                continue
+            total -= size
 
     def _entry_files(self) -> Iterable[Path]:
         for namespace in NAMESPACES:
@@ -254,14 +403,13 @@ class ResearchCache:
         removed = 0
         for path in self._entry_files():
             try:
-                with open(path, encoding="utf-8") as fh:
-                    entry = json.load(fh)
+                entry = self._load(path)
                 stale = (
                     not isinstance(entry, dict)
                     or entry.get("version") != CACHE_FORMAT_VERSION
                     or self._is_expired(entry.get("created_at"))
                 )
-            except (OSError, ValueError):
+            except (OSError, ValueError, RecursionError):
                 stale = True
             if stale:
                 try:
@@ -290,6 +438,7 @@ class ResearchCache:
         query: str,
         query_domains: Iterable[str] | None,
         max_results: int | None,
+        settings: str,
     ) -> dict[str, Any]:
         domains = sorted({d for d in (query_domains or []) if isinstance(d, str) and d})
         return {
@@ -297,6 +446,7 @@ class ResearchCache:
             "query": query,
             "query_domains": domains,
             "max_results": max_results,
+            "settings": settings,
         }
 
     def get_search_results(
@@ -305,15 +455,16 @@ class ResearchCache:
         query: str,
         query_domains: Iterable[str] | None = None,
         max_results: int | None = None,
+        settings: str = "",
     ) -> list[dict[str, Any]] | None:
-        """Return cached results for one retriever search, or ``None``."""
-        value = self.get(
+        """Return cached results for one retriever search, or ``None``.
+
+        ``settings`` is the digest from :func:`retriever_settings`.
+        """
+        return self.get(
             SEARCH_NAMESPACE,
-            self._search_parts(retriever_name, query, query_domains, max_results),
+            self._search_parts(retriever_name, query, query_domains, max_results, settings),
         )
-        if not isinstance(value, list):
-            return None
-        return value
 
     def set_search_results(
         self,
@@ -322,6 +473,7 @@ class ResearchCache:
         query_domains: Iterable[str] | None,
         max_results: int | None,
         results: Any,
+        settings: str = "",
     ) -> bool:
         """Store a non-empty list of result dicts. Anything else is skipped."""
         if not isinstance(results, list) or not results:
@@ -330,33 +482,47 @@ class ResearchCache:
             return False
         return self.set(
             SEARCH_NAMESPACE,
-            self._search_parts(retriever_name, query, query_domains, max_results),
+            self._search_parts(retriever_name, query, query_domains, max_results, settings),
             results,
         )
 
     # ------------------------------------------------------------ scrape API
 
+    @staticmethod
+    def _scrape_parts(scraper: str, url: str) -> dict[str, Any] | None:
+        """Return the key for one page, or ``None`` when it must not be cached."""
+        try:
+            address = urlsplit(url)
+            if address.username or address.password:
+                return None
+        except ValueError:
+            return None
+        # A cache hit skips the scraper's URL check, so a page fetched while
+        # private addresses were allowed is not served once they are not :-)
+        return {"scraper": scraper, "url": url, "private_urls": _private_urls_allowed()}
+
     def get_scraped_page(self, scraper: str, url: str) -> dict[str, Any] | None:
         """Return the cached scrape row for ``url`` with ``scraper``, or ``None``."""
-        value = self.get(SCRAPE_NAMESPACE, {"scraper": scraper, "url": url})
-        if not isinstance(value, dict) or not value.get("raw_content"):
-            return None
-        return value
+        parts = self._scrape_parts(scraper, url)
+        value = self.get(SCRAPE_NAMESPACE, parts) if parts else None
+        return {"url": url, **value} if value else None
 
     def set_scraped_page(self, scraper: str, row: Any) -> bool:
         """Store a successful scrape row. Failed or empty rows are skipped."""
         if not isinstance(row, dict):
             return False
         url = row.get("url")
-        raw_content = row.get("raw_content")
-        if not isinstance(url, str) or not url or not isinstance(raw_content, str) or not raw_content:
+        if not isinstance(url, str) or not url:
             return False
+        parts = self._scrape_parts(scraper, url)
         value = {field: row.get(field) for field in _SCRAPE_FIELDS}
         if not isinstance(value["image_urls"], list):
             value["image_urls"] = []
         if not isinstance(value["title"], str):
             value["title"] = ""
-        return self.set(SCRAPE_NAMESPACE, {"scraper": scraper, "url": url}, value)
+        if parts is None or not self._is_valid(SCRAPE_NAMESPACE, value):
+            return False
+        return self.set(SCRAPE_NAMESPACE, parts, value)
 
 
 async def cached_retriever_search(
@@ -370,17 +536,25 @@ async def cached_retriever_search(
     """Run ``retriever_instance.search`` off the event loop, through ``cache``.
 
     MCP retrievers are never cached: their output depends on LLM tool
-    selection and on remote server state, not only on the query.
+    selection and on remote server state, not only on the query. A retriever
+    can opt out with ``cacheable = False``.
     """
     search_kwargs: dict[str, Any] = {}
     if max_results is not None:
         search_kwargs["max_results"] = max_results
 
     retriever_name = getattr(retriever_class, "__name__", type(retriever_instance).__name__)
-    use_cache = cache is not None and "mcpretriever" not in retriever_name.lower()
+    use_cache = (
+        cache is not None
+        and "mcpretriever" not in retriever_name.lower()
+        and getattr(retriever_instance, "cacheable", True)
+    )
 
     if use_cache:
-        cached = cache.get_search_results(retriever_name, query, query_domains, max_results)
+        provider = f"{getattr(retriever_class, '__module__', '')}.{retriever_name}"
+        key = (provider, query, query_domains, max_results)
+        settings = retriever_settings(retriever_instance)
+        cached = await asyncio.to_thread(cache.get_search_results, *key, settings)
         if cached is not None:
             logger.info("Research cache hit for %s search: %s", retriever_name, query)
             return cached
@@ -388,5 +562,5 @@ async def cached_retriever_search(
     results = await asyncio.to_thread(retriever_instance.search, **search_kwargs)
 
     if use_cache:
-        cache.set_search_results(retriever_name, query, query_domains, max_results, results)
+        await asyncio.to_thread(cache.set_search_results, *key, results, settings)
     return results

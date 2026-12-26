@@ -4,6 +4,8 @@ This module provides the BrowserManager class that handles web scraping
 and content extraction from URLs.
 """
 
+import asyncio
+
 from gpt_researcher.utils.workers import WorkerPool
 
 from ..actions.utils import stream_output
@@ -108,7 +110,9 @@ class BrowserManager:
         cached_rows: dict[str, dict] = {}
         to_fetch: list[str] = []
         for url in dict.fromkeys(urls):
-            row = cache.get_scraped_page(scraper_name, url) if isinstance(url, str) else None
+            row = None
+            if isinstance(url, str):
+                row = await asyncio.to_thread(cache.get_scraped_page, scraper_name, url)
             if row is None:
                 to_fetch.append(url)
                 continue
@@ -131,7 +135,7 @@ class BrowserManager:
                 event_handler=event_handler,
             )
             for row in fetched:
-                cache.set_scraped_page(scraper_name, row)
+                await asyncio.to_thread(cache.set_scraped_page, scraper_name, row)
 
         for row in cached_rows.values():
             images.extend(row.get("image_urls") or [])
@@ -140,7 +144,7 @@ class BrowserManager:
             await stream_output(
                 "logs",
                 "scraping_cache",
-                f"🗄️ Reused {len(cached_rows)} cached pages, scraping {len(to_fetch)}",
+                f"Reused {len(cached_rows)} cached pages, scraping {len(to_fetch)}",
                 self.researcher.websocket,
             )
 

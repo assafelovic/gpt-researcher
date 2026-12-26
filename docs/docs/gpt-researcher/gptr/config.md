@@ -193,7 +193,7 @@ through `EMBEDDING_KWARGS` remain independent and may expire earlier.
 
 ## Research Cache
 
-Set `RESEARCH_CACHE_DIR` to keep search results and scraped pages on disk and reuse them across runs. It is off by default. `RESEARCH_CACHE_TTL` (seconds, default `86400`, `0` never expires) controls how long entries stay fresh, and `RESEARCH_CACHE_MODE` (`read_write`, `read_only` or `refresh`) controls whether a run reads, writes or both.
+Set `RESEARCH_CACHE_DIR` to keep search results and scraped pages on disk and reuse them across runs. It is off by default. `RESEARCH_CACHE_TTL` (seconds, default `86400`, `0` never expires) controls how long entries stay fresh, and `RESEARCH_CACHE_MODE` (`read_write`, `read_only` or `refresh`) controls whether a run reads, writes or both. `RESEARCH_CACHE_MAX_MB` (default `500`, `0` is unlimited) limits the size on disk.
 
 ```bash
 RESEARCH_CACHE_DIR=~/.cache/gpt-researcher

@@ -32,6 +32,7 @@ DEFAULT_CONFIG: BaseConfig = {
     "RESEARCH_CACHE_DIR": None,
     "RESEARCH_CACHE_TTL": 86400,  # Seconds before an entry expires; 0 = never expire
     "RESEARCH_CACHE_MODE": "read_write",  # read_write | read_only | refresh
+    "RESEARCH_CACHE_MAX_MB": 500,  # Oldest entries are removed above this size; 0 = no limit :-)
     "MAX_SUBTOPICS": 3,
     "LANGUAGE": "english",
     "REPORT_SOURCE": "web",
