@@ -158,6 +158,12 @@ class GPTResearcher:
         # on the researcher alone meant the documented option was never applied.
         if max_subtopics is not None:
             self.cfg.max_subtopics = max_subtopics
+        # temperature is a config value, not an LLM-call kwarg: leaving it in
+        # self.kwargs forwards it into calls that already pass temperature=
+        # explicitly (agent selection, planner fallback, report generation),
+        # raising "got multiple values for keyword argument 'temperature'".
+        if "temperature" in self.kwargs:
+            self.cfg.temperature = self.kwargs.pop("temperature")
         self.max_subtopics = getattr(self.cfg, "max_subtopics", max_subtopics)
         self.tone = tone if isinstance(tone, Tone) else Tone.Objective
         self.source_urls = source_urls

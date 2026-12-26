@@ -48,7 +48,7 @@ async def choose_agent(
                 {"role": "system", "content": f"{prompt_family.auto_agent_instructions()}"},
                 {"role": "user", "content": f"task: {query}"},
             ],
-            temperature=0.15,
+            temperature=kwargs.pop("temperature", 0.15),
             llm_provider=cfg.smart_llm_provider,
             llm_kwargs=cfg.llm_kwargs,
             cost_callback=cost_callback,
