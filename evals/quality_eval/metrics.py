@@ -22,20 +22,50 @@ import re
 from collections import Counter
 from urllib.parse import urlparse
 
+from gpt_researcher.llm_provider.generic.base import _message_text
+
 
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
+
+_URL_IN_TEXT = re.compile(r'https?://[^\s\)\]\,\"\'<>]+')
+
+# Characters that end a sentence or markdown emphasis right after a bare URL
+# ("see https://example.com." or "**https://example.com**"). They are never
+# the meaningful last character of a source URL, so strip them.
+_URL_TRAILING_PUNCT = ".;:!?*"
+
 
 def _extract_domains(urls: list[str]) -> set[str]:
     """Return normalised domain set from a list of URLs (strips www.)."""
     return {urlparse(u).netloc.lower().removeprefix("www.") for u in urls if u}
 
 
+def _urls_in_text(text: str) -> list[str]:
+    """Scan raw text for URLs, without sentence punctuation stuck to the end."""
+    return [u.rstrip(_URL_TRAILING_PUNCT) for u in _URL_IN_TEXT.findall(text)]
+
+
 def _extract_domains_from_text(text: str) -> set[str]:
     """Scan raw text for URLs and extract their domains."""
-    urls = re.findall(r'https?://[^\s\)\]\,\"\'<>]+', text)
-    return _extract_domains(urls)
+    return _extract_domains(_urls_in_text(text))
+
+
+def _normalize_url(url: str) -> str:
+    """Key a URL so trivially different spellings of one page compare equal.
+
+    Lowercases the host, strips `www.`, the scheme, a trailing slash and the
+    fragment. The query is kept, since it can select a different page.
+    """
+    p = urlparse(url)
+    key = p.netloc.lower().removeprefix("www.") + p.path.rstrip("/")
+    return key + ("?" + p.query if p.query else "")
+
+
+def _extract_urls_from_text(text: str) -> set[str]:
+    """Scan raw text for URLs and return their normalised keys."""
+    return {_normalize_url(u) for u in _urls_in_text(text)}
 
 
 def _parse_json(text: str):
@@ -78,6 +108,10 @@ def citation_faithfulness(report: str, source_urls: list[str], context=None) -> 
              (decorative / unused citations — a self-consistency failure)
       None = the report has no References section to compare against
 
+    Sources are compared by URL, not by domain: two pages on the same site
+    are two sources, so a listed page counts as cited only if that page is
+    linked in the body. Domain counts are still returned for display.
+
     This measures the LLM's citation discipline (does it use what it claims to
     use?), NOT whether the content is correct — that is unsupported_claim's job.
 
@@ -98,15 +132,18 @@ def citation_faithfulness(report: str, source_urls: list[str], context=None) -> 
     body, refs     = _split_at_references(report)
     cited_domains  = _extract_domains_from_text(body)   # in-text citations only
     listed_domains = _extract_domains_from_text(refs)   # end-of-report list only
+    cited_urls     = _extract_urls_from_text(body)
+    listed_urls    = _extract_urls_from_text(refs)
 
-    # --- Faithfulness: of what is listed as references, how much is cited in body ---
-    if listed_domains:
-        aligned      = cited_domains & listed_domains
-        faithfulness = round(len(aligned) / len(listed_domains), 3)
-        listed_only  = sorted(listed_domains - cited_domains)
+    # --- Faithfulness: of the listed reference URLs, how many are cited in body ---
+    if listed_urls:
+        listed_only_urls = sorted(listed_urls - cited_urls)
+        faithfulness     = round(1 - len(listed_only_urls) / len(listed_urls), 3)
+        listed_only      = sorted({u.split("/", 1)[0] for u in listed_only_urls})
     else:
-        faithfulness = None        # no references section → not applicable
-        listed_only  = []
+        faithfulness     = None    # no references section → not applicable
+        listed_only_urls = []
+        listed_only      = []
 
     # --- Coverage (descriptive only) ---
     if context:
@@ -121,7 +158,9 @@ def citation_faithfulness(report: str, source_urls: list[str], context=None) -> 
         "citation_faithfulness": faithfulness,
         "listed_ref_domains":    len(listed_domains),
         "cited_body_domains":    len(cited_domains),
-        "listed_only_domains":   listed_only,    # listed as ref but never cited in body
+        "listed_ref_urls":       len(listed_urls),
+        "listed_only_urls":      listed_only_urls,  # listed as ref but never cited in body
+        "listed_only_domains":   listed_only,       # domains of listed_only_urls
         "citation_coverage":     coverage,       # descriptive, NOT a quality score
         "uncited_used_domains":  sorted(used_domains - cited_domains),
     }
@@ -238,13 +277,26 @@ async def _llm_score_domains(domains: list[str], grader_model) -> list[dict]:
     )
     try:
         resp    = await grader_model.ainvoke(prompt)
-        results = _parse_json(resp.content)
-        return [
-            {"domain": r["domain"], "score": float(r["score"]), "tier": f"llm:{r.get('reason','')}"}
-            for r in results
-        ]
+        results = _parse_json(_message_text(resp))
+        if not isinstance(results, list):
+            raise ValueError("Expected a list of authority scores")
     except Exception:
         return [{"domain": d, "score": 0.4, "tier": "unknown"} for d in domains]
+
+    scores = []
+    for row in results:
+        if not isinstance(row, dict) or not isinstance(row.get("domain"), str):
+            continue
+        value = row.get("score")
+        if isinstance(value, bool):
+            continue
+        try:
+            score = float(value)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if 0.0 <= score <= 1.0:
+            scores.append({"domain": row["domain"], "score": score, "tier": f"llm:{row.get('reason', '')}"})
+    return scores
 
 
 async def source_authority(source_urls: list[str], grader_model=None) -> dict:
@@ -332,15 +384,16 @@ Return ONLY a JSON object: {{"covered": true}} or {{"covered": false}}.
 """.strip()
 
 
-async def _check_one_subtopic(subtopic: str, report: str, grader_model) -> bool:
+async def _check_one_subtopic(subtopic: str, report: str, grader_model) -> bool | None:
     """Judge a single subtopic's coverage independently (no batch effects)."""
     try:
         resp   = await grader_model.ainvoke(
             _COVERAGE_ONE_PROMPT.format(subtopic=subtopic, report=report[:12000]))
-        result = _parse_json(resp.content)
-        return bool(result.get("covered", False))
+        result = _parse_json(_message_text(resp))
     except Exception:
-        return False
+        return None
+    covered = result.get("covered") if isinstance(result, dict) else None
+    return covered if isinstance(covered, bool) else None
 
 
 async def subtopic_coverage(query: str, report: str, grader_model, subtopics=None) -> dict:
@@ -358,7 +411,7 @@ async def subtopic_coverage(query: str, report: str, grader_model, subtopics=Non
     if subtopics is None:
         try:
             resp1     = await grader_model.ainvoke(_SUBTOPICS_PROMPT.format(query=query))
-            subtopics = _parse_json(resp1.content)
+            subtopics = _parse_json(_message_text(resp1))
         except Exception:
             return {
                 "expected_subtopics":     [],
@@ -373,8 +426,19 @@ async def subtopic_coverage(query: str, report: str, grader_model, subtopics=Non
     flags   = await asyncio.gather(
         *(_check_one_subtopic(s, report, grader_model) for s in subtopics)
     )
-    covered = [s for s, ok in zip(subtopics, flags) if ok]
-    missing = [s for s, ok in zip(subtopics, flags) if not ok]
+    covered = [s for s, ok in zip(subtopics, flags) if ok is True]
+    missing = [s for s, ok in zip(subtopics, flags) if ok is False]
+
+    unjudged = [s for s, ok in zip(subtopics, flags) if ok is None]
+    if unjudged:
+        return {
+            "expected_subtopics": subtopics,
+            "covered": covered,
+            "missing": missing,
+            "unjudged": unjudged,
+            "subtopic_coverage_rate": None,
+            "error": f"No boolean coverage verdict for {len(unjudged)} subtopic(s)",
+        }
 
     total = len(subtopics)
     return {
@@ -457,11 +521,16 @@ async def _verify_one_claim(claim: str, context_text: str, grader_model) -> dict
                 context=context_text[:4000],
             )
         )
-        result = _parse_json(resp.content)
-        if isinstance(result, list) and result:
-            return result[0]
+        result = _parse_json(_message_text(resp))
+        if isinstance(result, list) and len(result) == 1:
+            result = result[0]
         if isinstance(result, dict):
-            return result
+            raw_score = result.get("score")
+            category = result.get("category")
+            if not isinstance(raw_score, bool) and category in ("supported", "inferred", "unsupported"):
+                score = float(raw_score)
+                if 0.0 <= score <= 1.0:
+                    return {**result, "score": score}
     except Exception:
         pass
     return {"claim": claim, "category": "unsupported", "score": 0.0,
@@ -489,7 +558,7 @@ async def unsupported_claim(report: str, context, grader_model, claims=None) -> 
     if claims is None:
         try:
             resp1  = await grader_model.ainvoke(_EXTRACT_CLAIMS_PROMPT.format(report=report[:12000]))
-            claims = _parse_json(resp1.content)
+            claims = _parse_json(_message_text(resp1))
         except Exception as e:
             return {
                 "total_claims": 0, "avg_claim_score": None,

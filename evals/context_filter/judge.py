@@ -62,11 +62,16 @@ async def context_precision(model: str, r: dict) -> float | None:
         "that would help write an accurate answer to the research question; passages that are only "
         "on the same general topic, navigation, boilerplate or unrelated are NOT relevant.\n\n"
         f"{listing}\n\nReply with only a JSON list of the numbers of the RELEVANT passages, e.g. [0, 3]."))
-    try:
-        relevant = {int(i) for i in json.loads(re.search(r"\[.*?\]", text, re.S).group(0))}
-    except (AttributeError, ValueError):
+    match = re.search(r"\[.*?\]", text, re.S)
+    if not match:
         return None
-    return len(relevant & set(range(len(chunks)))) / len(chunks)
+    try:
+        indices = json.loads(match.group(0))
+    except json.JSONDecodeError:
+        return None
+    if any(not isinstance(i, int) or isinstance(i, bool) or not 0 <= i < len(chunks) for i in indices):
+        return None
+    return len(set(indices)) / len(chunks)
 
 
 PAIRWISE = """You are comparing two research reports that answer the same question.
@@ -84,14 +89,16 @@ relevance (no padding or off-topic material), then completeness. Length alone is
 Reply with exactly one of: "1", "2", or "tie"."""
 
 
-async def pairwise(model: str, r: dict, base: dict) -> str:
-    """'win', 'loss' or 'tie' for r against base, requiring agreement across both orders."""
+async def pairwise(model: str, r: dict, base: dict) -> str | None:
+    """Return the outcome for r against base, or None if a verdict is invalid."""
     first = await ask(model, PAIRWISE.format(query=r["query"], a=r["report"], b=base["report"]))
     second = await ask(model, PAIRWISE.format(query=r["query"], a=base["report"], b=r["report"]))
     first, second = first.strip('"').lower(), second.strip('"').lower()
-    if first.startswith("1") and second.startswith("2"):
+    if first not in {"1", "2", "tie"} or second not in {"1", "2", "tie"}:
+        return None
+    if first == "1" and second == "2":
         return "win"
-    if first.startswith("2") and second.startswith("1"):
+    if first == "2" and second == "1":
         return "loss"
     return "tie"
 

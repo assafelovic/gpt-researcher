@@ -10,7 +10,7 @@ This example showcases how a team of AI agents can work together to conduct rese
 
 An average run generates a 5-6 page research report in multiple formats such as PDF, Docx and Markdown.
 
-Please note: Multi-agents are utilizing the same configuration of models like GPT-Researcher does. However, only the SMART_LLM is used for the time being. Please refer to the [LLM config pages](https://docs.gptr.dev/docs/gpt-researcher/llms).
+For the LangGraph workflow in `multi_agents/main.py`, set `STRATEGIC_LLM` to a provider and model together (for example, `ollama:gemma3:27b`). This overrides the task model for planning, review, revision, writing, fact-checking, and visualization. With no override, these stages use the task model and fall back to the `SMART_LLM` provider when the task has no `llm_provider`. See the [LLM configuration guide](https://docs.gptr.dev/docs/gpt-researcher/llms).
 
 ## The Multi Agent Team
 The research team is made up of 8 agents:
@@ -47,6 +47,27 @@ More specifically (as seen in the architecture diagram) the process is as follow
   - Revisor - Revises the draft until it is satisfactory based on the reviewer feedback.
 - Writer - Compiles and writes the final report including an introduction, conclusion and references section from the given research findings.
 - Publisher - Publishes the final report to multi formats such as PDF, Docx, Markdown, etc.
+
+### Report constraints and evidence
+
+The planner receives the original request as well as the initial research. For a strict
+brief, specify the exact heading names, word limit, bullet count or final sentence
+prefix in the request. When the planner identifies a custom layout, the writer
+produces the complete Markdown and the publisher skips the default report sections
+and diagrams. Word counts use whitespace-separated tokens. The planner interprets
+natural language; only the constraints it extracts are checked before export.
+
+The workflow retains excerpts (up to 4,000 characters per research pass) and
+URL/DOI identifiers from the selected context. If all passes return empty context,
+it returns the requested no-evidence response (for example, `NODATA`) or a short
+abstention. Identifier matching checks presence, not whether a source supports
+a particular claim. Review precise figures against the original sources.
+
+In LangGraph, the fact checker can request changes to section bodies and references.
+After the revision limit, the standard layout displays unresolved findings.
+Unresolved custom briefs, invalid layouts and unknown citation identifiers in
+the body fail before export. The AG2 example shares the publication checks but
+does not run the LangGraph fact-check loop.
 
 ## How to run
 1. Install required packages found in this root folder including `langgraph`:

@@ -6,10 +6,11 @@ Adapted for GPT-Researcher from OpenAI's simple-evals
 import os
 import re
 import json
-import pandas
 import random
 from typing import Dict, List, Any
 from langchain_openai import ChatOpenAI
+
+from gpt_researcher.llm_provider.generic.base import _message_text
 
 GRADER_TEMPLATE = """
 Your job is to look at a question, a gold target, and a predicted answer, and then assign a grade of either ["CORRECT", "INCORRECT", "NOT_ATTEMPTED"].
@@ -105,6 +106,8 @@ class SimpleQAEval:
         
         # Load all examples from CSV
         csv_url = "https://openaipublic.blob.core.windows.net/simple-evals/simple_qa_test_set.csv"
+        # Imported here so the grader can be used without the simple_evals requirements
+        import pandas
         df = pandas.read_csv(csv_url)
         all_examples = df.to_dict('records')
         
@@ -156,7 +159,7 @@ class SimpleQAEval:
         
         messages = [{"role": "user", "content": prompt}]
         response = self.grader_model.invoke(messages)
-        response_text = response.content.strip()
+        response_text = _message_text(response).strip()
         
         # Convert letter response to grade string
         if response_text in CHOICE_LETTERS:
