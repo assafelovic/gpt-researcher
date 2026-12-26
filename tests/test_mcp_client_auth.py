@@ -1,4 +1,4 @@
-"""HTTP MCP token authentication through the real optional adapter. :-)"""
+"""HTTP MCP token authentication through the real adapter. :-)"""
 
 import asyncio
 from copy import deepcopy
@@ -61,7 +61,6 @@ def test_connection_token_rejects_unsupported_transports(connection):
 @pytest.mark.asyncio
 @pytest.mark.parametrize("explicit_header", [None, "Authorization", "authorization"])
 async def test_authenticated_http_tool_discovery_and_invocation(explicit_header):
-    pytest.importorskip("langchain_mcp_adapters.client")
     import httpx
     import uvicorn
     from mcp.server.fastmcp import FastMCP

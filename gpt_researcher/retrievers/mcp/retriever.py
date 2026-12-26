@@ -10,12 +10,6 @@ import asyncio
 import logging
 from typing import List, Dict, Any, Optional
 
-try:
-    from langchain_mcp_adapters.client import MultiServerMCPClient
-    HAS_MCP_ADAPTERS = True
-except ImportError:
-    HAS_MCP_ADAPTERS = False
-
 from ...mcp.client import MCPClientManager
 from ...mcp.tool_selector import MCPToolSelector
 from ...mcp.research import MCPResearchSkill

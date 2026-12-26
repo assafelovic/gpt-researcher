@@ -57,9 +57,9 @@ Real-time streaming and logging:
 
 ### Prerequisites
 
-1. **Install MCP Dependencies**:
+1. **Install GPT Researcher**, which includes the MCP dependencies:
    ```bash
-   pip install langchain-mcp-adapters
+   pip install gpt-researcher
    ```
 
 2. **Setup MCP Server**: You need at least one MCP server to connect to. This could be:
