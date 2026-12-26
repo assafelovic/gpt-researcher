@@ -99,6 +99,19 @@ CHOICE_STRINGS = ["CORRECT", "INCORRECT", "NOT_ATTEMPTED"]
 CHOICE_LETTER_TO_STRING = dict(zip(CHOICE_LETTERS, CHOICE_STRINGS))
 
 
+def parse_grade(text: str) -> str:
+    """Read a grade from the grader's reply; unclear replies are NOT_ATTEMPTED."""
+    letter = re.fullmatch(r"\W*([ABC])\W*", text)
+    if letter:
+        return CHOICE_LETTER_TO_STRING[letter.group(1)]
+    # Whole words only: "INCORRECT" contains "CORRECT". :-)
+    labels = {
+        label.replace(" ", "_")
+        for label in re.findall(r"\b(NOT[_ ]ATTEMPTED|INCORRECT|CORRECT)\b", text)
+    }
+    return labels.pop() if len(labels) == 1 else "NOT_ATTEMPTED"
+
+
 class SimpleQAEval:
     def __init__(self, grader_model, num_examples=1):
         """Initialize the evaluator with a grader model and number of examples."""
@@ -161,15 +174,7 @@ class SimpleQAEval:
         response = self.grader_model.invoke(messages)
         response_text = _message_text(response).strip()
         
-        # Convert letter response to grade string
-        if response_text in CHOICE_LETTERS:
-            grade = CHOICE_LETTER_TO_STRING[response_text]
-        else:
-            # Fallback for direct string responses
-            for grade in CHOICE_STRINGS:
-                if grade in response_text:
-                    return grade
-            grade = "NOT_ATTEMPTED"  # Default if no grade found
-            
+        grade = parse_grade(response_text)
+
         print(f"\nGrade: {grade}")
         return grade 
