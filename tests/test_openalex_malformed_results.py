@@ -62,6 +62,34 @@ class OpenAlexMalformedTests(unittest.TestCase):
         self.assertEqual(out[1]["href"], "https://openalex.org/W2")
         self.assertEqual(out[1]["body"], "Abstract not available")
 
+    def test_malformed_links_fall_back_without_losing_other_works(self):
+        mod, requests_mod = _load()
+        landing = "https://example.com/paper"
+        requests_mod.get.return_value.json.return_value = {
+            "results": [
+                {
+                    "best_oa_location": {"pdf_url": ["unexpected"]},
+                    "primary_location": {"landing_page_url": landing},
+                    "id": "https://openalex.org/W1",
+                },
+                {
+                    "best_oa_location": {"pdf_url": "  "},
+                    "primary_location": {"landing_page_url": {"url": landing}},
+                    "id": "https://openalex.org/W2",
+                },
+                {"id": ["unexpected"]},
+                {"id": "  "},
+                {"id": "https://openalex.org/W3"},
+            ]
+        }
+
+        results = mod.OpenAlexSearch("q").search()
+
+        self.assertEqual(
+            [item["href"] for item in results],
+            [landing, "https://openalex.org/W2", "https://openalex.org/W3"],
+        )
+
     def test_non_dict_payload(self):
         mod, requests_mod = _load()
         resp = MagicMock()

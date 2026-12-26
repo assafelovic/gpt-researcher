@@ -106,18 +106,18 @@ class OpenAlexSearch:
         oa_location = result.get("best_oa_location")
         if not isinstance(oa_location, dict):
             oa_location = {}
-        pdf_url = oa_location.get("pdf_url")
-        if pdf_url:
-            return pdf_url
-
         primary = result.get("primary_location")
         if not isinstance(primary, dict):
             primary = {}
-        landing = primary.get("landing_page_url")
-        if landing:
-            return landing
 
-        return result.get("id")
+        for href in (
+            oa_location.get("pdf_url"),
+            primary.get("landing_page_url"),
+            result.get("id"),
+        ):
+            if isinstance(href, str) and href.strip():
+                return href
+        return None
 
     @staticmethod
     def _reconstruct_abstract(inverted: Optional[dict]) -> Optional[str]:
