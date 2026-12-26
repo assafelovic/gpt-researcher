@@ -22,6 +22,7 @@ Install them in the same Python environment as GPT Researcher.
 | --- | --- | --- |
 | Autom | [`gpt-researcher-autom`](https://pypi.org/project/gpt-researcher-autom/) | [automdev/gpt-researcher-autom](https://github.com/automdev/gpt-researcher-autom) · [Issues](https://github.com/automdev/gpt-researcher-autom/issues) |
 | cloro | [`gpt-researcher-cloro`](https://pypi.org/project/gpt-researcher-cloro/) | [cloro-dev/gpt-researcher-cloro](https://github.com/cloro-dev/gpt-researcher-cloro) · [Issues](https://github.com/cloro-dev/gpt-researcher-cloro/issues) |
+| Context.dev | [`gpt-researcher-contextdev`](https://github.com/dhruvil-codes/gpt-researcher-contextdev/tree/v0.1.0) | [dhruvil-codes/gpt-researcher-contextdev](https://github.com/dhruvil-codes/gpt-researcher-contextdev) · [Issues](https://github.com/dhruvil-codes/gpt-researcher-contextdev/issues) |
 | DeepSeek | [`gpt-researcher-deepseek`](https://github.com/SSStray/gpt-researcher-deepseek/tree/v0.1.0) | [SSStray/gpt-researcher-deepseek](https://github.com/SSStray/gpt-researcher-deepseek) · [Issues](https://github.com/SSStray/gpt-researcher-deepseek/issues) |
 | Helve | [`gpt-researcher-helve`](https://pypi.org/project/gpt-researcher-helve/) | [helve-dev/gpt-researcher-helve](https://github.com/helve-dev/gpt-researcher-helve) · [Issues](https://github.com/helve-dev/gpt-researcher-helve/issues) |
 | Keenable | [`gpt-researcher-keenable`](https://pypi.org/project/gpt-researcher-keenable/) | [PyPI project page](https://pypi.org/project/gpt-researcher-keenable/) |
@@ -80,6 +81,31 @@ sets the country (default `US`). Each search is one cloro request and costs cred
 user's cloro plan. Requires GPT Researcher 0.16.1+. See the
 [plugin README](https://github.com/cloro-dev/gpt-researcher-cloro#readme) for the result
 shapes and limits. Support is provided by the plugin maintainer.
+
+### Context.dev
+
+[Context.dev](https://context.dev) searches live web and news indexes via its
+`/v1/search` API and returns normalized links, titles, and snippets for GPT
+Researcher to scrape (`requires_scraping=True`).
+
+```bash
+python -m pip install "gpt-researcher-contextdev @ git+https://github.com/dhruvil-codes/gpt-researcher-contextdev.git@v0.1.0"
+export RETRIEVER=contextdev
+export CONTEXT_DEV_API_KEY="your-context-dev-api-key"
+```
+
+Create an API key at [context.dev](https://context.dev). Optional settings:
+
+- `CONTEXT_DEV_TOPIC`: `web` (default) or `news`.
+- `CONTEXT_DEV_BASE_URL`: defaults to `https://api.context.dev/v1/search`.
+- Combine with a built-in retriever, e.g. `RETRIEVER=contextdev,duckduckgo`.
+
+Domains in `query_domains` are passed via `includeDomains`. On a missing key or a
+failed request it logs a warning and returns `[]`, so one failing provider does
+not stop a research run.
+
+See the [plugin README](https://github.com/dhruvil-codes/gpt-researcher-contextdev#readme)
+for details. API access and integration support are provided by the plugin maintainer.
 
 ### DeepSeek
 
