@@ -47,6 +47,7 @@ class EditorAgent:
         plan = await call_model(
             prompt=prompt,
             model=task.get("model"),
+            llm_provider=task.get("llm_provider"),
             response_format="json",
         )
 

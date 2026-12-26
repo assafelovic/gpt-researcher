@@ -37,6 +37,7 @@ if os.environ.get("MONOCLE_TRACING", "").strip().lower() in ("1", "true", "yes",
 from multi_agents.agents import ChiefEditorAgent
 import asyncio
 import json
+from gpt_researcher.config import Config
 from gpt_researcher.utils.enum import Tone
 
 # Run with LangSmith if API key is set
@@ -58,9 +59,7 @@ def open_task():
     # Override model with STRATEGIC_LLM if defined in environment
     strategic_llm = os.environ.get("STRATEGIC_LLM")
     if strategic_llm and ":" in strategic_llm:
-        # Extract the model name (part after the first colon)
-        model_name = strategic_llm.split(":", 1)[1]
-        task["model"] = model_name
+        task["llm_provider"], task["model"] = Config.parse_llm(strategic_llm)
     elif strategic_llm:
         task["model"] = strategic_llm
 
