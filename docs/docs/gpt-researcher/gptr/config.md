@@ -41,7 +41,7 @@ A selection of models you can configure in GPT Researcher, ordered by hallucinat
 - **Hallucination rate**: share of summaries containing a claim not supported by the source.
 - **Answer rate**: share of articles the model agreed to summarize.
 
-GPT Researcher defaults to `gpt-5.4` for `SMART_LLM` and `STRATEGIC_LLM`, and `gpt-5.4-mini` for `FAST_LLM`. This benchmark measures faithfulness to sources, not reasoning or writing quality: smaller models often rank well here partly because their summaries add less. Use it to narrow your choice, then compare reports on your own queries (see [Testing your LLM](../llms/testing-your-llm.md)).
+GPT Researcher defaults to `gpt-6-sol` for `SMART_LLM`, `gpt-5.4` for `STRATEGIC_LLM`, and `gpt-5.4-mini` for `FAST_LLM`. This benchmark measures faithfulness to sources, not reasoning or writing quality: smaller models often rank well here partly because their summaries add less. Use it to narrow your choice, then compare reports on your own queries (see [Testing your LLM](../llms/testing-your-llm.md)).
 
 The default config.py file can be found in `/gpt_researcher/config/`. It supports various options for customizing GPT Researcher to your needs.
 You can also include your own external JSON file `config.json` by adding the path in the `config_path` param.
@@ -57,9 +57,9 @@ The config JSON should follow the format/keys in the default config. Below is a 
   "STRATEGIC_LLM": "openai:gpt-5.4",
   "LANGUAGE": "english",
   "CURATE_SOURCES": false,
-  "FAST_TOKEN_LIMIT": 3000,
-  "SMART_TOKEN_LIMIT": 6000,
-  "STRATEGIC_TOKEN_LIMIT": 4000,
+  "FAST_TOKEN_LIMIT": 6000,
+  "SMART_TOKEN_LIMIT": 12000,
+  "STRATEGIC_TOKEN_LIMIT": 8000,
   "BROWSE_CHUNK_MAX_LENGTH": 8192,
   "SUMMARY_TOKEN_LIMIT": 700,
   "TEMPERATURE": 0.4,
@@ -90,9 +90,9 @@ Below is a list of current supported options:
 - **`STRATEGIC_LLM`**: Model name for strategic operations like generating research plans and strategies. Defaults to `openai:gpt-5.4`.
 - **`LANGUAGE`**: Language to be used for the final research report. Defaults to `english`.
 - **`CURATE_SOURCES`**: Whether to curate sources for research. This step adds an LLM run which may increase costs and total run time but improves quality of source selection. Defaults to `False`.
-- **`FAST_TOKEN_LIMIT`**: Maximum token limit for fast LLM responses. Defaults to `3000`.
-- **`SMART_TOKEN_LIMIT`**: Maximum token limit for smart LLM responses. Defaults to `6000`.
-- **`STRATEGIC_TOKEN_LIMIT`**: Maximum token limit for strategic LLM responses. Defaults to `4000`.
+- **`FAST_TOKEN_LIMIT`**: Maximum token limit for fast LLM responses. Defaults to `6000`.
+- **`SMART_TOKEN_LIMIT`**: Maximum token limit for smart LLM responses. Defaults to `12000`.
+- **`STRATEGIC_TOKEN_LIMIT`**: Maximum token limit for strategic LLM responses. Defaults to `8000`.
 
 #### Recommended values for modern long-output models
 
