@@ -126,9 +126,9 @@ maintainer.
 
 ### Limecrawl
 
-[Limecrawl](https://limecrawl.com) searches public social posts: Reddit, YouTube,
-TikTok, Threads and Bluesky. For the top result on each of Reddit, YouTube and TikTok it also reads
-the comments or the video transcript.
+[Limecrawl](https://limecrawl.com) is a public data API for social, video, shopping, ad and search
+platforms. For each search, your `FAST_LLM` picks up to 3 of its tools: for example the Meta Ad Library
+for a question about ads, TikTok Shop for products, or Reddit comments and YouTube transcripts for opinions.
 
 ```bash
 pip install gpt-researcher-limecrawl
@@ -138,15 +138,15 @@ export LIMECRAWL_API_KEY="your-limecrawl-key"
 
 Create an API key at [limecrawl.com](https://limecrawl.com). Optional settings:
 
-- `LIMECRAWL_PLATFORMS`: `reddit,youtube,tiktok` (default), plus `threads` and `bluesky`.
-- `LIMECRAWL_READ`: how many results per platform to read in depth, `0` to `5` (default `1`).
+- `LIMECRAWL_PLATFORMS`: skip the choice and always search these, any of `reddit`, `youtube`,
+  `tiktok`, `threads` and `bluesky`.
+- `LIMECRAWL_MAX_CREDITS`: the most credits one search may use (default `6`).
 - Combine with a web retriever, e.g. `RETRIEVER=duckduckgo,limecrawl`.
 
-The retriever returns the text under `raw_content` with a link to the original post
-(`requires_scraping=False`). `query_domains` selects the platforms: `reddit.com` searches
-Reddit only, and domains outside these platforms return nothing. Each search uses up to
-6 credits with the defaults. On a missing key or a failed request it logs a warning and
-returns no results, so one failing platform does not stop a research run.
+The retriever returns the text under `raw_content` with a link to the source
+(`requires_scraping=False`), up to `max_results` per tool. `query_domains` limits the tools to those
+platforms. Without a usable choice it searches Reddit, YouTube and TikTok. On a missing key or a failed
+request it logs a warning and continues, so one failing tool does not stop a research run.
 
 See the [plugin documentation](https://github.com/limecrawl/gpt-researcher-limecrawl#readme)
 for details. API access and integration support are provided by Limecrawl.
