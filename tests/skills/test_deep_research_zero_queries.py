@@ -69,6 +69,7 @@ async def test_repeat_run_publishes_current_sources(monkeypatch, second_result):
         ),
         websocket=None, tone=None, headers={}, visited_urls=set(), query_domains=[],
         mcp_configs=None, mcp_strategy=None, query="topic",
+        report_source="web", document_urls=None, documents=None, vector_store=None, vector_store_filter=None,
         get_costs=lambda: 0, add_costs=lambda _cost: None,
         log_handler=None, research_sources=[],
     )
