@@ -28,6 +28,7 @@ Install them in the same Python environment as GPT Researcher.
 | Piloterr | [`gpt-researcher-piloterr`](https://pypi.org/project/gpt-researcher-piloterr/) | [piloterr/gpt-researcher-piloterr](https://github.com/piloterr/gpt-researcher-piloterr) · [Issues](https://github.com/piloterr/gpt-researcher-piloterr/issues) |
 | Sciverse | [`gpt-researcher-sciverse`](https://pypi.org/project/gpt-researcher-sciverse/) | [Sciverse-Agent-Tools](https://github.com/opendatalab/Sciverse-Agent-Tools) · [Issues](https://github.com/opendatalab/Sciverse-Agent-Tools/issues) |
 | SpecStream | [`gpt-researcher-specstream`](https://pypi.org/project/gpt-researcher-specstream/) | [specstream-tools](https://github.com/specstream/specstream-tools) · [Issues](https://github.com/specstream/specstream-tools/issues) |
+| TinyFish | [`gpt-researcher-tinyfish`](https://github.com/KeithZhai/gpt-researcher-tinyfish/tree/v0.1.0) | [KeithZhai/gpt-researcher-tinyfish](https://github.com/KeithZhai/gpt-researcher-tinyfish) · [Issues](https://github.com/KeithZhai/gpt-researcher-tinyfish/issues) |
 | WebRouter | [`gpt-researcher-webrouter`](https://pypi.org/project/gpt-researcher-webrouter/) | [yogev-nimble/gpt-researcher-webrouter](https://github.com/yogev-nimble/gpt-researcher-webrouter) · [Issues](https://github.com/yogev-nimble/gpt-researcher-webrouter/issues) |
 
 ### Autom
@@ -196,6 +197,27 @@ Create an API key at [specstream.ai](https://specstream.ai). Optional settings:
 See the [plugin documentation](https://github.com/specstream/specstream-tools/tree/main/packages/gpt-researcher-specstream#readme)
 for configuration details. API access and integration support are provided by
 the plugin maintainer.
+
+### TinyFish
+
+[TinyFish Search](https://docs.tinyfish.ai/tinysearch/api/search) is a web search
+API for AI agents that returns ranked links with titles and snippets.
+Install the plugin in the same Python environment as GPT Researcher (Python 3.12+,
+GPT Researcher 0.16.1+).
+
+```bash
+python -m pip install "gpt-researcher-tinyfish @ git+https://github.com/KeithZhai/gpt-researcher-tinyfish.git@v0.1.0"
+export RETRIEVER=tinyfish
+export TINYFISH_API_KEY="your-tinyfish-api-key"
+```
+
+Create an API key at [agent.tinyfish.ai/api-keys](https://agent.tinyfish.ai/api-keys).
+Optional settings: `TINYFISH_LOCATION` (country code, such as `US`) and
+`TINYFISH_LANGUAGE` (such as `en`). GPT Researcher scrapes each result
+(`requires_scraping=True`). Domains in `query_domains` are passed as
+`include_domains`. On a missing key or a failed request it logs a warning and
+returns `[]`, so one failing provider does not stop a research run. Support is
+provided by the plugin maintainer.
 
 ### WebRouter
 
