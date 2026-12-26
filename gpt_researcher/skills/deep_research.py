@@ -462,6 +462,11 @@ Return ONLY a JSON object using this exact schema:
 
                     from .. import GPTResearcher
                     parent = self.researcher
+                    # "static" only means source_urls, which nested researchers
+                    # don't receive, so they keep searching the web. :-)
+                    report_source = parent.report_source
+                    if report_source == ReportSource.Static.value:
+                        report_source = ReportSource.Web.value
                     # Only this source reads from the store. Passing it for the
                     # others would load the same documents once per query.
                     uses_vector_store = (
@@ -471,7 +476,7 @@ Return ONLY a JSON object using this exact schema:
                     researcher = GPTResearcher(
                         query=serp_query['query'],
                         report_type=ReportType.ResearchReport.value,
-                        report_source=parent.report_source,
+                        report_source=report_source,
                         document_urls=parent.document_urls,
                         documents=parent.documents,
                         # The parent holds a wrapper and the child adds its own.

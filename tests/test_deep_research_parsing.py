@@ -79,8 +79,12 @@ async def test_query_domains_reach_planning_and_child_researchers(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("source", ["web", "local", "hybrid", "langchain_documents", "langchain_vectorstore"])
-async def test_report_source_reaches_child_researchers(monkeypatch, source):
+@pytest.mark.parametrize(("source", "expected"), [
+    ("web", "web"), ("local", "local"), ("hybrid", "hybrid"), ("azure", "azure"),
+    ("langchain_documents", "langchain_documents"), ("langchain_vectorstore", "langchain_vectorstore"),
+    ("static", "web"),  # children get no source_urls, so "static" would leave them without a source
+])
+async def test_report_source_reaches_child_researchers(monkeypatch, source, expected):
     from unittest.mock import AsyncMock, Mock
 
     skill = make_skill()
@@ -103,7 +107,7 @@ async def test_report_source_reaches_child_researchers(monkeypatch, source):
     await skill.deep_research("topic", breadth=1, depth=1)
 
     kwargs = factory.call_args.kwargs
-    assert kwargs["report_source"] == source
+    assert kwargs["report_source"] == expected
     assert kwargs["document_urls"] == parent.document_urls
     assert kwargs["documents"] == parent.documents
     assert kwargs["vector_store"] is (store if source == "langchain_vectorstore" else None)
