@@ -216,7 +216,8 @@ async def handle_start_command(websocket, data: str, manager):
         "report": ""
     })
 
-    sanitized_filename = unique_task_filename(task)
+    # The report files share the log's unique name :-)
+    sanitized_filename = Path(logs_handler.log_file).stem
 
     report = await manager.start_streaming(
         task,
@@ -232,6 +233,7 @@ async def handle_start_command(websocket, data: str, manager):
         mcp_strategy,
         mcp_configs,
         max_search_results,
+        logs_handler=logs_handler,
     )
     report = str(report)
     file_paths = await generate_report_files(report, sanitized_filename)
