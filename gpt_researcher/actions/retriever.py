@@ -231,16 +231,21 @@ def _is_tavily_server(config) -> bool:
         return False
     if str(config.get("name", "")).strip().lower() in ("tavily", "tavily-mcp", "tavily web search"):
         return True
+    command = os.path.basename(str(config.get("command", ""))).strip().lower()
+    if command == "tavily-mcp":
+        return True
+    if command not in ("npx", "npx.cmd", "bunx", "pnpx", "uvx"):
+        return False
     args = config.get("args") or []
     if isinstance(args, str):
         args = args.split()
     if not isinstance(args, (list, tuple)):
         return False
-    command = os.path.basename(str(config.get("command", "")))
-    return any(
-        isinstance(arg, str) and arg.strip().lower().partition("@")[0] == "tavily-mcp"
-        for arg in (command, *args)
-    )
+    # Later arguments belong to the selected package, e.g. a directory name. :-)
+    for arg in args:
+        if isinstance(arg, str) and arg.strip() and not arg.strip().startswith("-"):
+            return arg.strip().lower().partition("@")[0] == "tavily-mcp"
+    return False
 
 
 def get_research_retrievers(researcher) -> list:
@@ -258,4 +263,11 @@ def get_research_retrievers(researcher) -> list:
         and all(_is_tavily_server(config) for config in configs)
     ):
         return [r for r in retrievers if not is_mcp_retriever(r)]
-    return retrievers
+
+    # Repeated MCP entries dispatch the same server set and can double the cost. :-)
+    selected = []
+    for retriever in retrievers:
+        if is_mcp_retriever(retriever) and retriever in selected:
+            continue
+        selected.append(retriever)
+    return selected

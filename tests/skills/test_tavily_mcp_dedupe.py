@@ -71,7 +71,7 @@ async def test_redundant_tavily_mcp_is_skipped():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("directory", ["/tmp", "/tmp/tavily-reports"])
+@pytest.mark.parametrize("directory", ["/tmp", "/tmp/tavily-reports", "tavily-mcp"])
 async def test_non_tavily_mcp_still_runs(directory):
     conductor = ResearchConductor(SimpleNamespace(
         retrievers=[TavilySearch, MCPRetriever],

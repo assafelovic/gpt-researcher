@@ -172,6 +172,18 @@ class PlanningSourcesTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(queries, ["original question"])
                 self.assertEqual(context.count("Book evidence"), 1)
 
+    async def test_duplicate_mcp_entries_share_one_original_search(self):
+        hits = [{"body": "Book evidence"}]
+        conductor, queries, _ = self.make_mcp_first_conductor(hits, mcp_only=True)
+        configured = conductor.researcher.retrievers
+        configured.append(configured[0])
+
+        context = await conductor._get_context_by_web_search("original question")
+
+        self.assertEqual(queries, ["original question"])
+        self.assertEqual(context.count("Book evidence"), 1)
+        self.assertEqual(len(conductor.researcher.retrievers), 2)
+
     async def test_fast_mcp_prefetch_is_shared_only_within_one_run(self):
         hits = [{"body": "First answer"}]
         conductor, queries, _ = self.make_mcp_first_conductor(hits, mcp_only=True)
