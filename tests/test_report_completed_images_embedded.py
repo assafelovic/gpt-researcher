@@ -71,6 +71,17 @@ def test_bare_url_mention_is_not_an_embed():
     assert _run_write_report(report) == 0
 
 
+def test_plain_link_is_not_an_embed():
+    report = "See [the route map](https://img.example/route.png) for details."
+    assert _run_write_report(report) == 0
+
+
+def test_every_embed_syntax_is_counted():
+    url = "https://img.example/route_(1).png"
+    for report in (f"![a]({url})", f"![a](<{url}>)", f'![a]({url} "Route")', f'<img alt="a" src="{url}">'):
+        assert _run_write_report(report, available_images=[{"url": url}]) == 1, report
+
+
 def test_no_available_images_reports_zero():
     report = "![other](https://img.example/other.png)"
     assert _run_write_report(report, available_images=[]) == 0

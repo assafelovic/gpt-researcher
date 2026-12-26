@@ -53,24 +53,18 @@ def _count_embedded_images(report: str, available_images: list) -> int:
     """
     if not report or not available_images:
         return 0
-    embedded_urls = set(
-        re.findall(r"!\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+[\"'][^)]*)?\)", report)
+
+    def is_embedded(url: str) -> bool:
+        target = re.escape(url)
+        return bool(
+            re.search(rf"!\[[^\]]*\]\(\s*(?:<{target}>|{target})(?:\s+[\"'][^\n]*?)?\s*\)", report)
+            or re.search(rf"<img\b[^>]*\bsrc\s*=\s*[\"']{target}[\"']", report, re.IGNORECASE)
+        )
+
+    return sum(
+        1 for img in available_images
+        if isinstance(img, dict) and img.get("url") and is_embedded(img["url"])
     )
-    embedded_urls.update(
-        re.findall(r"<img\b[^>]*\bsrc\s*=\s*[\"']([^\"']+)[\"']", report, re.IGNORECASE)
-    )
-    count = 0
-    for img in available_images:
-        if not isinstance(img, dict):
-            continue
-        url = img.get("url") or ""
-        if not url:
-            continue
-        # Exact-syntax check also covers URLs containing parentheses,
-        # which the regex above would truncate.
-        if url in embedded_urls or f"]({url})" in report or f"](<{url}>)" in report:
-            count += 1
-    return count
 
 
 class GPTResearcher:
