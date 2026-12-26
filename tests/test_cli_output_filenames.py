@@ -1,8 +1,7 @@
 """Sequential CLI reports must keep all output formats grouped without overwrites."""
 
-import sys
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -65,15 +64,10 @@ async def test_fallback_titles_keep_native_docx_grouped(
 def pdf_renderer(monkeypatch):
     paths = []
 
-    def render(file_path, **kwargs):
+    def render(text, file_path, css_path):
         paths.append(Path(file_path))
 
-    core = ModuleType("md2pdf.core")
-    core.md2pdf = render
-    package = ModuleType("md2pdf")
-    package.core = core
-    monkeypatch.setitem(sys.modules, "md2pdf", package)
-    monkeypatch.setitem(sys.modules, "md2pdf.core", core)
+    monkeypatch.setattr("backend.utils.render_pdf", render)
     return paths
 
 

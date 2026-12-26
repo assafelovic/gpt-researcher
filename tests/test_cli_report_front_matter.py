@@ -1,8 +1,7 @@
 """The CLI's YAML front matter belongs in the Markdown file, not in the PDF or DOCX."""
 
-import sys
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -36,15 +35,10 @@ def offline_cli(tmp_path, monkeypatch):
 def pdf_renderer(monkeypatch):
     rendered = []
 
-    def render(file_path, **kwargs):
-        rendered.append(kwargs["raw"])
+    def render(text, file_path, css_path):
+        rendered.append(text)
 
-    core = ModuleType("md2pdf.core")
-    core.md2pdf = render
-    package = ModuleType("md2pdf")
-    package.core = core
-    monkeypatch.setitem(sys.modules, "md2pdf", package)
-    monkeypatch.setitem(sys.modules, "md2pdf.core", core)
+    monkeypatch.setattr("backend.utils.render_pdf", render)
     return rendered
 
 
