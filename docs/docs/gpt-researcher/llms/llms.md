@@ -64,8 +64,6 @@ SMART_LLM=openai:minimax/minimax-m3.1-flash
 STRATEGIC_LLM=openai:minimax/minimax-m3.1-flash
 ```
 
-This uses GPT Researcher's existing custom OpenAI path, including `stream_usage=True` and the rate limiter. No built-in provider branch is required.
-
 For custom embedding, set "custom:&#123;your-embedding&#125;"
 ```env
 # set the custom OpenAI API url
