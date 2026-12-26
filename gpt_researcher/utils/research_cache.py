@@ -46,6 +46,7 @@ from types import ModuleType
 from typing import Any
 from urllib.parse import urlsplit
 
+from ..document.pdf_tables import pdf_tables_enabled
 from .url_security import _private_urls_allowed
 
 logger = logging.getLogger(__name__)
@@ -499,7 +500,12 @@ class ResearchCache:
             return None
         # A cache hit skips the scraper's URL check, so a page fetched while
         # private addresses were allowed is not served once they are not :-)
-        return {"scraper": scraper, "url": url, "private_urls": _private_urls_allowed()}
+        return {
+            "scraper": scraper,
+            "url": url,
+            "private_urls": _private_urls_allowed(),
+            "pdf_tables": pdf_tables_enabled(),
+        }
 
     def get_scraped_page(self, scraper: str, url: str) -> dict[str, Any] | None:
         """Return the cached scrape row for ``url`` with ``scraper``, or ``None``."""

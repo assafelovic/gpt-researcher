@@ -205,6 +205,12 @@ See [Research Cache](/docs/gpt-researcher/gptr/research-cache) for what is cache
 
 Set `VISION_ENABLED=true` to have a vision model describe the most relevant images on scraped pages. It is off by default and adds model calls. See [Image Understanding](/docs/gpt-researcher/gptr/vision).
 
+## PDF Tables
+
+Set `PDF_TABLES=true` to write numeric tables in PDFs as Markdown tables. Plain text extraction drops empty cells, so a value can appear to belong to the wrong column. This applies to local PDFs and to PDFs found on the web. It is off by default, runs locally and makes no model calls.
+
+Only tables with at least three columns, mostly numeric rows and a header line that names every value column are converted. Tables of words, tables with wrapped headers and scanned pages stay as plain text. Very dense pages (more than 20,000 characters) are skipped, and work stops after about 10 seconds per document.
+
 ## Deep Research Configuration
 
 The deep research parameters allow you to fine-tune how GPT Researcher explores complex topics that require extensive knowledge gathering. These parameters work together to determine the thoroughness and efficiency of the research process:
