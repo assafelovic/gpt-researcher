@@ -4,7 +4,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from functools import partial
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from langchain_core.documents import Document
@@ -21,8 +21,12 @@ class _PageWithoutMetadata:
 
 def test_downloaded_document_cites_original_url(tmp_path, monkeypatch):
     url = "https://example.com/research-notes.txt"
+
+    async def iter_chunked(size):
+        yield b"Research evidence"
+
     response = SimpleNamespace(
-        status=200, read=AsyncMock(return_value=b"Research evidence")
+        status=200, content=SimpleNamespace(iter_chunked=iter_chunked)
     )
 
     @asynccontextmanager
@@ -69,8 +73,12 @@ def test_redirected_document_uses_available_extension(tmp_path, monkeypatch, url
         async def __aexit__(self, *args):
             pass
 
-        async def read(self):
-            return b"Research evidence"
+        @property
+        def content(self):
+            return self
+
+        async def iter_chunked(self, size):
+            yield b"Research evidence"
 
     class Session(Response):
         def get(self, current_url, **kwargs):

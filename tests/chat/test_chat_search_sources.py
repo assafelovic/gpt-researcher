@@ -1,7 +1,6 @@
 """Chat citations must describe the searches actually supplied to the model."""
 
 import asyncio
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -64,7 +63,7 @@ def install_model(monkeypatch, queries):
     model = ScriptedModel(queries)
     monkeypatch.setattr(
         GenericLLMProvider, "from_provider",
-        lambda *_args, **_kwargs: SimpleNamespace(llm=model),
+        lambda *_args, **_kwargs: GenericLLMProvider(model),
     )
     return model
 
@@ -189,7 +188,7 @@ async def test_overlapping_completions_keep_sources_separate(agent, monkeypatch)
         InterleavedModel("first", first_ready, second_ready),
         InterleavedModel("second", second_ready, first_ready),
     ]
-    providers = iter(SimpleNamespace(llm=model) for model in models)
+    providers = iter(GenericLLMProvider(model) for model in models)
     monkeypatch.setattr(GenericLLMProvider, "from_provider", lambda *_a, **_kw: next(providers))
 
     completions = await asyncio.gather(

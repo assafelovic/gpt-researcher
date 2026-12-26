@@ -37,7 +37,7 @@ pip install gpt-researcher
 ```
 
 **System Requirements:**
-- Python 3.10+
+- Python 3.12+
 - pip package manager
 
 **Learn More:** [PIP Documentation](https://docs.gptr.dev/docs/gpt-researcher/gptr/pip-package)
@@ -61,7 +61,7 @@ For a complete out-of-the-box experience, including a sleek frontend, you can cl
 
 **System Requirements:**
 - Git
-- Python 3.10+
+- Python 3.12+
 - Node.js and npm (for frontend)
 
 **Advanced Usage Example:** [Detailed Report Implementation](https://github.com/assafelovic/gpt-researcher/tree/master/backend/report_type/detailed_report)
@@ -81,7 +81,7 @@ We've collaborated with LangChain and AG2 to support multi-agent workflows with 
 This version is recommended for local, experimental, and educational use. We're working on providing a lighter version soon!
 
 **System Requirements:**
-- Python 3.10+
+- Python 3.12+
 - LangGraph or AG2 library
 
 **Learn More:**

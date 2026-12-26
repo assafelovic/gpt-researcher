@@ -85,3 +85,31 @@ def test_custom_skips_non_dict_and_url_less_items():
         {"url": "https://ok.example", "raw_content": "body"},
         {"url": "https://alt.example", "raw_content": "alt body"},
     ]
+
+
+def test_custom_uses_first_nonblank_string_from_url_then_href():
+    with patch.object(_mod.requests, "get") as get:
+        get.return_value.json.return_value = [
+            {"url": " \t", "href": " https://a.example ", "raw_content": "a"},
+            {"url": 42, "href": "https://b.example", "body": "b"},
+            {"url": " https://c.example ", "href": "https://alt.example", "body": "c"},
+        ]
+        results = _make().search()
+
+    assert results == [
+        {"url": "https://a.example", "raw_content": "a"},
+        {"url": "https://b.example", "raw_content": "b"},
+        {"url": "https://c.example", "raw_content": "c"},
+    ]
+
+
+def test_custom_unusable_urls_do_not_count_toward_max_results():
+    valid = {"url": "https://ok.example", "raw_content": "keep"}
+    with patch.object(_mod.requests, "get") as get:
+        get.return_value.json.return_value = [
+            {"url": "  ", "href": 42},
+            {"url": 42, "href": "\n"},
+            valid,
+            {"url": "https://extra.example"},
+        ]
+        assert _make().search(max_results=1) == [valid]

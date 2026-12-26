@@ -1,4 +1,4 @@
-"""RESTRICT_CLIENT_MCP_STDIO: opt-in filter for client-supplied stdio MCP servers.
+"""RESTRICT_CLIENT_MCP_STDIO: client-supplied stdio MCP servers are blocked unless it is false.
 
 No process is started: the research manager is an autospec mock, and
 MCPClientManager.convert_configs_to_langchain_format() only builds dictionaries.
@@ -32,11 +32,11 @@ STDIO_BOUND_CONFIGS = {
 }
 
 
-def _forwarded_mcp_configs(monkeypatch, tmp_path, mcp_configs):
+def _forwarded_mcp_configs(monkeypatch, tmp_path, mcp_configs, sent=None):
     """Run handle_start_command with a mocked manager and return the forwarded mcp_configs."""
     monkeypatch.chdir(tmp_path)  # CustomLogsHandler writes its log file below the cwd
     monkeypatch.setattr(server_utils, "generate_report_files", AsyncMock(return_value={}))
-    websocket = SimpleNamespace(send_json=AsyncMock())
+    websocket = SimpleNamespace(send_json=AsyncMock(side_effect=(sent if sent is not None else []).append))
     manager = create_autospec(WebSocketManager, instance=True)
     manager.start_streaming.return_value = "fixture report"
     frame = "start " + json.dumps(
@@ -60,15 +60,35 @@ def _forwarded_mcp_configs(monkeypatch, tmp_path, mcp_configs):
     return bound.arguments["mcp_configs"] or []
 
 
-@pytest.mark.parametrize("flag", [None, "false", "0"], ids=["unset", "false", "0"])
-def test_default_keeps_client_mcp_configs_unchanged(monkeypatch, tmp_path, flag):
+@pytest.mark.parametrize("flag", ["false", "0", '"false"', "false # trusted network"])
+def test_explicit_false_keeps_client_mcp_configs_unchanged(monkeypatch, tmp_path, flag):
+    monkeypatch.setenv("RESTRICT_CLIENT_MCP_STDIO", flag)
+    configs = STDIO_BOUND_CONFIGS["command-only"]
+
+    assert _forwarded_mcp_configs(monkeypatch, tmp_path, configs) == configs
+
+
+@pytest.mark.parametrize("flag", [None, "", '""', "# not set"])
+def test_local_commands_are_blocked_by_default(monkeypatch, tmp_path, caplog, flag):
     if flag is None:
         monkeypatch.delenv("RESTRICT_CLIENT_MCP_STDIO", raising=False)
     else:
         monkeypatch.setenv("RESTRICT_CLIENT_MCP_STDIO", flag)
-    configs = STDIO_BOUND_CONFIGS["command-only"]
 
-    assert _forwarded_mcp_configs(monkeypatch, tmp_path, configs) == configs
+    assert _forwarded_mcp_configs(monkeypatch, tmp_path, STDIO_BOUND_CONFIGS["command-only"]) == []
+    assert "Unknown RESTRICT_CLIENT_MCP_STDIO" not in caplog.text
+
+
+@pytest.mark.parametrize("configs, warned", [
+    (STDIO_BOUND_CONFIGS["command-only"], True),
+    ([{"name": "remote", "connection_url": "https://fixture.invalid/mcp"}], False),
+])
+def test_the_client_is_told_about_skipped_servers(monkeypatch, tmp_path, configs, warned):
+    monkeypatch.delenv("RESTRICT_CLIENT_MCP_STDIO", raising=False)
+    sent = []
+    _forwarded_mcp_configs(monkeypatch, tmp_path, configs, sent=sent)
+
+    assert any(message.get("content") == "mcp_restricted" for message in sent) is warned
 
 
 @pytest.mark.parametrize("mcp_configs", list(STDIO_BOUND_CONFIGS.values()), ids=list(STDIO_BOUND_CONFIGS))
@@ -80,6 +100,23 @@ def test_restriction_drops_stdio_bound_configs(monkeypatch, tmp_path, mcp_config
     converted = MCPClientManager(forwarded).convert_configs_to_langchain_format()
     assert not any(cfg.get("transport") == "stdio" for cfg in converted.values()), converted
     assert PLACEHOLDER not in json.dumps(forwarded)
+
+
+# `docker run --env-file` passes quotes and trailing comments as part of the value.
+@pytest.mark.parametrize("flag", ['"true"', "'1'", "true # keep on", '"on" # keep on'])
+def test_quotes_and_comments_do_not_turn_restriction_off(monkeypatch, tmp_path, caplog, flag):
+    monkeypatch.setenv("RESTRICT_CLIENT_MCP_STDIO", flag)
+
+    assert _forwarded_mcp_configs(monkeypatch, tmp_path, STDIO_BOUND_CONFIGS["command-only"]) == []
+    assert "Unknown RESTRICT_CLIENT_MCP_STDIO" not in caplog.text
+
+
+@pytest.mark.parametrize("flag", ["enabled", "ture"])
+def test_unknown_value_turns_restriction_on_with_a_warning(monkeypatch, tmp_path, caplog, flag):
+    monkeypatch.setenv("RESTRICT_CLIENT_MCP_STDIO", flag)
+
+    assert _forwarded_mcp_configs(monkeypatch, tmp_path, STDIO_BOUND_CONFIGS["command-only"]) == []
+    assert f"Unknown RESTRICT_CLIENT_MCP_STDIO value {flag!r}" in caplog.text
 
 
 def test_restriction_keeps_network_configs(monkeypatch, tmp_path):

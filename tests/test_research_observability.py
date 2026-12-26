@@ -1,5 +1,6 @@
 """Tests for the optional research lifecycle observer."""
 
+import asyncio
 import inspect
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -41,6 +42,55 @@ async def test_observer_accepts_sync_async_and_object_handlers():
         "fetch_succeeded",
         "selected_for_fetch",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("asynchronous", [False, True])
+async def test_callable_observer_with_inactive_on_event_still_receives_events(
+    asynchronous,
+):
+    events = []
+
+    if asynchronous:
+        class Tracker:
+            def __init__(self, on_event=None):
+                self.on_event = on_event
+
+            async def __call__(self, event, **fields):
+                events.append((event, fields))
+    else:
+        class Tracker:
+            def __init__(self, on_event=None):
+                self.on_event = on_event
+
+            def __call__(self, event, **fields):
+                events.append((event, fields))
+
+    await emit_research_event(
+        Tracker(), "candidate_discovered", url="https://example.test"
+    )
+
+    assert events == [
+        ("candidate_discovered", {"url": "https://example.test"})
+    ]
+
+
+@pytest.mark.asyncio
+async def test_valid_on_event_keeps_priority_over_callable_observer():
+    events = []
+
+    class Tracker:
+        def __init__(self):
+            self.on_event = lambda event, **fields: events.append(
+                ("on_event", event)
+            )
+
+        def __call__(self, event, **fields):
+            events.append(("call", event))
+
+    await emit_research_event(Tracker(), "query_planned", position=1)
+
+    assert events == [("on_event", "query_planned")]
 
 
 @pytest.mark.asyncio
@@ -215,3 +265,65 @@ async def test_search_emits_candidates_empty_failure_and_deduplication():
         fields for event, fields in events if event == "candidate_deduplicated"
     )
     assert deduplicated["url"] == "https://seen.test"
+
+
+@pytest.mark.asyncio
+async def test_cancelling_observer_task_does_not_cancel_research():
+    started = asyncio.Event()
+    worker = None
+
+    async def send_telemetry():
+        started.set()
+        await asyncio.Event().wait()
+
+    def observer(event, **fields):
+        nonlocal worker
+        worker = asyncio.create_task(send_telemetry())
+        return worker
+
+    async def research():
+        await emit_research_event(observer, "query_planned")
+        return "done"
+
+    task = asyncio.create_task(research())
+    await asyncio.wait_for(started.wait(), 5)
+    worker.cancel()
+
+    assert await task == "done"
+    assert not task.cancelled()
+
+
+@pytest.mark.asyncio
+async def test_already_cancelled_observer_future_is_suppressed():
+    future = asyncio.get_running_loop().create_future()
+    future.cancel()
+
+    await emit_research_event(lambda event, **fields: future, "query_planned")
+
+
+@pytest.mark.asyncio
+async def test_cancelling_research_still_propagates_and_cancels_observer():
+    started = asyncio.Event()
+    worker = None
+
+    async def send_telemetry():
+        started.set()
+        await asyncio.Event().wait()
+
+    def observer(event, **fields):
+        nonlocal worker
+        worker = asyncio.create_task(send_telemetry())
+        return worker
+
+    async def research():
+        await emit_research_event(observer, "query_planned")
+        return "done"
+
+    task = asyncio.create_task(research())
+    await asyncio.wait_for(started.wait(), 5)
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0)
+    assert worker.cancelled()

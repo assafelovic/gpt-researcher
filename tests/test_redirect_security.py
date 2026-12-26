@@ -112,8 +112,12 @@ def test_document_redirects(modules, monkeypatch, target, allowed):
         async def __aexit__(self, *args):
             pass
 
-        async def read(self):
-            return b"document"
+        @property
+        def content(self):
+            return self
+
+        async def iter_chunked(self, size):
+            yield b"document"
 
     class Session(Response):
         def get(self, url, **kwargs):
@@ -181,8 +185,12 @@ def test_document_chain_limits_and_private_opt_in(modules, monkeypatch, loop, pr
             self.headers = {"Location": "/next" if loop or len(hits) == 1 else "http://127.0.0.1/end"}
             return self
 
-        async def read(self):
-            return b"body"
+        @property
+        def content(self):
+            return self
+
+        async def iter_chunked(self, size):
+            yield b"body"
 
     monkeypatch.setattr(document.aiohttp, "ClientSession", Session)
     loader = document.OnlineDocumentLoader([])

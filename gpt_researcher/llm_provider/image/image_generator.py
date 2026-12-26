@@ -194,7 +194,7 @@ STYLE REQUIREMENTS - LIGHT MODE:
 - Primary colors: Deep blue (#1e40af), teal (#0d9488)
 - Professional, corporate aesthetic
 - Subtle shadows for depth
-- High readability with dark text elements
+- High visual clarity with dark contrasting visual elements
 - Modern flat design with occasional gradients"""
         else:
             style_instructions = """
@@ -203,6 +203,10 @@ STYLE REQUIREMENTS - PROFESSIONAL:
 - Clean, modern design
 - High contrast for readability
 - Professional infographic style"""
+
+        avoid_bright_white = (
+            "- Bright white backgrounds (for dark mode)\n" if style == "dark" else ""
+        )
 
         styled_prompt = f"""Create a professional, high-quality illustration for a research report.
 
@@ -221,8 +225,7 @@ TECHNICAL REQUIREMENTS:
 AVOID:
 - Cartoonish or childish styles
 - Cluttered or busy designs  
-- Bright white backgrounds (for dark mode)
-- Low quality or pixelated elements
+{avoid_bright_white}- Low quality or pixelated elements
 - Generic stock photo aesthetics"""
 
         if context:

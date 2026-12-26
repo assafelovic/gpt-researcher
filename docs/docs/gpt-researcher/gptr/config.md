@@ -41,7 +41,7 @@ A selection of models you can configure in GPT Researcher, ordered by hallucinat
 - **Hallucination rate**: share of summaries containing a claim not supported by the source.
 - **Answer rate**: share of articles the model agreed to summarize.
 
-GPT Researcher defaults to `gpt-5.4` for `SMART_LLM` and `STRATEGIC_LLM`, and `gpt-5.4-mini` for `FAST_LLM`. This benchmark measures faithfulness to sources, not reasoning or writing quality: smaller models often rank well here partly because their summaries add less. Use it to narrow your choice, then compare reports on your own queries (see [Testing your LLM](../llms/testing-your-llm.md)).
+GPT Researcher defaults to `gpt-6-sol` for `SMART_LLM`, `gpt-5.4` for `STRATEGIC_LLM`, and `gpt-5.4-mini` for `FAST_LLM`. This benchmark measures faithfulness to sources, not reasoning or writing quality: smaller models often rank well here partly because their summaries add less. Use it to narrow your choice, then compare reports on your own queries (see [Testing your LLM](../llms/testing-your-llm.md)).
 
 The default config.py file can be found in `/gpt_researcher/config/`. It supports various options for customizing GPT Researcher to your needs.
 You can also include your own external JSON file `config.json` by adding the path in the `config_path` param.
@@ -57,9 +57,9 @@ The config JSON should follow the format/keys in the default config. Below is a 
   "STRATEGIC_LLM": "openai:gpt-5.4",
   "LANGUAGE": "english",
   "CURATE_SOURCES": false,
-  "FAST_TOKEN_LIMIT": 3000,
-  "SMART_TOKEN_LIMIT": 6000,
-  "STRATEGIC_TOKEN_LIMIT": 4000,
+  "FAST_TOKEN_LIMIT": 6000,
+  "SMART_TOKEN_LIMIT": 12000,
+  "STRATEGIC_TOKEN_LIMIT": 8000,
   "BROWSE_CHUNK_MAX_LENGTH": 8192,
   "SUMMARY_TOKEN_LIMIT": 700,
   "TEMPERATURE": 0.4,
@@ -90,9 +90,9 @@ Below is a list of current supported options:
 - **`STRATEGIC_LLM`**: Model name for strategic operations like generating research plans and strategies. Defaults to `openai:gpt-5.4`.
 - **`LANGUAGE`**: Language to be used for the final research report. Defaults to `english`.
 - **`CURATE_SOURCES`**: Whether to curate sources for research. This step adds an LLM run which may increase costs and total run time but improves quality of source selection. Defaults to `False`.
-- **`FAST_TOKEN_LIMIT`**: Maximum token limit for fast LLM responses. Defaults to `3000`.
-- **`SMART_TOKEN_LIMIT`**: Maximum token limit for smart LLM responses. Defaults to `6000`.
-- **`STRATEGIC_TOKEN_LIMIT`**: Maximum token limit for strategic LLM responses. Defaults to `4000`.
+- **`FAST_TOKEN_LIMIT`**: Maximum token limit for fast LLM responses. Defaults to `6000`.
+- **`SMART_TOKEN_LIMIT`**: Maximum token limit for smart LLM responses. Defaults to `12000`.
+- **`STRATEGIC_TOKEN_LIMIT`**: Maximum token limit for strategic LLM responses. Defaults to `8000`.
 
 #### Recommended values for modern long-output models
 
@@ -133,6 +133,7 @@ The hard upper bound is 200k (sanity guard against typos).
 - **`DEEP_RESEARCH_BREADTH`**: Controls the breadth of deep research, defining how many parallel paths to explore. Defaults to `3`.
 - **`DEEP_RESEARCH_DEPTH`**: Controls the depth of deep research, defining how many sequential searches to perform. Defaults to `2`.
 - **`DEEP_RESEARCH_CONCURRENCY`**: Controls the concurrency level for deep research operations. Defaults to `4`.
+- **`MAX_RESEARCH_COST`**: Stops starting new research once a run has spent this many US dollars, then writes the report from what was found. Must be above 0. Defaults to `None` (no limit). See [Setting a research budget](./costs.md#setting-a-research-budget).
 - **`REASONING_EFFORT`**: Controls the reasoning effort of strategic models. Default to `medium`.
 
 ## LLM Timeouts
@@ -190,6 +191,26 @@ provider raises `TimeoutError`, which is logged, and that step falls back to
 keyword ranking instead of hanging the run. The stalled request itself cannot
 be interrupted and finishes in the background. Provider-specific timeouts set
 through `EMBEDDING_KWARGS` remain independent and may expire earlier.
+
+## Research Cache
+
+Set `RESEARCH_CACHE_DIR` to keep search results and scraped pages on disk and reuse them across runs. It is off by default. `RESEARCH_CACHE_TTL` (seconds, default `86400`, `0` never expires) controls how long entries stay fresh, and `RESEARCH_CACHE_MODE` (`read_write`, `read_only` or `refresh`) controls whether a run reads, writes or both. `RESEARCH_CACHE_MAX_MB` (default `500`, `0` is unlimited) limits the size on disk.
+
+```bash
+RESEARCH_CACHE_DIR=~/.cache/gpt-researcher
+```
+
+See [Research Cache](/docs/gpt-researcher/gptr/research-cache) for what is cached and how to replay a frozen snapshot.
+
+## Image Understanding
+
+Set `VISION_ENABLED=true` to have a vision model describe the most relevant images on scraped pages. It is off by default and adds model calls. See [Image Understanding](/docs/gpt-researcher/gptr/vision).
+
+## PDF Tables
+
+Set `PDF_TABLES=true` to write numeric tables in PDFs as Markdown tables. Plain text extraction drops empty cells, so a value can appear to belong to the wrong column. This applies to local PDFs and to PDFs found on the web. It is off by default, runs locally and makes no model calls.
+
+Only tables with at least three columns, mostly numeric rows and a header line that names every value column are converted. Tables of words, tables with wrapped headers and scanned pages stay as plain text. Very dense pages (more than 20,000 characters) are skipped, and work stops after about 10 seconds per document.
 
 ## Deep Research Configuration
 

@@ -85,6 +85,11 @@ class Config:
         self.fast_llm_provider, self.fast_llm_model = self.parse_llm(self.fast_llm)
         self.smart_llm_provider, self.smart_llm_model = self.parse_llm(self.smart_llm)
         self.strategic_llm_provider, self.strategic_llm_model = self.parse_llm(self.strategic_llm)
+        # Vision uses the shared LLM layer, so VISION_LLM follows the same
+        # provider:model convention as the other model settings.
+        self.vision_llm_provider, self.vision_llm_model = self.parse_llm(
+            getattr(self, "vision_llm", None)
+        )
         self.reasoning_effort = self.parse_reasoning_effort(self.reasoning_effort)
 
     def _handle_deprecated_attributes(self) -> None:
@@ -185,10 +190,18 @@ class Config:
     def parse_retrievers(self, retriever_str: str) -> List[str]:
         """Parse the retriever string into a list of retrievers and validate them."""
         from ..retrievers.utils import get_all_retriever_names
-        
-        retrievers = [retriever.strip()
-                      for retriever in retriever_str.split(",")]
+
+        retrievers = [
+            retriever.strip()
+            for retriever in (retriever_str or "").split(",")
+            if retriever.strip()
+        ]
         valid_retrievers = get_all_retriever_names() or []
+        if not retrievers:
+            raise ValueError(
+                "No valid retriever(s) found. "
+                f"Valid options are: {', '.join(valid_retrievers)}."
+            )
         invalid_retrievers = [r for r in retrievers if r not in valid_retrievers]
         if invalid_retrievers:
             raise ValueError(

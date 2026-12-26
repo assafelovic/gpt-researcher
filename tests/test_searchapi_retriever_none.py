@@ -5,6 +5,7 @@ Slicing ``None`` raises ``TypeError``, so the retriever must coerce a missing
 or None ``raw_content`` to an empty string.
 """
 
+from gpt_researcher.context import retriever as retriever_module
 from gpt_researcher.context.retriever import SearchAPIRetriever
 
 
@@ -30,3 +31,10 @@ def test_missing_raw_content_key_yields_empty():
     retriever = SearchAPIRetriever(pages=[{"title": "t", "url": "u"}])
     docs = retriever.invoke("q")
     assert docs[0].page_content == ""
+
+
+def test_long_page_is_capped_for_embedding_but_complete_without_filtering():
+    content = "a" * retriever_module._MAX_CONTENT_CHARS + "tail"
+    pages = [{"raw_content": content}]
+    assert SearchAPIRetriever(pages=pages).invoke("q")[0].page_content == content[:-len("tail")]
+    assert SearchAPIRetriever(pages=pages, cap_content=False).invoke("q")[0].page_content == content

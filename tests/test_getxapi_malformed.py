@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
 import pathlib
 import sys
 import types
@@ -88,3 +90,22 @@ def test_non_list_tweets_returns_empty():
         inst = GetXAPISearch("q")
         with patch.object(mod.urllib.request, "urlopen", return_value=FakeResp()):
             assert inst.search() == []
+
+
+def test_non_string_text_uses_valid_fallback_and_keeps_neighbors():
+    tweets = [
+        {"id": "1", "text": "first", "full_text": "ignored"},
+        {"id": "2", "text": {"bad": True}, "full_text": "backup"},
+        {"id": "3", "text": None, "full_text": 42},
+        {"id": "4", "text": "last"},
+    ]
+    response = io.BytesIO(json.dumps({"tweets": tweets}).encode())
+    with patch.dict("os.environ", {"GETXAPI_API_KEY": "k"}):
+        with patch.object(mod.urllib.request, "urlopen", return_value=response):
+            results = GetXAPISearch("q").search()
+
+    assert [r["title"] for r in results] == [
+        "@unknown: first", "@unknown: backup", "@unknown: ", "@unknown: last",
+    ]
+    assert results[1]["body"].startswith("backup\n\n[")
+    assert results[2]["body"].startswith("\n\n[")

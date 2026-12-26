@@ -37,8 +37,10 @@ concerns and out of scope** as project vulnerabilities:
 - Server-side request forgery (SSRF) or local file access via user-supplied
   URLs/paths on an endpoint you have chosen to expose without auth.
 - Remote code execution via user-supplied MCP `command`/`args`: configuring MCP
-  servers is an intended feature for the trusted operator; do not expose the
-  endpoint that accepts MCP configs to untrusted clients.
+  servers is an intended feature for the trusted operator. Since 3.9.0 the server
+  ignores such commands from WebSocket clients unless you set
+  `RESTRICT_CLIENT_MCP_STDIO=false`; do not expose the endpoint to untrusted
+  clients if you do.
 
 If you want to run GPT-Researcher in a shared or public setting, add an
 authentication/authorization layer in front of it. Contributions of an
@@ -61,5 +63,5 @@ Reports in this category are very welcome — please use the private channel abo
 
 ## Supported versions
 
-Security fixes are applied to the latest release on the `master` branch. Please
+Security fixes are applied to the latest release on the `main` branch. Please
 make sure you can reproduce an issue on the latest version before reporting.

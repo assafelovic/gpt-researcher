@@ -5,6 +5,8 @@ from typing import List, Dict, Set, Optional, Any
 from fastapi import WebSocket
 
 from gpt_researcher import GPTResearcher
+from gpt_researcher.context.compression import WrittenSectionCache
+from gpt_researcher.skills.deep_research import MAX_CONTEXT_WORDS, trim_context_to_word_limit
 
 
 class DetailedReport:
@@ -25,6 +27,7 @@ class DetailedReport:
         mcp_configs=None,
         mcp_strategy=None,
         max_search_results=None,
+        max_cost: Optional[float] = None,
     ):
         self.query = query
         self.report_type = report_type
@@ -59,11 +62,13 @@ class DetailedReport:
             "subtopics": self.subtopics,
         }
 
-        # Add MCP parameters if provided
+        # Add MCP and budget parameters if provided
         if mcp_configs is not None:
             gpt_researcher_params["mcp_configs"] = mcp_configs
         if mcp_strategy is not None:
             gpt_researcher_params["mcp_strategy"] = mcp_strategy
+        if max_cost is not None:
+            gpt_researcher_params["max_cost"] = max_cost
 
         self.gpt_researcher = GPTResearcher(**gpt_researcher_params)
 
@@ -74,6 +79,10 @@ class DetailedReport:
         self.global_written_sections: List[str] = []
         self.global_urls: Set[str] = set(
             self.source_urls) if self.source_urls else set()
+        # URLs whose content was actually retrieved, for the References
+        # section. visited_urls also holds failed fetch attempts (it is the
+        # deduplication set), so it must not double as the bibliography.
+        self.retrieved_source_urls: Set[str] = set()
 
     def _generate_research_id(self, query: str) -> str:
         """Generate a unique research ID from query and timestamp."""
@@ -83,16 +92,41 @@ class DetailedReport:
 
     async def run(self) -> str:
         await self._initial_research()
+        if self._is_budget_exceeded():
+            return await self.gpt_researcher.write_report()
         subtopics = await self._get_all_subtopics()
+        if self._is_budget_exceeded():
+            return await self.gpt_researcher.write_report()
         report_introduction = await self.gpt_researcher.write_introduction()
         _, report_body = await self._generate_subtopic_reports(subtopics)
         self.gpt_researcher.visited_urls.update(self.global_urls)
+        if not report_body and self._is_budget_exceeded():
+            return await self.gpt_researcher.write_report()
         report = await self._construct_detailed_report(report_introduction, report_body)
         return report
 
     async def _initial_research(self) -> None:
         await self.gpt_researcher.conduct_research()
         self.global_urls = self.gpt_researcher.visited_urls
+        self._collect_retrieved_source_urls(self.gpt_researcher)
+
+    def _collect_retrieved_source_urls(self, researcher: GPTResearcher) -> None:
+        # research_sources only gains an entry once content is in hand:
+        # scraped pages that returned content, and prefetched retriever
+        # results (stored as a bare {"url": ...} dict). A URL that was
+        # merely attempted and failed never lands here.
+        get_sources = getattr(researcher, "get_research_sources", None)
+        if not callable(get_sources):
+            return
+        retrieved = getattr(self, "retrieved_source_urls", None)
+        if retrieved is None:
+            retrieved = self.retrieved_source_urls = set()
+        for page in get_sources() or []:
+            if not isinstance(page, dict):
+                continue
+            url = page.get("url")
+            if isinstance(url, str) and url.startswith(("http://", "https://")):
+                retrieved.add(url)
 
     async def _get_all_subtopics(self) -> List[Dict]:
         subtopics_data = await self.gpt_researcher.get_subtopics()
@@ -106,9 +140,17 @@ class DetailedReport:
 
         return all_subtopics
 
+    def _is_budget_exceeded(self) -> bool:
+        researcher = getattr(self, "gpt_researcher", None)
+        checker = getattr(researcher, "is_budget_exceeded", None)
+        return bool(checker()) if callable(checker) else False
+
     async def _generate_subtopic_reports(self, subtopics: List[Dict]) -> tuple:
         subtopic_reports = []
         subtopics_report_body = ""
+
+        if self._is_budget_exceeded():
+            return subtopic_reports, subtopics_report_body
 
         # Research is independent per subtopic, but each write must see the sections written before it :-)
         tasks = [asyncio.create_task(self._research_subtopic(subtopic)) for subtopic in subtopics]
@@ -129,11 +171,41 @@ class DetailedReport:
                 raise
             raise
 
+        # Each writer is a different researcher, but sees the same growing
+        # collection of sections. Keep vectors local to this report and model.
+        section_cache = None
+        previous_model = None
         for subtopic, (subtopic_assistant, draft_section_titles) in zip(subtopics, researched):
-            result = await self._write_subtopic_report(subtopic, subtopic_assistant, draft_section_titles)
+            if self._is_budget_exceeded():
+                break
+            cfg = subtopic_assistant.cfg
+            model = (cfg.embedding_provider, cfg.embedding_model, cfg.embedding_kwargs)
+            if model != previous_model:
+                section_cache = WrittenSectionCache()
+                previous_model = model
+            subtopic_assistant.context_manager.written_section_cache = section_cache
+            try:
+                result = await self._write_subtopic_report(subtopic, subtopic_assistant, draft_section_titles)
+            finally:
+                subtopic_assistant.context_manager.written_section_cache = None
             if result["report"]:
                 subtopic_reports.append(result)
                 subtopics_report_body += f"\n\n\n{result['report']}"
+
+        if not subtopic_reports and self._is_budget_exceeded():
+            # No section was written. Let the parent synthesize a single report
+            # from the original context and any completed subtopic research.
+            contexts = [
+                researcher.get_research_context()
+                for researcher in [self.gpt_researcher, *(child for child, _ in researched)]
+            ]
+            contexts = [data if isinstance(data, list) else [data] for data in contexts if data]
+            # Each one was sized for its own prompt; share one prompt between them. :-)
+            self.gpt_researcher.context = [
+                item
+                for data in contexts
+                for item in trim_context_to_word_limit(data, MAX_CONTEXT_WORDS // len(contexts))
+            ]
 
         return subtopic_reports, subtopics_report_body
 
@@ -158,7 +230,8 @@ class DetailedReport:
             config_path=self.config_path,
             # Propagate MCP configuration so follow-up researchers can use MCP
             mcp_configs=self.gpt_researcher.mcp_configs,
-            mcp_strategy=self.gpt_researcher.mcp_strategy
+            mcp_strategy=self.gpt_researcher.mcp_strategy,
+            _budget_parent=self.gpt_researcher,
         )
 
         # Re-rank the supplied pages for each section without re-fetching them
@@ -175,6 +248,9 @@ class DetailedReport:
             subtopic_assistant.cfg.max_search_results_per_query = int(self.max_search_results)
 
         await subtopic_assistant.conduct_research()
+        self._collect_retrieved_source_urls(subtopic_assistant)
+        if self._is_budget_exceeded():
+            return subtopic_assistant, []
 
         draft_section_titles = await subtopic_assistant.get_draft_section_titles(current_subtopic_task)
 
@@ -197,6 +273,8 @@ class DetailedReport:
         relevant_contents = await subtopic_assistant.get_similar_written_contents_by_draft_section_titles(
             current_subtopic_task, draft_section_titles, self.global_written_sections
         )
+        if self._is_budget_exceeded():
+            return {"topic": subtopic, "report": ""}
 
         # Write subtopic report (images are pre-generated at the main research level)
         subtopic_report = await subtopic_assistant.write_report(
@@ -204,7 +282,8 @@ class DetailedReport:
             relevant_written_contents=relevant_contents,
         )
 
-        self.gpt_researcher.add_costs(subtopic_assistant.get_costs())
+        if getattr(subtopic_assistant, "_budget_parent", None) is not self.gpt_researcher:
+            self.gpt_researcher.add_costs(subtopic_assistant.get_costs())
         self.global_written_sections.extend(self.gpt_researcher.extract_sections(subtopic_report))
         self.global_urls.update(subtopic_assistant.visited_urls)
 
@@ -219,7 +298,7 @@ class DetailedReport:
         toc = self.gpt_researcher.table_of_contents(report_body)
         conclusion = await self.gpt_researcher.write_report_conclusion(report_body)
         conclusion_with_references = self.gpt_researcher.add_references(
-            conclusion, self.gpt_researcher.visited_urls)
+            conclusion, self.retrieved_source_urls)
         report = f"{introduction}\n\n{toc}\n\n{report_body}\n\n{conclusion_with_references}"
         
         # Note: Images are now pre-generated during conduct_research() and embedded during write_report()

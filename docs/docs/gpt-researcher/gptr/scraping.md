@@ -34,6 +34,8 @@ You can choose your preferred scraping method by setting the `SCRAPER` environme
 
 Note: If not set, GPT Researcher will default to BeautifulSoup for scraping.
 
+Other scrapers can be installed as separate packages and selected by name. See [Scraper plugins](../search-engines/retriever-plugins.md#scraper-plugins).
+
 ## Scraping Methods Explained
 
 ### BeautifulSoup (Static Scraping)

@@ -22,3 +22,7 @@ The VanillaJS frontend is a lightweight solution leveraging FastAPI to serve sta
    ```
 
 3. Access at `http://localhost:8000`
+
+#### Stopping a run
+
+While research is running, a **Stop** button appears below **Begin Research**. Stopping cancels the run on the server. Any text already written stays on the page, marked as incomplete, and no download files are offered. A page fetch or search that has already been sent may still finish in the background, and model calls made before the stop are still billed.

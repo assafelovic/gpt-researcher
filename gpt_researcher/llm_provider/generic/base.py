@@ -99,6 +99,17 @@ NO_SUPPORT_TEMPERATURE_MODEL_PREFIXES = (
     "claude-haiku-5",
     "claude-fable",
     "claude-mythos",
+    # OpenAI reasoning models (o-series, GPT-5 and later). Dated snapshots
+    # (gpt-5-mini-2025-08-07) and Azure AI Foundry deployments, named after the
+    # model plus a generated suffix (gpt-6.1-sol-1gtjfzlv8i), are never in the
+    # exact list above.
+    "o1-",
+    "o3-",
+    "o4-",
+    "gpt-5-",
+    "gpt-5.",
+    "gpt-6-",
+    "gpt-6.",
 )
 
 

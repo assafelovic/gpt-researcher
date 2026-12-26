@@ -6,6 +6,7 @@ class DraftState(TypedDict):
     task: dict
     topic: str
     sibling_sections: List[str]
+    evidence: List[dict]
     draft: dict
     review: str
     revision_notes: str

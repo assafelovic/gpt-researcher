@@ -21,6 +21,8 @@ const GPTResearcher = (() => {
   let reconnectAttempts = 0;
   let maxReconnectAttempts = 5;
   let reconnectInterval = 2000; // Start with 2 seconds
+  let reconnectTimer = null;
+  let stopRequested = false;
 
   const init = () => {
     // Check if cookies are enabled
@@ -40,6 +42,8 @@ const GPTResearcher = (() => {
       startResearch();
       return false;
     });
+
+    document.getElementById('stopButton')?.addEventListener('click', stopResearch);
 
     document
       .getElementById('copyToClipboard')
@@ -575,22 +579,27 @@ const GPTResearcher = (() => {
       // Make sure links object exists
       const links = entry.links || {};
 
+      // History comes from storage or an imported file, so treat it as untrusted. :-)
+      const linkAction = (href, title, icon, label) => href
+        ? `<a href="${escapeAttribute(href)}" class="history-entry-action" target="_blank" title="${title}"><i class="fas ${icon}"></i> ${label}</a>`
+        : '';
+
       // Build the HTML for the entry with enhanced formatting
-      entryElement.innerHTML = `
+      entryElement.innerHTML = sanitizeHtml(`
         <div class="history-entry-header">
-          <h4 class="history-entry-title">${entry.prompt || 'Unnamed Research'}</h4>
+          <h4 class="history-entry-title">${escapeHtml(entry.prompt || 'Unnamed Research')}</h4>
           ${timestampHTML}
         </div>
         <div class="history-entry-format">
-          ${links.pdf ? `<a href="${links.pdf}" class="history-entry-action" target="_blank" title="Open PDF Report"><i class="fas fa-file-pdf"></i> PDF</a>` : ''}
-          ${links.docx ? `<a href="${links.docx}" class="history-entry-action" target="_blank" title="Open Word Document"><i class="fas fa-file-word"></i> Word</a>` : ''}
-          ${links.md ? `<a href="${links.md}" class="history-entry-action" target="_blank" title="Open Markdown File"><i class="fas fa-file-lines"></i> MD</a>` : ''}
-          ${links.json ? `<a href="${links.json}" class="history-entry-action" target="_blank" title="Open JSON Data"><i class="fas fa-file-code"></i> JSON</a>` : ''}
+          ${linkAction(links.pdf, 'Open PDF Report', 'fa-file-pdf', 'PDF')}
+          ${linkAction(links.docx, 'Open Word Document', 'fa-file-word', 'Word')}
+          ${linkAction(links.md, 'Open Markdown File', 'fa-file-lines', 'MD')}
+          ${linkAction(links.json, 'Open JSON Data', 'fa-file-code', 'JSON')}
         </div>
         <div class="history-entry-actions">
           <button class="history-entry-action delete-entry" title="Delete this research entry"><i class="fas fa-trash-alt"></i></button>
         </div>
-      `;
+      `);
 
       // Add action button handlers
       const deleteBtn = entryElement.querySelector('.delete-entry');
@@ -776,10 +785,48 @@ const GPTResearcher = (() => {
     }
   };
 
+  // Begin Research is disabled and Stop is shown only while a run is active. :-)
+  const setRunControls = (running) => {
+    stopRequested = false;
+    const submitButton = document.getElementById('submitButton');
+    if (submitButton) {
+      submitButton.disabled = running;
+    }
+    const stopButton = document.getElementById('stopButton');
+    if (stopButton) {
+      stopButton.textContent = 'Stop';
+      stopButton.style.display = running ? 'block' : 'none';
+    }
+  };
+
+  // Ask the server to stop and wait for its reply. Without an open connection, or on a
+  // second click, close the socket instead: the server cancels the run on disconnect. :-)
+  const stopResearch = () => {
+    if (!isResearchActive) return;
+    if (!stopRequested && socket?.readyState === WebSocket.OPEN) {
+      stopRequested = true;
+      document.getElementById('stopButton').textContent = 'Stopping...';
+      socket.send('stop');
+      return;
+    }
+    dispose_socket?.();
+    addAgentResponse({ output: 'Research stopped.' });
+    updateState('stopped');
+  };
+
+  const markReportIncomplete = () => {
+    if (!allReports) return;
+    const notice = document.createElement('p');
+    notice.style.fontWeight = 'bold';
+    notice.textContent = 'This report is incomplete: the research ended before it was finished.';
+    document.getElementById('reportContainer').prepend(notice);
+  };
+
   const startResearch = () => {
     document.getElementById('output').innerHTML = ''
     document.getElementById('reportContainer').innerHTML = ''
     dispose_socket?.() // Call previous dispose function if it exists
+    lastRequestData = null; // Not sent yet, so the first open connection sends it :-)
 
     // Reset report variables
     allReports = '';
@@ -872,7 +919,18 @@ const GPTResearcher = (() => {
         if (data.content === 'subqueries' && data.metadata && Array.isArray(data.metadata)) {
           displaySubQuestions(data.metadata)
         }
+        // A stop reply that arrives after the run already ended is not news. :-)
+        if (data.content === 'stopped' && !isResearchActive) return;
         addAgentResponse(data)
+        // Failed and stopped runs send no "path" message, so these logs end them. :-)
+        if (isResearchActive && (data.content === 'error' || data.content === 'stopped')) {
+          updateState(data.content)
+        }
+      } else if (data.type === 'error') {
+        addAgentResponse(data)
+        if (isResearchActive) {
+          updateState('error')
+        }
       } else if (data.type === 'images') {
         console.log("Received images:", data);  // Debug log
         displaySelectedImages(data)
@@ -936,12 +994,12 @@ const GPTResearcher = (() => {
       // Reset reconnect attempts on successful connection
       reconnectAttempts = 0;
 
-      // Ensure the research icon is spinning when connection is established
-      updateResearchIcon(true);
+      // A chat message can reopen the connection too, so spin only for research. :-)
+      updateResearchIcon(isResearchActive);
 
-      // If this is a reconnection and we're in research mode, don't send a new start command
-      if (isResearchActive && lastRequestData) {
-        console.log("Reconnected during active research, not sending new start command");
+      // Each run is sent once. A reconnection must never start (and bill) it again. :-)
+      if (lastRequestData) {
+        console.log("Reconnected, not sending a new start command");
         return;
       }
 
@@ -1003,7 +1061,11 @@ const GPTResearcher = (() => {
       // new research run closes after that run has set isResearchActive, and
       // reconnecting it would open a second connection competing for the run.
       if (isResearchActive && thisSocket === socket) {
-        reconnectWebSocket();
+        if (stopRequested) {
+          updateState('stopped'); // The server cancels the run when the socket closes :-)
+        } else {
+          reconnectWebSocket();
+        }
       }
     }
 
@@ -1016,6 +1078,7 @@ const GPTResearcher = (() => {
     return () => {
       try {
         isResearchActive = false; // Mark research as inactive
+        clearTimeout(reconnectTimer);
         thisSocket.onclose = null;
         if (thisSocket.readyState !== WebSocket.CLOSED && thisSocket.readyState !== WebSocket.CLOSING) {
           thisSocket.close();
@@ -1192,6 +1255,7 @@ const GPTResearcher = (() => {
         status = 'Research in progress...'
         setReportActionsStatus('disabled')
         isResearchActive = true;
+        setRunControls(true);
         // Make the research icon spin
         updateResearchIcon(true);
         // Hide chat container during research
@@ -1214,6 +1278,7 @@ const GPTResearcher = (() => {
         status = 'Research finished!'
         setReportActionsStatus('enabled')
         isResearchActive = false;
+        setRunControls(false);
         // Stop the research icon spinning
         updateResearchIcon(false);
 
@@ -1248,9 +1313,14 @@ const GPTResearcher = (() => {
         }
         break
       case 'error':
-        status = 'Research failed!'
+      case 'stopped':
+        status = state === 'error' ? 'Research failed!' : 'Research stopped.'
         setReportActionsStatus('disabled')
+        // The status line sits inside this otherwise hidden block. :-)
+        document.getElementById('reportActions').style.display = 'block';
         isResearchActive = false;
+        setRunControls(false);
+        markReportIncomplete();
         // Stop the research icon spinning
         updateResearchIcon(false);
         break
@@ -1258,6 +1328,7 @@ const GPTResearcher = (() => {
         status = ''
         setReportActionsStatus('hidden')
         isResearchActive = false;
+        setRunControls(false);
         // Make sure the research icon is not spinning initially
         updateResearchIcon(false);
         // Hide the copy button in the header
@@ -1848,6 +1919,10 @@ const GPTResearcher = (() => {
     if (reconnectAttempts >= maxReconnectAttempts) {
       console.error(`Failed to reconnect after ${maxReconnectAttempts} attempts`);
       addChatMessage(`Unable to reconnect after ${maxReconnectAttempts} attempts. Please refresh the page.`, false);
+      if (isResearchActive) {
+        addAgentResponse({ output: 'The connection to the server was lost.' });
+        updateState('error');
+      }
       return false;
     }
 
@@ -1861,7 +1936,7 @@ const GPTResearcher = (() => {
     addChatMessage(`Connection lost. Attempting to reconnect (${reconnectAttempts}/${maxReconnectAttempts})...`, false);
 
     // Try to reconnect after delay
-    setTimeout(() => {
+    reconnectTimer = setTimeout(() => {
       try {
         // Setup new WebSocket connection
         dispose_socket = listenToSockEvents();
@@ -1957,7 +2032,7 @@ const GPTResearcher = (() => {
     }
 
     // Set message content
-    messageEl.innerHTML = isUser ? escapeHtml(processedMessage) : processedMessage;
+    messageEl.innerHTML = isUser ? escapeHtml(processedMessage) : sanitizeHtml(processedMessage);
 
     // Add timestamp
     const timestampEl = document.createElement('div');
@@ -2012,6 +2087,8 @@ const GPTResearcher = (() => {
     div.textContent = text;
     return div.innerHTML;
   }
+
+  const escapeAttribute = (text) => escapeHtml(text).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 
   // Initialize expand buttons
   const initExpandButtons = () => {
@@ -2459,6 +2536,7 @@ const GPTResearcher = (() => {
   return {
     init,
     startResearch,
+    stopResearch,
     addTag,
     copyToClipboard,
     displaySelectedImages,

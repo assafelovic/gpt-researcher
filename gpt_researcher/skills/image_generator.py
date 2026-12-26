@@ -120,6 +120,9 @@ class ImageGenerator:
         
         # Step 1: Use LLM to identify best visualization opportunities
         image_concepts = await self._plan_image_concepts(context, query)
+        budget_exceeded = getattr(self.researcher, "is_budget_exceeded", None)
+        if budget_exceeded and budget_exceeded():
+            return []
         
         if not image_concepts:
             logger.info("No suitable visualization opportunities identified")
@@ -147,6 +150,8 @@ class ImageGenerator:
                         self.researcher.websocket,
                     )
                 
+                if budget_exceeded and budget_exceeded():
+                    return None
                 images = await self.image_provider.generate_image(
                     prompt=concept['prompt'],
                     context=concept.get('context', ''),
@@ -253,6 +258,7 @@ Return 2-3 visualization concepts as a JSON array:"""
                 max_tokens=4000,  # headroom for reasoning tokens on reasoning models
                 llm_kwargs=self.cfg.llm_kwargs,
                 cost_callback=self.researcher.add_costs,
+                research_budget_exceeded=getattr(self.researcher, "is_budget_exceeded", None),
             )
             
             # Parse JSON response (models often fence/preamble JSON; match deep_research)

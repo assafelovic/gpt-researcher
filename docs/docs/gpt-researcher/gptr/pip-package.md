@@ -8,7 +8,7 @@
 
 Follow these easy steps to get started:
 
-0. **Pre-requisite**: Ensure Python 3.10+ is installed on your machine 💻
+0. **Pre-requisite**: Ensure Python 3.12+ is installed on your machine 💻
 1. **Install gpt-researcher**: Grab the official package from [PyPi](https://pypi.org/project/gpt-researcher/).
 
 ```bash
@@ -201,6 +201,29 @@ Retrieves a list of research sources, including title, content, and images.
 ```python
 research_sources = researcher.get_research_sources()
 ```
+
+### Verify Citations
+Checks which URLs cited in a report were actually among the run's sources. It is optional and never runs by itself. It works offline, makes no LLM calls and does not change the report.
+```python
+audit = researcher.verify_citations(report)
+print(audit.unverified_urls)    # cited, but not found among the sources
+print(audit.uncited_sources)    # collected, but not cited in the text
+print(audit.verification_rate)  # share of cited URLs that were found (1.0 if none are cited)
+```
+
+To mark unverified links in the text, use `annotate_unverified_citations`. It returns a copy with ` [unverified]` after each unverified inline link:
+```python
+from gpt_researcher.actions import annotate_unverified_citations
+
+marked = annotate_unverified_citations(report, researcher.visited_urls, researcher.get_research_sources())
+```
+
+Limits:
+- It checks where a URL came from, not whether the page supports the claim next to it.
+- A URL counts as a source once the run selected it for reading, even if the page then failed to load.
+- Links in code, image URLs and the generated `## References` list are not counted as citations.
+- URLs are compared after ignoring fragments, trailing slashes, tracking parameters and query order. A malformed URL only matches an identical one.
+- Only inline links are marked. Bare URLs and reference-style links are still listed in the audit.
 
 ### Set Verbose
 You can set the verbose mode to get more detailed logs.

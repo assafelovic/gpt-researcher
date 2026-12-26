@@ -63,6 +63,18 @@ jobs:
       - name: Import the ASGI app
         run: python -c "from backend.server.app import app; print(app)"
 
+  frontend:
+    name: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Run offline frontend tests
+        run: node --test tests/frontend/*.cjs tests/frontend/*.mjs
+
   # A single un-importable test module aborts collection for the entire suite,
   # which is how tests/test_security_fix.py silently disabled `pytest tests/`
   # for months. Fail the PR on collection errors specifically.

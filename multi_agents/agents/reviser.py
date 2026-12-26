@@ -55,6 +55,13 @@ You MUST return nothing but a JSON in the following format:
     async def run(self, draft_state: dict):
         print_agent_output(f"Rewriting draft based on feedback...", agent="REVISOR")
         revision = await self.revise_draft(draft_state)
+        if not isinstance(revision, dict) or not revision.get("draft"):
+            # call_model returns None on any model error. Keep the researched
+            # draft: raising here cancels every parallel section and the report.
+            print_agent_output(
+                "Revision failed, keeping the previous draft.", agent="REVISOR"
+            )
+            return {"draft": draft_state.get("draft")}
 
         if draft_state.get("task").get("verbose"):
             if self.websocket and self.stream_output:

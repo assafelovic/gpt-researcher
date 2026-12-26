@@ -1,6 +1,7 @@
 import logging
 import json
 import os
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -41,7 +42,7 @@ def setup_research_logging():
     logs_dir.mkdir(exist_ok=True)
     
     # Generate timestamp for log files
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S") + f"_{uuid.uuid4().hex[:8]}"
     
     # Create log file paths
     log_file = logs_dir / f"research_{timestamp}.log"
@@ -72,7 +73,11 @@ def setup_research_logging():
     
     # Create JSON handler
     json_handler = JSONResearchHandler(json_file)
-    
+    # get_json_handler() looks the handler up on the 'research' logger, so publish it
+    # there too. Without this the lookup always returns None and every structured
+    # research log (query, context, costs, sub-queries) stays an empty skeleton.
+    research_logger.json_handler = json_handler
+
     return str(log_file), str(json_file), research_logger, json_handler
 
 def get_research_logger():

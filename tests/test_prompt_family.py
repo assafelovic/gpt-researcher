@@ -10,7 +10,9 @@ from gpt_researcher.config.variables.default import DEFAULT_CONFIG
 from langchain_core.documents import Document
 
 from gpt_researcher.prompts import (
+    Granite3PromptFamily,
     Granite33PromptFamily,
+    GranitePromptFamily,
     PromptFamily,
     get_prompt_family,
     prompt_family_mapping,
@@ -76,3 +78,53 @@ def test_granite33_preserves_first_line_indentation(metadata):
         [Document(page_content=source, metadata=metadata)]
     )
     assert source in rendered
+
+
+@pytest.mark.parametrize(
+    ("model", "expected"),
+    [
+        # Parameter sizes containing "3" are not the Granite version.
+        ("ibm-granite/granite-4.0-h-350m", PromptFamily),
+        ("ibm-granite/granite-4.0-h-1b", PromptFamily),
+        ("ibm/granite-13b-chat-v2", PromptFamily),
+        ("ibm/granite-13b-instruct-v2", PromptFamily),
+        ("ibm-granite/granite-3b-code-instruct", PromptFamily),
+        # Genuine Granite 3.x identifiers keep their formatting.
+        ("ibm-granite/granite-3.0-8b-instruct", Granite3PromptFamily),
+        ("ibm-granite/granite-3.1-8b-instruct", Granite3PromptFamily),
+        ("ibm-granite/granite-3.2-8b-instruct", Granite3PromptFamily),
+        ("ibm-granite/granite-3.3-8b-instruct", Granite33PromptFamily),
+        ("granite3.3:8b", Granite33PromptFamily),
+        ("granite3-dense:8b", Granite3PromptFamily),
+        ("granite-3-8b-instruct", Granite3PromptFamily),
+    ],
+)
+def test_granite_version_comes_from_version_token_not_parameter_size(model, expected):
+    config = Config()
+    config.smart_llm = model
+
+    assert GranitePromptFamily(config)._get_granite_class() is expected
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected_title"),
+    [
+        ({"source": "https://example.test/a"}, ""),
+        ({"source": "https://example.test/a", "title": None}, ""),
+        ({"source": "https://example.test/a", "title": ""}, ""),
+        ({"source": "https://example.test/a", "title": "Real Title"}, "Real Title"),
+        # A literal "None" string is caller-supplied data, not a missing title.
+        ({"source": "https://example.test/a", "title": "None"}, "None"),
+        ({"source": "https://example.test/a", "title": 0}, "0"),
+    ],
+)
+@pytest.mark.parametrize("family", [PromptFamily, Granite3PromptFamily])
+def test_pretty_print_docs_never_renders_missing_title_as_none(
+    family, metadata, expected_title
+):
+    rendered = family.pretty_print_docs(
+        [Document(page_content="body", metadata=metadata)]
+    )
+    assert f"Title: {expected_title}\n" in rendered
+    assert "https://example.test/a" in rendered
+    assert "body" in rendered

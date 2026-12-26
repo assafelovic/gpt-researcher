@@ -14,6 +14,8 @@ Step 2:
  - If you're running the frontend app on localhost:8000, simply select "My Documents" from the "Report Source" Dropdown Options.
  - If you're running GPT Researcher with the [PIP package](https://docs.gptr.dev/docs/gpt-researcher/gptr/pip-package), pass the `report_source` argument as "local" when you instantiate the `GPTResearcher` class [code sample here](https://docs.gptr.dev/docs/gpt-researcher/context/tailored-research).
 
+If your PDFs contain numeric tables with empty cells, see [PDF Tables](/docs/gpt-researcher/gptr/config#pdf-tables).
+
 ## Local Docs + Web (Hybrid)
 
 ![GPT Researcher hybrid research](./img/gptr-hybrid.png)

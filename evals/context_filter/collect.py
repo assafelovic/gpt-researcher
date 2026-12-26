@@ -14,6 +14,7 @@ import asyncio
 import json
 import time
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from gpt_researcher import GPTResearcher
 from gpt_researcher.skills.context_manager import ContextManager
@@ -39,11 +40,33 @@ async def _recording(self, query, pages):
 ContextManager.get_similar_content_by_query = _recording
 
 
+def _has_recording(path: Path) -> bool:
+    try:
+        recording = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, UnicodeDecodeError):
+        return False
+    return isinstance(recording, dict) and isinstance(recording.get("calls"), list)
+
+
+def _write_recording(path: Path, recording: dict) -> None:
+    temp_path = None
+    try:
+        with NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False
+        ) as stream:
+            temp_path = Path(stream.name)
+            json.dump(recording, stream)
+        temp_path.replace(path)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+
 async def collect_one(item: dict, out: Path, sem: asyncio.Semaphore) -> None:
     path = out / f"{item['id']}.json"
-    if path.exists():
-        return
     async with sem:
+        if _has_recording(path):
+            return
         researcher = GPTResearcher(query=item["query"], report_type="research_report")
         calls = _RECORDINGS[id(researcher)] = []
         start = time.perf_counter()
@@ -54,12 +77,12 @@ async def collect_one(item: dict, out: Path, sem: asyncio.Semaphore) -> None:
             return
         finally:
             _RECORDINGS.pop(id(researcher), None)
-        path.write_text(json.dumps({
+        _write_recording(path, {
             **item,
             "research_seconds": round(time.perf_counter() - start, 1),
             "research_cost": researcher.get_costs(),
             "calls": calls,
-        }))
+        })
         print(f"{item['id']}: {len(calls)} filter calls, "
               f"{sum(len(c['pages']) for c in calls)} pages, {time.perf_counter() - start:.0f}s", flush=True)
 

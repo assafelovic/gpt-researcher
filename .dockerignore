@@ -1,5 +1,17 @@
 .git
 output/
 
+# Left in the checkout by local runs: reports, uploaded documents, logs, traces, saved chats
+**/outputs/
+!frontend/nextjs/app/outputs/
+**/my-docs/
+**/logs/
+!evals/simple_evals/logs/
+**/.monocle/
+data/
+backend/data/
+
 # Secrets are loaded at runtime through docker-compose env_file or `docker run --env-file`, never baked into images :-)
-.env
+**/.env
+**/.env*.local
+**/.envrc

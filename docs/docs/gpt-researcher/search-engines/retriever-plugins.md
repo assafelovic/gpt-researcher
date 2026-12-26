@@ -25,9 +25,11 @@ Install them in the same Python environment as GPT Researcher.
 | DeepSeek | [`gpt-researcher-deepseek`](https://github.com/SSStray/gpt-researcher-deepseek/tree/v0.1.0) | [SSStray/gpt-researcher-deepseek](https://github.com/SSStray/gpt-researcher-deepseek) · [Issues](https://github.com/SSStray/gpt-researcher-deepseek/issues) |
 | Helve | [`gpt-researcher-helve`](https://pypi.org/project/gpt-researcher-helve/) | [helve-dev/gpt-researcher-helve](https://github.com/helve-dev/gpt-researcher-helve) · [Issues](https://github.com/helve-dev/gpt-researcher-helve/issues) |
 | Keenable | [`gpt-researcher-keenable`](https://pypi.org/project/gpt-researcher-keenable/) | [PyPI project page](https://pypi.org/project/gpt-researcher-keenable/) |
+| Limecrawl | [`gpt-researcher-limecrawl`](https://pypi.org/project/gpt-researcher-limecrawl/) | [limecrawl/gpt-researcher-limecrawl](https://github.com/limecrawl/gpt-researcher-limecrawl) · [Issues](https://github.com/limecrawl/gpt-researcher-limecrawl/issues) |
 | Piloterr | [`gpt-researcher-piloterr`](https://pypi.org/project/gpt-researcher-piloterr/) | [piloterr/gpt-researcher-piloterr](https://github.com/piloterr/gpt-researcher-piloterr) · [Issues](https://github.com/piloterr/gpt-researcher-piloterr/issues) |
 | Sciverse | [`gpt-researcher-sciverse`](https://pypi.org/project/gpt-researcher-sciverse/) | [Sciverse-Agent-Tools](https://github.com/opendatalab/Sciverse-Agent-Tools) · [Issues](https://github.com/opendatalab/Sciverse-Agent-Tools/issues) |
 | SpecStream | [`gpt-researcher-specstream`](https://pypi.org/project/gpt-researcher-specstream/) | [specstream-tools](https://github.com/specstream/specstream-tools) · [Issues](https://github.com/specstream/specstream-tools/issues) |
+| TinyFish | [`gpt-researcher-tinyfish`](https://github.com/KeithZhai/gpt-researcher-tinyfish/tree/v0.1.0) | [KeithZhai/gpt-researcher-tinyfish](https://github.com/KeithZhai/gpt-researcher-tinyfish) · [Issues](https://github.com/KeithZhai/gpt-researcher-tinyfish/issues) |
 | WebRouter | [`gpt-researcher-webrouter`](https://pypi.org/project/gpt-researcher-webrouter/) | [yogev-nimble/gpt-researcher-webrouter](https://github.com/yogev-nimble/gpt-researcher-webrouter) · [Issues](https://github.com/yogev-nimble/gpt-researcher-webrouter/issues) |
 
 ### Autom
@@ -108,7 +110,7 @@ export HELVE_API_KEY="your-helve-api-key"
 Create an API key at [helve.dev](https://helve.dev). Optional settings:
 
 - `HELVE_SEARCH_PROVIDER`: `auto` (default), `fusion`, `tavily`, `exa`, `brave`,
-  or `serper` (also configurable per request via `helve_provider` in `headers`).
+  or `serper`.
 - Combine with a built-in retriever, e.g. `RETRIEVER=helve,duckduckgo`.
 
 Domains in `query_domains` are passed as `include_domains`. Each result returns
@@ -122,6 +124,33 @@ maintainer.
 ### Keenable
 
 `pip install gpt-researcher-keenable`, then set `RETRIEVER=keenable`. It works without an API key; `KEENABLE_API_KEY` is optional.
+
+### Limecrawl
+
+[Limecrawl](https://limecrawl.com) is a public data API for social, video, shopping, ad and search
+platforms. For each search, your `FAST_LLM` picks up to 3 of its tools: for example the Meta Ad Library
+for a question about ads, TikTok Shop for products, or Reddit comments and YouTube transcripts for opinions.
+
+```bash
+pip install gpt-researcher-limecrawl
+export RETRIEVER=limecrawl
+export LIMECRAWL_API_KEY="your-limecrawl-key"
+```
+
+Create an API key at [limecrawl.com](https://limecrawl.com). Optional settings:
+
+- `LIMECRAWL_PLATFORMS`: skip the choice and always search these, any of `reddit`, `youtube`,
+  `tiktok`, `threads` and `bluesky`.
+- `LIMECRAWL_MAX_CREDITS`: the most credits one search may use (default `6`).
+- Combine with a web retriever, e.g. `RETRIEVER=duckduckgo,limecrawl`.
+
+The retriever returns the text under `raw_content` with a link to the source
+(`requires_scraping=False`), up to `max_results` per tool. `query_domains` limits the tools to those
+platforms. Without a usable choice it searches Reddit, YouTube and TikTok. On a missing key or a failed
+request it logs a warning and continues, so one failing tool does not stop a research run.
+
+See the [plugin documentation](https://github.com/limecrawl/gpt-researcher-limecrawl#readme)
+for details. API access and integration support are provided by Limecrawl.
 
 ### Piloterr
 
@@ -196,6 +225,27 @@ Create an API key at [specstream.ai](https://specstream.ai). Optional settings:
 See the [plugin documentation](https://github.com/specstream/specstream-tools/tree/main/packages/gpt-researcher-specstream#readme)
 for configuration details. API access and integration support are provided by
 the plugin maintainer.
+
+### TinyFish
+
+[TinyFish Search](https://docs.tinyfish.ai/tinysearch/api/search) is a web search
+API for AI agents that returns ranked links with titles and snippets.
+Install the plugin in the same Python environment as GPT Researcher (Python 3.12+,
+GPT Researcher 0.16.1+).
+
+```bash
+python -m pip install "gpt-researcher-tinyfish @ git+https://github.com/KeithZhai/gpt-researcher-tinyfish.git@v0.1.0"
+export RETRIEVER=tinyfish
+export TINYFISH_API_KEY="your-tinyfish-api-key"
+```
+
+Create an API key at [agent.tinyfish.ai/api-keys](https://agent.tinyfish.ai/api-keys).
+Optional settings: `TINYFISH_LOCATION` (country code, such as `US`) and
+`TINYFISH_LANGUAGE` (such as `en`). GPT Researcher scrapes each result
+(`requires_scraping=True`). Domains in `query_domains` are passed as
+`include_domains`. On a missing key or a failed request it logs a warning and
+returns `[]`, so one failing provider does not stop a research run. Support is
+provided by the plugin maintainer.
 
 ### WebRouter
 
@@ -300,3 +350,55 @@ The entry-point name (`acme` above) is the value users put in `RETRIEVER`.
 - Return `[]` on network or parsing errors instead of raising, so one failing provider does not abort a research run.
 
 If a plugin fails to import, GPT Researcher logs a warning and falls back to the default retriever. Use the snippet in [Testing your Retriever](./test-your-retriever.md) to check your results.
+
+## Scraper plugins
+
+A page scraper can also ship as its own package. Install it, set `SCRAPER` to the name it registers, and GPT Researcher uses it like a built-in scraper (see [Scraping Options](../gptr/scraping.md)). It is registered under the `gpt_researcher.scrapers` entry-point group.
+
+```python
+# acme_scraper/__init__.py
+import os
+import requests
+
+
+class AcmeScraper:
+    def __init__(self, link, session=None):
+        self.link = link
+        self.session = session
+        self.api_key = os.environ["ACME_API_KEY"]
+        # Optional: a short reason GPT Researcher reports when scrape() returns no content.
+        self.failure_reason = None
+
+    def scrape(self):
+        try:
+            response = requests.get(
+                "https://api.acme.invalid/read",
+                params={"url": self.link},
+                headers={"Authorization": f"Bearer {self.api_key}"},
+                timeout=30,
+            )
+            response.raise_for_status()
+            page = response.json()
+        except (requests.RequestException, ValueError):
+            self.failure_reason = "REQUEST_ERROR"
+            return "", [], ""
+        return page.get("markdown", ""), [], page.get("title", "")
+```
+
+```toml
+# pyproject.toml
+[project]
+name = "gptr-acme-scraper"
+version = "0.1.0"
+dependencies = ["gpt-researcher", "requests"]
+
+[project.entry-points."gpt_researcher.scrapers"]
+acme = "acme_scraper:AcmeScraper"
+```
+
+The entry-point name (`acme` above) is the value users put in `SCRAPER`.
+
+- `__init__(self, link, session=None)` receives the URL and the shared `requests` session, which may be `None`.
+- `scrape(self)` returns `(content, image_urls, title)`: the page text (Markdown or plain text), a list of image URLs and the title. Return `("", [], "")` on errors instead of raising, so one failing page does not abort a research run. An optional `async def scrape_async(self)` with the same return value is used instead when present.
+- Built-in names (`bs`, `browser`, `tavily_extract`, `firecrawl` and the rest) cannot be replaced by a plugin, and `.pdf` and arXiv links keep their built-in scrapers.
+- Plugins are loaded on first use only. If a plugin fails to import, or does not resolve to a class, GPT Researcher logs a warning and raises "Scraper not found." for that name, the same as for an unknown `SCRAPER` value.

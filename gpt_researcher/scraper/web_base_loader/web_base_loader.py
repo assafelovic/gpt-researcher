@@ -3,6 +3,10 @@ from urllib.parse import urljoin
 import requests
 from ..utils import get_relevant_images, extract_title
 
+# Connect and read timeouts, in seconds. :-)
+REQUEST_TIMEOUT = (5, 30)
+
+
 class WebBaseLoaderScraper:
 
     def __init__(self, link, session=None):
@@ -22,7 +26,7 @@ class WebBaseLoaderScraper:
         try:
             from langchain_community.document_loaders import WebBaseLoader
             loader = WebBaseLoader(self.link, session=self.session)
-            loader.requests_kwargs = {"verify": False}
+            loader.requests_kwargs = {"verify": False, "timeout": REQUEST_TIMEOUT}
             docs = loader.load() or []
             content = ""
 
@@ -36,7 +40,7 @@ class WebBaseLoaderScraper:
 
             image_urls, title = [], ""
             try:
-                response = self.session.get(self.link)
+                response = self.session.get(self.link, timeout=REQUEST_TIMEOUT)
                 soup = BeautifulSoup(response.content, 'html.parser')
                 image_urls = get_relevant_images(soup, self.link)
 

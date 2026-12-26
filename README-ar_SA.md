@@ -427,12 +427,16 @@ export LANGCHAIN_PROJECT="gpt-researcher"
 للاطلاع على تعليمات الإعداد التفصيلية ومزيد من المعلومات عن مزايا الواجهة الأمامية، زُر [صفحة التوثيق](https://docs.gptr.dev/docs/gpt-researcher/frontend/introduction).
 
 ## 🚀 المساهمة
-نرحّب بالمساهمات بشدة! يُرجى الاطلاع على [دليل المساهمة](https://github.com/assafelovic/gpt-researcher/blob/master/CONTRIBUTING.md) إذا كنت مهتمًا.
+نرحّب بالمساهمات! راجع [دليل المساهمة](https://github.com/assafelovic/gpt-researcher/blob/main/CONTRIBUTING.md) للبدء.
 
 اطّلع على صفحة [خارطة الطريق](https://trello.com/b/3O7KBePw/gpt-researcher-roadmap) وتواصل معنا عبر [مجتمع Discord](https://discord.gg/QgZXvJAccX) إذا كنت ترغب في الانضمام إلى مهمتنا.
+
+شكر خاص لأبرز المساهمين Rotem Weiss وElisha Kramer وGreg Alelov، ولكل من أسهم في تشكيل GPT Researcher.
+
 <a href="https://github.com/assafelovic/gpt-researcher/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=assafelovic/gpt-researcher&max=1000" />
+  <img src="https://contrib.rocks/image?repo=assafelovic/gpt-researcher&max=1000" alt="المساهمون في GPT Researcher" />
 </a>
+
 ## ✉️ الدعم / تواصل معنا
 - [مجتمع Discord](https://discord.gg/spBgZmm3Xe)
 - البريد الإلكتروني للمؤلف: assaf.elovic@gmail.com

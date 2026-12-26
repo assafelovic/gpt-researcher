@@ -48,6 +48,10 @@ Guidelines: {guidelines}\nDraft: {draft_state.get("draft")}\n
             prompt, model=task.get("model"), llm_provider=task.get("llm_provider")
         )
 
+        from .utils.none_sentinels import is_none_accept_response, require_usable_review
+
+        require_usable_review(response)
+
         if task.get("verbose"):
             if self.websocket and self.stream_output:
                 await self.stream_output(
@@ -60,8 +64,6 @@ Guidelines: {guidelines}\nDraft: {draft_state.get("draft")}\n
                 print_agent_output(
                     f"Review feedback is: {response}...", agent="REVIEWER"
                 )
-
-        from .utils.none_sentinels import is_none_accept_response
 
         if is_none_accept_response(response):
             return None

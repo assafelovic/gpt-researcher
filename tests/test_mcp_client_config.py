@@ -45,5 +45,31 @@ class TestConvertConfigsHeaders(unittest.TestCase):
         self.assertNotIn("headers", result["plain"])
 
 
+class TestConvertConfigNames(unittest.TestCase):
+    def test_duplicate_names_keep_every_server(self):
+        configs = [
+            {"name": "search", "command": "first"},
+            {"name": "search_2", "command": "second"},
+            {"name": "search", "command": "third"},
+        ]
+        with self.assertLogs("gpt_researcher.mcp.client", "WARNING") as logs:
+            result = MCPClientManager(configs).convert_configs_to_langchain_format()
+        self.assertEqual(
+            {name: server["command"] for name, server in result.items()},
+            {"search": "first", "search_2": "second", "search_3": "third"},
+        )
+        self.assertIn("Duplicate MCP server name 'search'", logs.output[0])
+
+    def test_explicit_name_cannot_replace_an_unnamed_server(self):
+        configs = [{"command": "first"}, {"name": "mcp_server_1", "command": "second"}]
+        result = MCPClientManager(configs).convert_configs_to_langchain_format()
+        self.assertEqual([server["command"] for server in result.values()], ["first", "second"])
+
+    def test_distinct_names_preserve_server_order(self):
+        configs = [{"name": "search", "command": "first"}, {"command": "second"}]
+        result = MCPClientManager(configs).convert_configs_to_langchain_format()
+        self.assertEqual(list(result), ["search", "mcp_server_2"])
+
+
 if __name__ == "__main__":
     unittest.main()

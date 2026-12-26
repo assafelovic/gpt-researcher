@@ -9,11 +9,14 @@ import logging
 from typing import Dict, List, Optional
 
 from ..actions.utils import stream_output
-from ..context.compression import VectorstoreCompressor, WrittenContentCompressor
+from ..context.compression import VectorstoreCompressor, WrittenContentCompressor, WrittenSectionCache
 from ..context.lexical import rank_written_sections
 from ..context.select import select_context
+from ..observability import emit_research_event
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_WRITTEN_RESULTS = 10
 
 
 class ContextManager:
@@ -34,6 +37,7 @@ class ContextManager:
             researcher: The GPTResearcher instance that owns this manager.
         """
         self.researcher = researcher
+        self.written_section_cache: Optional[WrittenSectionCache] = None
 
     async def get_similar_content_by_query(self, query: str, pages: list) -> str:
         """Get similar content from pages based on the query.
@@ -53,15 +57,38 @@ class ContextManager:
                 self.researcher.websocket,
             )
 
-        return await select_context(
+        return await self._select_context(query, pages)
+
+    async def report_no_documents(self, query: str) -> None:
+        """Emit ``context_selected`` for a query that had no documents to select from.
+
+        Does nothing without a research observer, and never raises.
+        """
+        if getattr(self.researcher, "research_observer", None) is None:
+            return
+        try:
+            await self._select_context(query, [])
+        except Exception as e:  # noqa: BLE001 - reporting must never affect research
+            logger.debug(f"Could not report empty context selection: {type(e).__name__}")
+
+    async def _select_context(self, query: str, pages: list) -> str:
+        """Select context and, if a research observer is set, report the selection."""
+        observer = getattr(self.researcher, "research_observer", None)
+        budget_exceeded = getattr(self.researcher, "is_budget_exceeded", None)
+        selection = {}
+        context = await select_context(
             query,
             pages,
             self.researcher.cfg,
-            max_results=10,
             prompt_family=self.researcher.prompt_family,
             cost_callback=self.researcher.add_costs,
             embeddings=lambda: self.researcher.memory.get_embeddings(),
+            on_selected=selection.update if observer is not None else None,
+            free_only=bool(budget_exceeded and budget_exceeded()),
         )
+        if selection:
+            await emit_research_event(observer, "context_selected", query=query, **selection)
+        return context
 
     async def get_similar_content_by_query_with_vectorstore(self, query: str, filter: dict | None) -> str:
         """Get similar content from vectorstore based on the query.
@@ -91,7 +118,7 @@ class ContextManager:
         current_subtopic: str,
         draft_section_titles: List[str],
         written_contents: List[Dict],
-        max_results: int = 10
+        max_results: int = DEFAULT_WRITTEN_RESULTS
     ) -> List[str]:
         """Get similar written contents based on draft section titles.
 
@@ -107,11 +134,21 @@ class ContextManager:
         Returns:
             List of relevant written content strings.
         """
+        if max_results <= 0:
+            return []
+
         all_queries = [current_subtopic] + draft_section_titles
+        query_options = dict(self.researcher.kwargs)
+        # Keep the original candidate pool for small limits: duplicates are
+        # removed only after the results of all queries have been combined.
+        query_options.setdefault("max_results", max(DEFAULT_WRITTEN_RESULTS, max_results))
+        section_cache = self.written_section_cache or WrittenSectionCache()
 
         async def process_query(query: str) -> List[str]:
             try:
-                return await self.__get_similar_written_contents_by_query(query, written_contents, **self.researcher.kwargs)
+                return await self.__get_similar_written_contents_by_query(
+                    query, written_contents, section_cache=section_cache, **query_options
+                )
             except Exception as e:
                 # One failing query (e.g. a transient embeddings error) must not
                 # abort its siblings or the report write; fall back to the same
@@ -134,13 +171,16 @@ class ContextManager:
         query: str,
         written_contents: List[Dict],
         similarity_threshold: float = 0.5,
-        max_results: int = 10
+        max_results: int = DEFAULT_WRITTEN_RESULTS,
+        *,
+        section_cache: WrittenSectionCache,
     ) -> List[str]:
         """Get similar written contents for a single query.
 
         Args:
             query: The query to find similar content for.
             written_contents: List of written content dictionaries.
+            section_cache: Shared document vectors for this batch of queries.
             similarity_threshold: Minimum similarity score threshold.
             max_results: Maximum number of results to return.
 
@@ -166,6 +206,7 @@ class ContextManager:
         written_content_compressor = WrittenContentCompressor(
             documents=written_contents,
             embeddings=embeddings,
+            section_cache=section_cache,
             similarity_threshold=similarity_threshold,
             **self.researcher.kwargs
         )
