@@ -204,7 +204,7 @@ class JevContextCompressor:
             return self.prompt_family.pretty_print_docs(docs, max_results)
 
         ranked = await self.rank(query)
-        if cost_callback:
+        if cost_callback is not None:
             cost_callback(self.client.cost)
         selected = [c.document for c in ranked if c.score >= self.min_score][:max_results]
         return self.prompt_family.pretty_print_docs(selected, max_results)

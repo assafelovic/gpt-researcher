@@ -234,7 +234,7 @@ class ContextCompressor:
 
         # Standard path: use compression for large content
         compressed_docs = self.__get_contextual_retriever()
-        if cost_callback:
+        if cost_callback is not None:
             cost_callback(estimate_embedding_cost(model=OPENAI_EMBEDDING_MODEL, docs=self.documents))
         relevant_docs = await _invoke_with_timeout(compressed_docs, query, **self.kwargs)
         return self.prompt_family.pretty_print_docs(relevant_docs, max_results)
@@ -311,7 +311,7 @@ class WrittenContentCompressor:
             List of formatted section strings.
         """
         compressed_docs = self.__get_contextual_retriever()
-        if cost_callback:
+        if cost_callback is not None:
             cost_callback(estimate_embedding_cost(model=OPENAI_EMBEDDING_MODEL, docs=self.documents))
         relevant_docs = await _invoke_with_timeout(compressed_docs, query, **self.kwargs)
         return self.__pretty_docs_list(relevant_docs, max_results)
