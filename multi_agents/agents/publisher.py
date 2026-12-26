@@ -29,7 +29,10 @@ class PublisherAgent:
             if errors:
                 raise ValueError("Cannot publish an invalid report: " + " ".join(errors))
             if research_state.get("fact_check_notes"):
-                raise ValueError("Cannot publish the requested layout with unresolved fact-check findings.")
+                raise ValueError(
+                    "Cannot publish the requested layout with unresolved fact-check findings:\n"
+                    f"{research_state['fact_check_notes']}"
+                )
             return research_state["custom_report"]
 
         sections = []

@@ -209,7 +209,7 @@ async def test_failed_fact_check_is_bounded_and_never_published_silently(monkeyp
         "publisher": PublisherAgent(str(tmp_path)),
     }).compile()
     if custom_report:
-        with pytest.raises(ValueError, match="unresolved fact-check findings"):
+        with pytest.raises(ValueError, match="unresolved fact-check findings:\n."):
             await graph.ainvoke({"task": task})
         assert not list(tmp_path.iterdir())
     else:
