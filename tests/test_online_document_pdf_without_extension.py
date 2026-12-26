@@ -52,8 +52,12 @@ def test_pdf_without_pdf_suffix_is_loaded(monkeypatch, url):
         async def __aexit__(self, *args):
             pass
 
-        async def read(self):
-            return _minimal_pdf("Research evidence")
+        @property
+        def content(self):
+            return self
+
+        async def iter_chunked(self, size):
+            yield _minimal_pdf("Research evidence")
 
     class Session(Response):
         def get(self, current_url, **kwargs):

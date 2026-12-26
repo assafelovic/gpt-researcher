@@ -1,6 +1,7 @@
 """Offline regression tests for bounded PDF / online-document downloads."""
 
 import asyncio
+import tempfile
 from unittest.mock import MagicMock
 
 from gpt_researcher.document import online_document as online_mod
@@ -12,22 +13,30 @@ from gpt_researcher.scraper.pdf.pdf import PDFScraper
 class _StreamingResponse:
     def __init__(self, chunks):
         self._chunks = chunks
+        self.closed = False
 
     def raise_for_status(self):
         pass
+
+    def close(self):
+        self.closed = True
 
     def iter_content(self, chunk_size=8192):
         yield from self._chunks
 
 
-def test_oversized_pdf_is_skipped(monkeypatch):
+def test_oversized_pdf_is_skipped(monkeypatch, tmp_path):
     monkeypatch.setattr(pdf_mod, "MAX_CONTENT_BYTES", 100)
     session = MagicMock()
-    session.get.return_value = _StreamingResponse([b"x" * 60, b"x" * 60])
+    response = _StreamingResponse([b"x" * 60, b"x" * 60])
+    session.get.return_value = response
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
 
     result = PDFScraper("https://example.com/huge.pdf", session).scrape()
 
     assert result == ("", [], "")
+    assert response.closed
+    assert not list(tmp_path.iterdir())
 
 
 def test_pdf_at_cap_is_loaded(monkeypatch):

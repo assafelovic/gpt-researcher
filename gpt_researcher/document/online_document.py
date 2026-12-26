@@ -15,7 +15,7 @@ from langchain_community.document_loaders import (
     UnstructuredWordDocumentLoader
 )
 
-MAX_CONTENT_BYTES = 10 * 1024 * 1024  # Skip documents larger than 10MB, same cap as the HTML scraper
+MAX_CONTENT_BYTES = 50 * 1024 * 1024  # Same cap as the PDF scraper. :-)
 
 
 class OnlineDocumentLoader:

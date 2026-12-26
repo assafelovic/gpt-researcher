@@ -6,7 +6,8 @@ import requests
 
 from gpt_researcher.document.pdf_loader import PDFLoader
 
-MAX_CONTENT_BYTES = 10 * 1024 * 1024  # Skip PDFs larger than 10MB, same cap as the HTML scraper
+# Higher than the 10MB HTML cap: reports and papers with figures often exceed that. :-)
+MAX_CONTENT_BYTES = 50 * 1024 * 1024
 
 
 def _fallback_title(link: str) -> str:
@@ -80,6 +81,8 @@ class PDFScraper:
                         temp_file.write(chunk)  # Write the downloaded content to the temporary file
 
                 if downloaded > MAX_CONTENT_BYTES:
+                    # The body was not fully read, so free the connection explicitly. :-)
+                    response.close()
                     print(f"Skipping PDF larger than {MAX_CONTENT_BYTES} bytes: {self.link}")
                     try:
                         os.remove(temp_filename)
