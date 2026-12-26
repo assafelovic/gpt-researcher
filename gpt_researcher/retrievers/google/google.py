@@ -105,12 +105,21 @@ class GoogleSearch:
         # Use .get so a missing title/snippet cannot drop a valid link; skip
         # non-dict rows and empty links outright.
         for result in results:
+            if len(search_response) >= max_results:
+                break
             if not isinstance(result, dict):
                 continue
             link = result.get("link") or ""
-            if not link:
+            if not isinstance(link, str) or not link:
                 continue
-            hostname = urlparse(link).hostname or ""
+            try:
+                # A trailing DNS root dot (www.youtube.com.) is the same host;
+                # strip it so the YouTube exclusion below still applies.
+                hostname = (urlparse(link).hostname or "").removesuffix(".")
+            except ValueError:
+                # Malformed URL (e.g. unmatched IPv6 bracket): skip this
+                # record instead of losing every valid result collected.
+                continue
             if hostname == "youtube.com" or hostname.endswith(".youtube.com"):
                 continue
             search_response.append(

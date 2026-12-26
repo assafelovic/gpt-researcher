@@ -3,6 +3,10 @@ import requests
 import os
 
 
+def _clean_url(value: Any) -> str:
+    return value.strip() if isinstance(value, str) else ""
+
+
 class CustomRetriever:
     """
     Custom API Retriever
@@ -82,7 +86,7 @@ class CustomRetriever:
                 break
             if not isinstance(item, dict):
                 continue
-            url = item.get("url") or item.get("href") or ""
+            url = _clean_url(item.get("url")) or _clean_url(item.get("href"))
             if not url:
                 continue
             cleaned.append(

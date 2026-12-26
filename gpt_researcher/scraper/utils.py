@@ -71,7 +71,7 @@ def parse_dimension(value: str) -> int:
     if not isinstance(value, str):
         try:
             return int(float(value))
-        except (ValueError, TypeError) as e:
+        except (ValueError, TypeError, OverflowError) as e:
             logging.debug("Could not parse dimension value %r: %s", value, e)
             return None
     if value.lower().endswith('px'):
@@ -79,7 +79,7 @@ def parse_dimension(value: str) -> int:
     try:
         # Convert to float first to handle decimal values like '409.12'
         return int(float(value))
-    except (ValueError, TypeError) as e:
+    except (ValueError, TypeError, OverflowError) as e:
         # Non-numeric dimensions (e.g. '100%', 'auto', '50em') are common and
         # expected on real pages; log at debug level instead of spamming stdout.
         logging.debug("Could not parse dimension value %r: %s", value, e)

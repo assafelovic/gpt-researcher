@@ -17,7 +17,7 @@ LOADER_NAMES = (
     "UnstructuredCSVLoader",
     "UnstructuredExcelLoader",
     "UnstructuredMarkdownLoader",
-    "BSHTMLLoader",
+    "HTMLLoader",
 )
 
 
@@ -85,8 +85,8 @@ def test_unknown_extension_does_not_construct_a_loader(tmp_path, loader_factorie
     [
         ("txt", "TextLoader", b"hello", {"encoding": "utf-8-sig"}),
         ("txt", "TextLoader", b"caf\xe9", {"encoding": None}),
-        ("html", "BSHTMLLoader", b"<p>hello</p>", {"open_encoding": "utf-8-sig"}),
-        ("htm", "BSHTMLLoader", b"<p>caf\xe9</p>", {"open_encoding": None}),
+        ("html", "HTMLLoader", b"<p>hello</p>", {"open_encoding": "utf-8-sig"}),
+        ("htm", "HTMLLoader", b"<p>caf\xe9</p>", {"open_encoding": None}),
         ("csv", "UnstructuredCSVLoader", b"name,value", {"mode": "elements"}),
         ("xls", "UnstructuredExcelLoader", b"placeholder", {"mode": "elements"}),
         ("xlsx", "UnstructuredExcelLoader", b"placeholder", {"mode": "elements"}),

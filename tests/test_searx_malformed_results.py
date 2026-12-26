@@ -62,6 +62,43 @@ class SearxMalformedTests(unittest.TestCase):
             ],
         )
 
+    def test_non_string_metadata_keeps_usable_results(self):
+        mod, requests_mod = _load()
+        requests_mod.get.return_value.json.return_value = {
+            "results": [
+                {"url": "https://a.example", "content": "A"},
+                {"url": "https://b.example", "content": 42, "snippet": "B", "title": ["bad"]},
+                {"url": "https://c.example", "content": {"text": "C"}, "snippet": ["bad"]},
+            ]
+        }
+        with patch.dict(os.environ, {"SEARX_URL": "https://searx.example/"}):
+            out = mod.SearxSearch("q").search()
+        self.assertEqual(
+            out,
+            [
+                {"href": "https://a.example", "body": "A"},
+                {"href": "https://b.example", "body": "B"},
+                {"href": "https://c.example", "body": ""},
+            ],
+        )
+
+    def test_unusable_urls_do_not_count_toward_max_results(self):
+        mod, requests_mod = _load()
+        requests_mod.get.return_value.json.return_value = {
+            "results": [
+                {"url": ["bad"], "href": 123},
+                {"url": "  "},
+                {"url": {"link": "bad"}, "href": " https://a.example "},
+                {"url": "https://b.example", "href": "https://other.example"},
+                {"url": "https://c.example"},
+            ]
+        }
+        with patch.dict(os.environ, {"SEARX_URL": "https://searx.example/"}):
+            out = mod.SearxSearch("q").search(max_results=2)
+        self.assertEqual(
+            [item["href"] for item in out], ["https://a.example", "https://b.example"]
+        )
+
     def test_non_dict_json_returns_empty(self):
         mod, requests_mod = _load()
         resp = MagicMock()
