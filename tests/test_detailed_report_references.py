@@ -30,7 +30,11 @@ class _FakeResearcher:
         self.role = "role"
         self.mcp_configs = None
         self.mcp_strategy = None
-        self.cfg = SimpleNamespace(max_search_results_per_query=5)
+        self.cfg = SimpleNamespace(
+            max_search_results_per_query=5,
+            embedding_provider="openai", embedding_model="m", embedding_kwargs={},
+        )
+        self.context_manager = SimpleNamespace()
         self._sources = []
 
     async def conduct_research(self):

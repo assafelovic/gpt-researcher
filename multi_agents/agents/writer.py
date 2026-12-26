@@ -1,6 +1,6 @@
 from datetime import datetime
 import json5 as json
-from .report_policy import supported_references
+from .report_policy import relevant_evidence, supported_references
 from .utils.views import print_agent_output
 from .utils.llms import call_model
 
@@ -40,6 +40,12 @@ class WriterAgent:
 
         fact_notes = research_state.get('fact_check_notes')
         output = research_state.get("output_constraints", {})
+        # A first draft builds on written sections; a correction needs the sources themselves. :-)
+        evidence = relevant_evidence(
+            research_state.get("evidence", []),
+            f"{fact_notes or ''}\n{data}\n{research_state.get('custom_report') or ''}",
+            limit=60_000 if fact_notes else 20_000,
+        )
         if output.get("custom_layout"):
             instructions = (
                 "Write the entire final answer in Markdown, following the requested format exactly. "
@@ -75,7 +81,7 @@ class WriterAgent:
                 f"Query or Topic: {query}\n"
                 f"Original request: {original_request}\n"
                 f"Research data: {data}\n"
-                f"Selected evidence (excerpts may be truncated): {research_state.get('evidence', [])}\n"
+                f"Selected evidence (excerpts may be truncated): {evidence}\n"
                 f"Fact checker notes: {fact_notes or 'none'}\n"
                 f"{instructions}\n"
                 "If the research data lacks evidence for a part of the original request, say so. "

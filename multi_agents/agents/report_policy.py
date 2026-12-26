@@ -105,7 +105,35 @@ def selected_evidence(context: str | list | None) -> dict:
     """Record what reached the researcher, not attempted URLs or model-written citations."""
     chunks = context if isinstance(context, list) else [context]
     text = "\n".join(str(c) for c in chunks if c and str(c).strip())
-    return {"excerpt": text[:4000], "identifiers": sorted(identifiers(text))}
+    return {"excerpt": text, "identifiers": sorted(identifiers(text))}
+
+
+def relevant_evidence(evidence: list[dict], draft: str, limit: int = 100_000) -> str:
+    """Return retrieved passages, those from sources the draft cites first, within a size limit."""
+    cited = identifiers(draft)
+    passages = dict.fromkeys(
+        passage.strip()
+        for item in evidence
+        for passage in re.split(r"\n(?=Source: )", item["excerpt"])
+        if passage.strip()
+    )
+    ranked = sorted(passages, key=lambda p: not identifiers(p.split("\n", 1)[0]) & cited)
+    chosen, size, omitted = [], 0, 0
+    for passage in ranked:
+        room = limit - size
+        if room <= 0:
+            omitted += 1
+            continue
+        if len(passage) > room:
+            passage = passage[:room] + " [cut off]"
+        chosen.append(passage)
+        size += len(passage)
+    empty = [item["topic"] for item in evidence if item.get("topic") and not item["excerpt"].strip()]
+    if empty:
+        chosen.append(f"Nothing was retrieved for: {'; '.join(empty)}")
+    if omitted:
+        chosen.append(f"[{omitted} more retrieved passages are not shown]")
+    return "\n\n".join(chosen) or "None"
 
 
 def supported_references(references, evidence: list[dict]) -> list[str]:

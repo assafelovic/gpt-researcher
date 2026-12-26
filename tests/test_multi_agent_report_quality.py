@@ -9,7 +9,7 @@ import pytest
 from multi_agents.agents import ChiefEditorAgent, PublisherAgent
 from multi_agents.agents import editor, fact_checker, researcher, visualizer, writer
 from multi_agents.agents.report_policy import (
-    layout_errors, output_constraints, publication_errors, selected_evidence, supported_references,
+    layout_errors, output_constraints, publication_errors, relevant_evidence, selected_evidence, supported_references,
 )
 
 
@@ -109,6 +109,23 @@ async def test_no_unverified_doi_after_revision_cap(workflow):
         await workflow("Write a short brief", {"custom_layout": True},
                        [{"custom_report": "A paper: 10.1234/invented"}], max_fact_check_revisions=0)
     assert not list(Path("outputs").rglob("*.md"))
+
+
+def test_fact_checker_evidence_starts_with_the_cited_sources():
+    filler = "\n".join(f"Source: https://example.org/{n}\nTitle: T\nContent: {'x' * 5000}" for n in range(8))
+    cited = "Source: https://example.org/cited\nTitle: Cited\nContent: Reefs bleach at 4 DHW."
+    evidence = [
+        {"topic": "Alpha", **selected_evidence(f"{filler}\n{cited}")},
+        {"topic": "Beta", **selected_evidence(cited)},
+        {"topic": "Gamma", **selected_evidence("")},
+    ]
+    text = relevant_evidence(evidence, "4 DHW ([Cited](https://www.example.org/cited#s))", limit=12_000)
+    assert text.startswith(cited)
+    assert text.count("Reefs bleach at 4 DHW.") == 1
+    assert "Nothing was retrieved for: Gamma" in text
+    assert "more retrieved passages are not shown" in text
+    assert len(text) < 12_300
+    assert filler.split("\n")[0] in relevant_evidence(evidence, "")
 
 
 def test_standard_report_with_an_unknown_link_is_published_with_a_warning():

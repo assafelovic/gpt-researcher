@@ -336,3 +336,26 @@ def test_explicit_limit_takes_precedence():
     context = _run(JevContextCompressor(pages, max_results=1, client=FakeClient({"answer": 3.0}))
                    .async_get_context("q", max_results=3))
     assert context.count("Source: ") == 3
+
+
+def test_scores_returned_before_a_failure_are_still_charged():
+    class FailingClient(FakeClient):
+        async def score_relevance(self, client, query, passage):
+            if self.calls == 2:
+                raise JevError("HTTP 503")
+            return await super().score_relevance(client, query, passage)
+
+    costs = []
+    compressor = JevContextCompressor([_page("a", _long("answer"))], client=FailingClient({}))
+    with pytest.raises(JevError):
+        _run(compressor.async_get_context("q", cost_callback=costs.append))
+    assert costs == [pytest.approx(200 / 1e6 * jev_filter.JEV_INPUT_PRICE_PER_MTOK)]
+
+
+def test_reused_client_is_not_charged_twice():
+    client = FakeClient({"answer": 3.0})
+    costs = []
+    for _ in range(2):
+        _run(JevContextCompressor([_page("a", _long("answer"))], client=client)
+             .async_get_context("q", cost_callback=costs.append))
+    assert sum(costs) == pytest.approx(client.cost)

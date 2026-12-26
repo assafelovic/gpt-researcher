@@ -73,6 +73,23 @@ def extract_sections(markdown_text: str) -> List[Dict[str, str]]:
     
     return sections
 
+def _toc_label(text: str) -> str:
+    """Escape Markdown markers so a renderer shows the heading text as written."""
+    markers = (
+        r"[\\`*\[~|]|_{2,}|\b_|_\b"  # inline markup
+        r"|\.{3,}"  # Showdown turns three dots into an ellipsis
+        r"|^[#+-]|^\d+(?=[.)](?:\s|$))"  # headings, rules and list markers
+    )
+
+    def escape_marker(match: re.Match) -> str:
+        marker = match[0]
+        # A number is escaped at its separator: "1\\. Results". :-)
+        return marker + "\\" if marker.isdigit() else "".join("\\" + char for char in marker)
+
+    single_line = " ".join(text.split())
+    return re.sub(markers, escape_marker, escape(single_line, quote=False))
+
+
 def table_of_contents(markdown_text: str) -> str:
     """
     Generate a table of contents for the given markdown text.
@@ -89,7 +106,7 @@ def table_of_contents(markdown_text: str) -> str:
     def generate_table_of_contents(headers, indent_level=0):
         toc = ""
         for header in headers:
-            toc += " " * (indent_level * 4) + "- " + escape(header["text"], quote=False) + "\n"
+            toc += " " * (indent_level * 4) + "- " + _toc_label(header["text"]) + "\n"
             if "children" in header:
                 toc += generate_table_of_contents(header["children"], indent_level + 1)
         return toc
