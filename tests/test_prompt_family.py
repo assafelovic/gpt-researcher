@@ -104,3 +104,27 @@ def test_granite_version_comes_from_version_token_not_parameter_size(model, expe
     config.smart_llm = model
 
     assert GranitePromptFamily(config)._get_granite_class() is expected
+
+
+@pytest.mark.parametrize(
+    ("metadata", "expected_title"),
+    [
+        ({"source": "https://example.test/a"}, ""),
+        ({"source": "https://example.test/a", "title": None}, ""),
+        ({"source": "https://example.test/a", "title": ""}, ""),
+        ({"source": "https://example.test/a", "title": "Real Title"}, "Real Title"),
+        # A literal "None" string is caller-supplied data, not a missing title.
+        ({"source": "https://example.test/a", "title": "None"}, "None"),
+        ({"source": "https://example.test/a", "title": 0}, "0"),
+    ],
+)
+@pytest.mark.parametrize("family", [PromptFamily, Granite3PromptFamily])
+def test_pretty_print_docs_never_renders_missing_title_as_none(
+    family, metadata, expected_title
+):
+    rendered = family.pretty_print_docs(
+        [Document(page_content="body", metadata=metadata)]
+    )
+    assert f"Title: {expected_title}\n" in rendered
+    assert "https://example.test/a" in rendered
+    assert "body" in rendered

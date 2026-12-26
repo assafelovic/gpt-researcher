@@ -554,11 +554,15 @@ Instructions:
     @staticmethod
     def pretty_print_docs(docs: list[Document], top_n: int | None = None) -> str:
         """Compress the list of documents into a context string"""
-        return f"\n".join(f"Source: {d.metadata.get('source')}\n"
-                          f"Title: {d.metadata.get('title')}\n"
-                          f"Content: {d.page_content}\n"
-                          for i, d in enumerate(docs)
-                          if top_n is None or i < top_n)
+        parts = []
+        for i, d in enumerate(docs):
+            if top_n is not None and i >= top_n:
+                break
+            title = d.metadata.get('title')
+            parts.append(f"Source: {d.metadata.get('source')}\n"
+                         f"Title: {'' if title is None else title}\n"
+                         f"Content: {d.page_content}\n")
+        return "\n".join(parts)
 
     @staticmethod
     def join_local_web_documents(docs_context: str, web_context: str) -> str:
@@ -790,7 +794,7 @@ class Granite3PromptFamily(PromptFamily):
             return ""
         all_documents = "\n\n".join([
             f"Document {doc.metadata.get('source', i)}\n" + \
-            f"Title: {doc.metadata.get('title')}\n" + \
+            f"Title: {'' if (title := doc.metadata.get('title')) is None else title}\n" + \
             doc.page_content
             for i, doc in enumerate(docs)
             if top_n is None or i < top_n
