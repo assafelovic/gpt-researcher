@@ -51,3 +51,51 @@ def test_google_returns_empty_list_on_non_dict_json():
         "gpt_researcher.retrievers.google.google.json.loads", return_value=[]
     ):
         assert g.search() == []
+
+
+def _run(payload, max_results=10):
+    g = _searcher()
+    resp = MagicMock(status_code=200, text="{}")
+    with patch(
+        "gpt_researcher.retrievers.google.google.requests.get", return_value=resp
+    ), patch(
+        "gpt_researcher.retrievers.google.google.json.loads", return_value=payload
+    ):
+        return g.search(max_results=max_results)
+
+
+def test_google_skips_malformed_ipv6_link_and_keeps_valid_results():
+    payload = {
+        "items": [
+            {"title": "A", "link": "https://a.example", "snippet": "sa"},
+            {"title": "Bad", "link": "https://[::1/article", "snippet": "x"},
+            {"title": "B", "link": "https://b.example", "snippet": "sb"},
+        ]
+    }
+    out = _run(payload)
+    assert [r["href"] for r in out] == ["https://a.example", "https://b.example"]
+
+
+def test_google_malformed_link_beyond_max_results_does_not_abort():
+    items = [
+        {"title": str(i), "link": f"https://{i}.example", "snippet": ""}
+        for i in range(9)
+    ]
+    items.append({"title": "Bad", "link": "https://[::1/article", "snippet": ""})
+    out = _run({"items": items}, max_results=3)
+    assert [r["href"] for r in out] == [
+        "https://0.example",
+        "https://1.example",
+        "https://2.example",
+    ]
+
+
+def test_google_skips_non_string_link():
+    payload = {
+        "items": [
+            {"title": "Bad", "link": 123, "snippet": ""},
+            {"title": "A", "link": "https://a.example", "snippet": "sa"},
+        ]
+    }
+    out = _run(payload)
+    assert [r["href"] for r in out] == ["https://a.example"]
