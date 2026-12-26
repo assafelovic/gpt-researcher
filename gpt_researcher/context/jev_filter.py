@@ -19,6 +19,7 @@ import logging
 import os
 import weakref
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 
 import httpx
 from langchain_core.documents import Document
@@ -54,6 +55,14 @@ def _concurrency() -> asyncio.Semaphore:
     return _SEMAPHORES[loop]
 
 
+def _user_agent() -> str:
+    """``gpt-researcher/<version>``, or the bare name when the package isn't installed (e.g. Docker)."""
+    try:
+        return f"gpt-researcher/{version('gpt-researcher')}"
+    except PackageNotFoundError:
+        return "gpt-researcher"
+
+
 class JevError(RuntimeError):
     """Jev could not score the chunks (missing key, API or network failure)."""
 
@@ -82,6 +91,7 @@ class JevClient:
         self.timeout = timeout
         self.max_retries = max_retries
         self.input_tokens = 0
+        self.user_agent = _user_agent()
 
     def session(self) -> httpx.AsyncClient:
         """HTTP session shared by one batch of scoring calls."""
@@ -100,7 +110,7 @@ class JevClient:
                 }
             },
         }
-        headers = {"Authorization": f"Bearer {self.api_key}"}
+        headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": self.user_agent}
         for attempt in range(self.max_retries + 1):
             async with _concurrency():
                 try:
