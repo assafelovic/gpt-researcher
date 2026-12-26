@@ -497,10 +497,15 @@ async def _verify_one_claim(claim: str, context_text: str, grader_model) -> dict
             )
         )
         result = _parse_json(_message_text(resp))
-        if isinstance(result, list) and result:
-            return result[0]
+        if isinstance(result, list) and len(result) == 1:
+            result = result[0]
         if isinstance(result, dict):
-            return result
+            raw_score = result.get("score")
+            category = result.get("category")
+            if not isinstance(raw_score, bool) and category in ("supported", "inferred", "unsupported"):
+                score = float(raw_score)
+                if 0.0 <= score <= 1.0:
+                    return {**result, "score": score}
     except Exception:
         pass
     return {"claim": claim, "category": "unsupported", "score": 0.0,
