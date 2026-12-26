@@ -57,8 +57,10 @@ class MCPClientManager:
                     type(config).__name__,
                 )
                 continue
-            # Generate server name
-            server_name = config.get("name", f"mcp_server_{i+1}")
+            # None means "all servers" in get_tools(), so treat a null name as omitted.
+            server_name = config.get("name")
+            if server_name is None:
+                server_name = f"mcp_server_{i+1}"
             
             # Build the server config
             server_config = {}
@@ -166,27 +168,33 @@ class MCPClientManager:
                     self._client = None
 
     async def get_all_tools(self) -> List:
-        """
-        Get all available tools from MCP servers.
-        
-        Returns:
-            List: All available MCP tools
-        """
+        """Get all tools available from reachable MCP servers."""
+        tools, _ = await self.discover_tools()
+        return tools
+
+    async def discover_tools(self) -> tuple[List, bool]:
+        """Return available tools and whether every server responded."""
         client = await self.get_or_create_client()
         if not client:
-            return []
-            
-        try:
-            # Get tools from all servers
-            all_tools = await client.get_tools()
-            
-            if all_tools:
-                logger.info(f"Loaded {len(all_tools)} total tools from MCP servers")
-                return all_tools
-            else:
-                logger.warning("No tools available from MCP servers")
-                return []
-                
-        except Exception as e:
-            logger.error(f"Error getting MCP tools: {e}")
-            return [] 
+            return [], False
+
+        async def load_tools(server_name: str) -> Optional[List]:
+            try:
+                return await client.get_tools(server_name=server_name)
+            except Exception as exc:
+                logger.warning(
+                    "Could not discover tools from MCP server %r (%s)",
+                    server_name,
+                    type(exc).__name__,
+                )
+                return None
+
+        # The adapter's aggregate call loses every result if one server fails.
+        # Gather per server to keep concurrency and configuration order.
+        results = await asyncio.gather(*(load_tools(name) for name in client.connections))
+        tools = [tool for group in results if group is not None for tool in group]
+        if tools:
+            logger.info("Loaded %s total tools from MCP servers", len(tools))
+        else:
+            logger.warning("No tools available from MCP servers")
+        return tools, all(group is not None for group in results)
