@@ -12,8 +12,7 @@ import os
 from bs4 import BeautifulSoup
 from typing import Iterable, cast
 
-from .processing.scrape_skills import (scrape_pdf,
-                                       scrape_pdf_with_arxiv)
+from .processing.scrape_skills import scrape_pdf
 
 from urllib.parse import urljoin, urlparse
 
@@ -219,10 +218,6 @@ class BrowserScraper:
 
         if _is_pdf_url(self.url):
             text = scrape_pdf(self.url)
-            return text, [], ""
-        elif "arxiv" in self.url:
-            doc_num = self.url.split("/")[-1]
-            text = scrape_pdf_with_arxiv(doc_num)
             return text, [], ""
         else:
             page_source = self.driver.execute_script(
