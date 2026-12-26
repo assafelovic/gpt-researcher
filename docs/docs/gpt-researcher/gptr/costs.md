@@ -78,6 +78,33 @@ The REST API returns the same total: `POST /report/` includes it as `research_in
 
 If you pass a `log_handler` to `GPTResearcher`, its async `on_research_step(step, details)` method receives a `cost_update` event after every billed call, with `cost` (that call), `total_cost` (the run so far) and `step_name` in `details`.
 
+## Setting a research budget
+
+Runs have no spending limit by default. Set `MAX_RESEARCH_COST=0.25` in your environment or config file for a default budget of \$0.25 per run; this also applies to the web app, the REST API and the CLI. Pass `max_cost` to `GPTResearcher` or `DetailedReport` to override it for one run:
+
+```python
+researcher = GPTResearcher(query="Are solid-state batteries ready for EVs?", max_cost=0.25)
+await researcher.conduct_research()
+report = await researcher.write_report()
+
+print(researcher.is_budget_exceeded())    # True if the budget was reached
+print(researcher.get_remaining_budget())  # USD left, or None without a budget
+```
+
+The value must be above 0. Leave it unset for no limit.
+
+All deep research branches and detailed report subtopics share the run's budget. Each time a request reports its cost, the parent updates the total. When the total reaches the budget, the parent emits `budget_exceeded` once (to `log_handler` and `research_observer`) and all researchers stop scheduling new research.
+
+The report is then written from what the run already has:
+
+- Results of finished searches, supplied URLs and supplied documents are still read. They are ranked with the free keyword filter, even if `CONTEXT_FILTER` selects `jev` or `embeddings`.
+- A detailed report keeps the sections already written and leaves out the rest. If no section was written yet, it becomes a single report built from all the context collected.
+- If the budget is reached before any source was found, the report says that no usable source material was available.
+
+This is a **soft stop**. Requests already in flight can finish and incur charges. Writing the final report from the context collected so far can also incur charges, even if the budget is exhausted. Both can push `get_costs()` above `max_cost`; a report often costs more than the research before it, so leave room for it. The budget covers only the [costs tracked by GPT Researcher](#how-costs-are-calculated), which leaves out search and scraping fees.
+
+Multi-agent and Deep Agents runs start several researchers. Each one gets its own budget, and the agents' own LLM calls are not counted.
+
 ## How costs are calculated
 
 - **From real token usage.** Each LLM call's cost comes from the token counts the provider returns, multiplied by that model's price. Prices for OpenAI and Anthropic models live in [`gpt_researcher/utils/costs.py`](https://github.com/assafelovic/gpt-researcher/blob/main/gpt_researcher/utils/costs.py) and are current as of November 2026.

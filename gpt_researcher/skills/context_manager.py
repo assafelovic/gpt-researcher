@@ -12,6 +12,7 @@ from ..actions.utils import stream_output
 from ..context.compression import VectorstoreCompressor, WrittenContentCompressor, WrittenSectionCache
 from ..context.lexical import rank_written_sections
 from ..context.select import select_context
+from ..observability import emit_research_event
 
 logger = logging.getLogger(__name__)
 
@@ -56,14 +57,38 @@ class ContextManager:
                 self.researcher.websocket,
             )
 
-        return await select_context(
+        return await self._select_context(query, pages)
+
+    async def report_no_documents(self, query: str) -> None:
+        """Emit ``context_selected`` for a query that had no documents to select from.
+
+        Does nothing without a research observer, and never raises.
+        """
+        if getattr(self.researcher, "research_observer", None) is None:
+            return
+        try:
+            await self._select_context(query, [])
+        except Exception as e:  # noqa: BLE001 - reporting must never affect research
+            logger.debug(f"Could not report empty context selection: {type(e).__name__}")
+
+    async def _select_context(self, query: str, pages: list) -> str:
+        """Select context and, if a research observer is set, report the selection."""
+        observer = getattr(self.researcher, "research_observer", None)
+        budget_exceeded = getattr(self.researcher, "is_budget_exceeded", None)
+        selection = {}
+        context = await select_context(
             query,
             pages,
             self.researcher.cfg,
             prompt_family=self.researcher.prompt_family,
             cost_callback=self.researcher.add_costs,
             embeddings=lambda: self.researcher.memory.get_embeddings(),
+            on_selected=selection.update if observer is not None else None,
+            free_only=bool(budget_exceeded and budget_exceeded()),
         )
+        if selection:
+            await emit_research_event(observer, "context_selected", query=query, **selection)
+        return context
 
     async def get_similar_content_by_query_with_vectorstore(self, query: str, filter: dict | None) -> str:
         """Get similar content from vectorstore based on the query.

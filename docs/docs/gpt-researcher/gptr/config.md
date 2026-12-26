@@ -133,6 +133,7 @@ The hard upper bound is 200k (sanity guard against typos).
 - **`DEEP_RESEARCH_BREADTH`**: Controls the breadth of deep research, defining how many parallel paths to explore. Defaults to `3`.
 - **`DEEP_RESEARCH_DEPTH`**: Controls the depth of deep research, defining how many sequential searches to perform. Defaults to `2`.
 - **`DEEP_RESEARCH_CONCURRENCY`**: Controls the concurrency level for deep research operations. Defaults to `4`.
+- **`MAX_RESEARCH_COST`**: Stops starting new research once a run has spent this many US dollars, then writes the report from what was found. Must be above 0. Defaults to `None` (no limit). See [Setting a research budget](./costs.md#setting-a-research-budget).
 - **`REASONING_EFFORT`**: Controls the reasoning effort of strategic models. Default to `medium`.
 
 ## LLM Timeouts

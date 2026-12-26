@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections.abc import Callable
 from typing import Any
 import asyncio
 
@@ -50,6 +51,7 @@ async def create_chat_completion(
         llm_kwargs: dict[str, Any] | None = None,
         cost_callback: callable = None,
         reasoning_effort: str | None = ReasoningEfforts.Medium.value,
+        research_budget_exceeded: Callable[[], bool] | None = None,
         **kwargs
 ) -> str:
     """Create a chat completion using the OpenAI API
@@ -63,6 +65,8 @@ async def create_chat_completion(
         websocket (WebSocket): The websocket used in the current request,
         llm_kwargs (dict[str, Any], optional): Additional LLM keyword arguments. Defaults to None.
         cost_callback: Callback function for updating cost.
+        research_budget_exceeded: Stop research calls and retries when the run
+            budget is spent. Final report writing omits this callback.
         reasoning_effort (str, optional): Reasoning effort for OpenAI's reasoning models. Defaults to 'low'.
         **kwargs: Additional keyword arguments.
     Returns:
@@ -121,6 +125,8 @@ async def create_chat_completion(
     max_attempts = 1 if (stream and websocket is not None) else 10
     last_exception: Exception | None = None
     for attempt in range(1, max_attempts + 1):
+        if research_budget_exceeded and research_budget_exceeded():
+            return ""
         try:
             response = await provider.get_chat_response(
                 messages, stream, websocket, **kwargs
@@ -150,6 +156,8 @@ async def create_chat_completion(
             cost_callback(llm_costs)
 
         if not response:
+            if research_budget_exceeded and research_budget_exceeded():
+                return ""
             last_exception = RuntimeError("Empty response from LLM provider")
             logging.getLogger(__name__).warning(
                 f"LLM returned empty response (attempt {attempt}/{max_attempts})"

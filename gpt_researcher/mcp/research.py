@@ -73,6 +73,11 @@ class MCPResearchSkill:
         if not selected_tools:
             logger.warning("No tools available for research")
             return []
+        # Choosing the tools is billed too, and can spend the rest of the budget. :-)
+        budget_exceeded = getattr(self.researcher, "is_budget_exceeded", None)
+        if callable(budget_exceeded) and budget_exceeded() is True:
+            logger.warning("Cost budget reached; skipping MCP research")
+            return []
             
         logger.info(f"Conducting research using {len(selected_tools)} selected tools")
         
