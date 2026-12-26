@@ -69,11 +69,13 @@ def _describe(chosen: list[tuple[Document, float | None]], whole_pages: bool = F
 
 def _reason_code(pages: list[dict], selected: list[dict]) -> str | None:
     """Why the selection is empty, or None when it is not."""
+    if selected:
+        return None
     if not pages:
         return "NO_DOCUMENTS"
     if not any(page_content_for_embedding(page).strip() for page in pages):
         return "NO_CONTENT"
-    return None if selected else "NO_CHUNKS_SELECTED"
+    return "NO_CHUNKS_SELECTED"
 
 
 async def select_context(

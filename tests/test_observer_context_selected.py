@@ -195,6 +195,14 @@ def test_none_reports_every_page_in_full_and_unscored():
     _check_no_text(event)
 
 
+def test_none_selects_text_that_starts_after_the_embedding_cap():
+    page = {"url": "https://late.test", "title": "L", "raw_content": " " * (_MAX_CONTENT_CHARS + 10) + ANSWER}
+    context, [event] = _research("none", [page])
+
+    assert ANSWER in context
+    assert (event["reason_code"], event["selected_chunks"]) == (None, 1)
+
+
 @pytest.mark.parametrize("context_filter", ["keyword", "jev", "embeddings", None])
 def test_small_input_shortcut_is_reported(context_filter):
     context, [event] = _research(context_filter, SMALL_PAGES)
