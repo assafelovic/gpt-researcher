@@ -74,3 +74,24 @@ def test_without_fix_partial_dict_keyerrors(agent_creator):
     # Pre-fix path: payload["agent_role_prompt"] KeyError
     with pytest.raises(KeyError):
         _ = payload["server"], payload["agent_role_prompt"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "response",
+    [
+        # Valid agent object followed by JSON metadata: json_repair
+        # returns a list of both objects, which used to be discarded.
+        '{"server":"Travel Agent","agent_role_prompt":"Compare railway routes."}'
+        '\n\nMetadata: {"confidence":0.94}',
+        # Braces inside the role prompt must not truncate the object.
+        '{"server":"Travel Agent","agent_role_prompt":"Compare {rail} routes."}'
+        '\nMetadata: {"confidence":0.94}',
+    ],
+)
+async def test_handle_json_error_recovers_agent_before_trailing_json(
+    agent_creator, response
+):
+    server, role = await agent_creator.handle_json_error(response)
+    assert server == "Travel Agent"
+    assert "Compare" in role

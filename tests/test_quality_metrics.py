@@ -132,6 +132,73 @@ class TestCitationFaithfulness(unittest.TestCase):
         # used = both (no context); only nature cited in body → coverage 0.5
         self.assertAlmostEqual(result["citation_coverage"], 0.5)
 
+    def test_uncited_page_on_a_cited_domain_lowers_faithfulness(self):
+        """Two pages on one site are two sources: citing one does not cite the other."""
+        report = (
+            "Findings ([wiki](https://en.wikipedia.org/wiki/A)).\n\n"
+            "## References\n"
+            "- A, https://en.wikipedia.org/wiki/A\n"
+            "- B, https://en.wikipedia.org/wiki/B\n"
+            "- C, https://en.wikipedia.org/wiki/C\n"
+            "- D, https://en.wikipedia.org/wiki/D\n"
+        )
+        result = citation_faithfulness(report, [])
+        self.assertAlmostEqual(result["citation_faithfulness"], 0.25)
+        self.assertEqual(result["listed_ref_urls"], 4)
+        self.assertEqual(len(result["listed_only_urls"]), 3)
+        self.assertEqual(result["listed_only_domains"], ["en.wikipedia.org"])
+
+    def test_three_arxiv_papers_one_cited(self):
+        """Three arXiv papers listed, one cited in the body: 1/3, not 1.0."""
+        report = (
+            "Transformers replaced recurrence "
+            "([Vaswani et al.](https://arxiv.org/abs/1706.03762)).\n\n"
+            "## References\n"
+            "- Attention Is All You Need, https://arxiv.org/abs/1706.03762\n"
+            "- BERT, https://arxiv.org/abs/1810.04805\n"
+            "- Language Models are Few-Shot Learners, https://arxiv.org/abs/2005.14165\n"
+        )
+        result = citation_faithfulness(report, [])
+        self.assertAlmostEqual(result["citation_faithfulness"], 0.333)
+        self.assertEqual(result["listed_ref_urls"], 3)
+        self.assertEqual(
+            result["listed_only_urls"],
+            ["arxiv.org/abs/1810.04805", "arxiv.org/abs/2005.14165"],
+        )
+
+    def test_sentence_punctuation_after_bare_url_is_not_part_of_it(self):
+        """'see https://example.com.' cites example.com, not 'example.com.'."""
+        report = (
+            "See https://example.com. Also **https://nature.com/x**!\n\n"
+            "## References\n"
+            "- https://example.com\n"
+            "- https://nature.com/x\n"
+        )
+        result = citation_faithfulness(report, [])
+        self.assertEqual(result["citation_faithfulness"], 1.0)
+        self.assertEqual(result["listed_only_urls"], [])
+
+    def test_url_spelling_variants_align(self):
+        """Scheme, www., host case, trailing slash and fragment do not split a source."""
+        report = (
+            "Findings ([n](http://Nature.com/articles/x/#results)).\n\n"
+            "## References\n"
+            "- https://www.nature.com/articles/x\n"
+        )
+        result = citation_faithfulness(report, [])
+        self.assertEqual(result["citation_faithfulness"], 1.0)
+
+    def test_query_string_distinguishes_pages(self):
+        """?id=1 and ?id=2 are different pages."""
+        report = (
+            "Findings ([a](https://example.com/item?id=1)).\n\n"
+            "## References\n"
+            "- https://example.com/item?id=1\n"
+            "- https://example.com/item?id=2\n"
+        )
+        result = citation_faithfulness(report, [])
+        self.assertAlmostEqual(result["citation_faithfulness"], 0.5)
+
     def test_empty_sources_no_refs_returns_none(self):
         result = citation_faithfulness("plain report, no refs", [])
         self.assertIsNone(result["citation_faithfulness"])
@@ -241,6 +308,23 @@ class TestSourceAuthorityRules(unittest.IsolatedAsyncioTestCase):
         result = await source_authority(["https://obscuresite.io/article"], grader_model=mock)
         self.assertAlmostEqual(result["avg_authority_score"], 0.4)
 
+    async def test_invalid_authority_scores_fall_back_without_discarding_valid_scores(self):
+        for invalid in ("NaN", "Infinity", -0.2, 1.2, False, "unknown"):
+            with self.subTest(invalid=invalid):
+                mock = _mock_model([
+                    {"domain": "invalid.example", "score": invalid},
+                    {"domain": "valid.example", "score": 0.8},
+                ])
+                result = await source_authority(
+                    ["https://invalid.example/one", "https://valid.example/two"], grader_model=mock,
+                )
+                json.dumps(result, allow_nan=False)
+                self.assertAlmostEqual(result["avg_authority_score"], 0.6)
+                self.assertEqual(
+                    {entry["domain"]: entry["score"] for entry in result["breakdown"]},
+                    {"invalid.example": 0.4, "valid.example": 0.8},
+                )
+
 
 # ---------------------------------------------------------------------------
 # 4. subtopic_coverage  (mocked LLM)
@@ -278,9 +362,8 @@ class TestSubtopicCoverage(unittest.IsolatedAsyncioTestCase):
         self.assertIn("error", result)
         self.assertIsNone(result.get("subtopic_coverage_rate"))
 
-    async def test_independent_subtopic_check_failure_marks_missing(self):
-        """With independent checks, a subtopic whose check fails is marked
-        missing (self-contained) rather than failing the whole evaluation."""
+    async def test_independent_subtopic_check_failure_marks_unjudged(self):
+        """A missing verdict leaves coverage unscored and preserves valid checks."""
         subtopics = ["A", "B"]
         gen_msg   = MagicMock(); gen_msg.content = json.dumps(subtopics)   # generate
         ok_msg    = MagicMock(); ok_msg.content  = json.dumps({"covered": True})
@@ -288,9 +371,11 @@ class TestSubtopicCoverage(unittest.IsolatedAsyncioTestCase):
         mock      = AsyncMock()
         mock.ainvoke = AsyncMock(side_effect=[gen_msg, ok_msg, bad_msg])
         result = await subtopic_coverage("query", "report", mock)
-        self.assertNotIn("error", result)
         self.assertEqual(result["expected_subtopics"], subtopics)
-        self.assertAlmostEqual(result["subtopic_coverage_rate"], 0.5)  # 1 ok, 1 failed→missing
+        self.assertIsNone(result["subtopic_coverage_rate"])
+        self.assertEqual(result["covered"], ["A"])
+        self.assertEqual(result["missing"], [])
+        self.assertEqual(result["unjudged"], ["B"])
 
 
 # ---------------------------------------------------------------------------
@@ -364,6 +449,22 @@ class TestUnsupportedClaim(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["total_claims"], 1)
         self.assertEqual(result["unsupported_count"], 1)
         self.assertNotIn("error", result)
+
+    async def test_invalid_verdict_does_not_corrupt_other_claims(self):
+        sample = EvalSample(query="question", report="report", context="source context")
+        claims = ["Valid claim", "Invalid claim"]
+        for score in ("NaN", float("inf"), 2, True, None):
+            with self.subTest(score=score):
+                scored = self._scored([
+                    ("Valid claim", "supported", 1.0),
+                    ("Invalid claim", "inferred", score),
+                ])
+                result = await UnsupportedClaimMetric().measure(sample, _mock_unsupported(claims, scored))
+                self.assertEqual(result.score, 0.5)
+                self.assertEqual(result.breakdown["supported_count"], 1)
+                self.assertEqual(result.breakdown["unsupported_count"], 1)
+                self.assertEqual(result.breakdown["breakdown"][1]["reason"], "verification failed")
+                json.dumps(result.breakdown, allow_nan=False)
 
 
 # ---------------------------------------------------------------------------

@@ -54,8 +54,8 @@ loguru>=0.7.2
 colorama>=0.4.6
 
 # Output Formats
-md2pdf>=1.0.1
-mistune>=3.0.2
+weasyprint>=70.0  # < 70.0 runs EPS images through Ghostscript (CVE-2026-106443)
+mistune>=3.3.4
 htmldocx>=0.0.6
 
 # MCP Support (optional)

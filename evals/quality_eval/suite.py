@@ -37,7 +37,7 @@ class CitationFaithfulnessMetric(BaseMetric):
             name=self.name, group=self.group, aligned_with=self.aligned_with,
             score=score,
             reason=("no References section to compare against" if score is None
-                    else f"{len(raw['listed_only_domains'])} listed-only (decorative) refs"),
+                    else f"{len(raw['listed_only_urls'])} listed-only (decorative) refs"),
             breakdown=raw,
         )
 

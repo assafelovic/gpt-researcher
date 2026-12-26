@@ -3,6 +3,7 @@ from typing import Dict, Optional, List
 
 from multi_agents.agents.utils.views import print_agent_output
 from multi_agents.agents.utils.llms import call_model
+from multi_agents.agents.report_policy import PLAN_OUTPUT, output_constraints
 
 
 class EditorAgent:
@@ -22,7 +23,8 @@ class EditorAgent:
         max_sections = task.get("max_sections")
 
         prompt = self._create_planning_prompt(
-            initial_research, include_human_feedback, human_feedback, max_sections
+            task.get("query", ""), initial_research, include_human_feedback,
+            human_feedback, max_sections,
         )
 
         print_agent_output(
@@ -41,6 +43,7 @@ class EditorAgent:
             )
 
         return {
+            "output_constraints": output_constraints(plan, task.get("query") or ""),
             "title": plan.get("title"),
             "date": plan.get("date"),
             "sections": plan.get("sections"),
@@ -48,6 +51,7 @@ class EditorAgent:
 
     def _create_planning_prompt(
         self,
+        query: str,
         initial_research: str,
         include_human_feedback: bool,
         human_feedback: Optional[str],
@@ -63,13 +67,14 @@ class EditorAgent:
             {
                 "role": "user",
                 "content": self._format_planning_instructions(
-                    initial_research, include_human_feedback, human_feedback, max_sections
+                    query, initial_research, include_human_feedback, human_feedback, max_sections
                 ),
             },
         ]
 
     def _format_planning_instructions(
         self,
+        query: str,
         initial_research: str,
         include_human_feedback: bool,
         human_feedback: Optional[str],
@@ -83,13 +88,13 @@ class EditorAgent:
         )
 
         return f"""Today's date is {today}
+                   Original request: {query}
                    Research summary report: '{initial_research}'
                    {feedback_instruction}
                    \nYour task is to generate an outline of sections headers for the research project
-                   based on the research summary report above.
+                   based on the original request and research summary above.
+                   Keep explicitly requested topics in the outline even if the initial research
+                   found no evidence about them, so later research can look for that evidence.
                    You must generate a maximum of {max_sections} section headers.
                    You must focus ONLY on related research topics for subheaders and do NOT include introduction, conclusion and references.
-                   You must return nothing but a JSON with the fields 'title' (str) and
-                   'sections' (maximum {max_sections} section headers) with the following structure:
-                   '{{title: string research title, date: today's date,
-                   sections: ['section header 1', 'section header 2', 'section header 3' ...]}}'."""
+                   {PLAN_OUTPUT}"""

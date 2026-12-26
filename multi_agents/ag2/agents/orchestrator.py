@@ -22,6 +22,10 @@ class ChiefEditorAgent:
     """AG2-orchestrated agent responsible for managing and coordinating tasks."""
 
     def __init__(self, task: dict, websocket=None, stream_output=None, tone=None, headers=None):
+        # MCP configs can hold credentials, so keep them out of the task: it becomes graph state, which tracing uploads :-)
+        self.mcp_configs = task.get("mcp_configs")
+        self.mcp_strategy = task.get("mcp_strategy")
+        task = {key: value for key, value in task.items() if key not in ("mcp_configs", "mcp_strategy")}
         self.task = task
         if not task.get("model"):
             cfg = Config()
@@ -125,7 +129,9 @@ class ChiefEditorAgent:
         return {
             "writer": WriterAgent(self.websocket, self.stream_output, self.headers),
             "editor": EditorAgent(self.websocket, self.stream_output, self.tone, self.headers),
-            "research": ResearchAgent(self.websocket, self.stream_output, self.tone, self.headers),
+            "research": ResearchAgent(self.websocket, self.stream_output, self.tone, self.headers,
+                                      mcp_configs=self.mcp_configs,
+                                      mcp_strategy=self.mcp_strategy),
             "publisher": PublisherAgent(self.output_dir, self.websocket, self.stream_output, self.headers),
             "reviewer": ReviewerAgent(self.websocket, self.stream_output, self.headers),
             "reviser": ReviserAgent(self.websocket, self.stream_output, self.headers),
@@ -158,7 +164,7 @@ class ChiefEditorAgent:
             )
             draft_state.update(revision)
 
-        return draft_state.get("draft")
+        return draft_state.get("draft"), draft_result.get("evidence", [])
 
     async def _run_parallel_research(
         self, agents: Dict[str, Any], sections: List[str], title: str
@@ -192,14 +198,20 @@ class ChiefEditorAgent:
         title = plan.get("title")
         date = plan.get("date") or datetime.datetime.utcnow().strftime("%d/%m/%Y")
 
-        research_data = await self._run_parallel_research(agents, sections, title)
+        results = await self._run_parallel_research(agents, sections, title)
+        evidence = list(initial_state.get("evidence", []))
+        for _, items in results:
+            evidence.extend(items)
 
         research_state = {
             "task": self.task,
             "title": title,
             "date": date,
             "sections": sections,
-            "research_data": research_data,
+            "research_data": [draft for draft, _ in results],
+            "initial_research": initial_state.get("initial_research"),
+            "output_constraints": plan.get("output_constraints", {}),
+            "evidence": evidence,
         }
 
         await self._log("writer", "Writing final report...")

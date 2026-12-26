@@ -22,6 +22,10 @@ from urllib.parse import urljoin
 _MAX_PREFETCHED_LEN = 100
 
 
+def _text(value) -> str:
+    return value if isinstance(value, str) else ""
+
+
 class SearxSearch():
     """
     SearxNG API Retriever
@@ -112,15 +116,15 @@ class SearxSearch():
         for result in raw_results:
             if not isinstance(result, dict):
                 continue
-            href = result.get('url') or result.get('href') or ''
+            href = _text(result.get('url')).strip() or _text(result.get('href')).strip()
             if not href:
                 continue
-            body = result.get('content') or result.get('snippet') or ''
+            body = _text(result.get('content')) or _text(result.get('snippet'))
             item = {
                 "href": href,
                 "body": body[:_MAX_PREFETCHED_LEN],
             }
-            title = result.get('title')
+            title = _text(result.get('title'))
             if title:
                 item["title"] = title
             search_response.append(item)

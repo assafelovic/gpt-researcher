@@ -9,7 +9,9 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 
 load_dotenv()
 
-if os.environ.get("LANGCHAIN_API_KEY"):
+# Run with LangSmith if API key is set, unless tracing is explicitly turned off
+_tracing = os.environ.get("LANGCHAIN_TRACING_V2") or os.environ.get("LANGSMITH_TRACING") or "true"
+if os.environ.get("LANGCHAIN_API_KEY") and _tracing.strip().lower() in ("1", "true", "yes", "on"):
     os.environ["LANGCHAIN_TRACING_V2"] = "true"
 
 from deep_agents.agent import build_agent

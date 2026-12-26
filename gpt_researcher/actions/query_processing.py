@@ -7,6 +7,7 @@ from gpt_researcher.llm_provider.generic.base import ReasoningEfforts
 from ..config import Config
 from ..prompts import PromptFamily
 from ..utils.llm import create_chat_completion
+from ..utils.research_cache import cached_retriever_search
 
 
 def _normalize_sub_queries(parsed: Any, fallback_query: str) -> List[str]:
@@ -61,8 +62,6 @@ async def get_search_results(
     Returns:
         A list of search results
     """
-    import asyncio
-
     # Check if this is an MCP retriever and pass the researcher instance
     if "mcpretriever" in retriever.__name__.lower():
         search_retriever = retriever(
@@ -73,12 +72,16 @@ async def get_search_results(
     else:
         search_retriever = retriever(query, query_domains=query_domains)
 
-    search_kwargs = {}
-    if max_results is not None:
-        search_kwargs["max_results"] = max_results
-
-    # Retriever searches are blocking HTTP calls; keep the event loop free
-    return await asyncio.to_thread(search_retriever.search, **search_kwargs)
+    # Retriever searches are blocking HTTP calls; this keeps the event loop
+    # free and serves repeat searches from the opt-in research cache.
+    return await cached_retriever_search(
+        search_retriever,
+        retriever,
+        query,
+        query_domains,
+        max_results,
+        getattr(researcher, "research_cache", None),
+    )
 
 async def generate_sub_queries(
     query: str,
@@ -114,11 +117,17 @@ async def generate_sub_queries(
         context=context,
     )
 
+    # A caller-supplied temperature (e.g. GPTResearcher(temperature=...))
+    # arrives in kwargs; pop it so it cannot collide with the explicit
+    # temperature= below on the smart-LLM fallback.
+    temperature = kwargs.pop("temperature", cfg.temperature)
+
     try:
         response = await create_chat_completion(
             model=cfg.strategic_llm_model,
             messages=[{"role": "user", "content": gen_queries_prompt}],
             llm_provider=cfg.strategic_llm_provider,
+            temperature=temperature,
             max_tokens=None,
             llm_kwargs=cfg.llm_kwargs,
             reasoning_effort=ReasoningEfforts.Medium.value,
@@ -132,6 +141,7 @@ async def generate_sub_queries(
             response = await create_chat_completion(
                 model=cfg.strategic_llm_model,
                 messages=[{"role": "user", "content": gen_queries_prompt}],
+                temperature=temperature,
                 max_tokens=cfg.strategic_token_limit,
                 llm_provider=cfg.strategic_llm_provider,
                 llm_kwargs=cfg.llm_kwargs,
@@ -145,7 +155,7 @@ async def generate_sub_queries(
             response = await create_chat_completion(
                 model=cfg.smart_llm_model,
                 messages=[{"role": "user", "content": gen_queries_prompt}],
-                temperature=cfg.temperature,
+                temperature=temperature,
                 max_tokens=cfg.smart_token_limit,
                 llm_provider=cfg.smart_llm_provider,
                 llm_kwargs=cfg.llm_kwargs,

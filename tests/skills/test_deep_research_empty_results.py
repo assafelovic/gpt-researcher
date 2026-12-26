@@ -27,6 +27,7 @@ async def test_stops_when_all_query_processors_return_none():
         visited_urls=set(), query_domains=[],
         mcp_configs=None,
         mcp_strategy=None,
+        report_source="web", document_urls=None, documents=None, vector_store=None, vector_store_filter=None,
     )
     skill = DeepResearchSkill(researcher)
 
@@ -68,6 +69,7 @@ async def test_only_branches_with_evidence_extract_findings_and_descend(
         cfg=SimpleNamespace(config_path=None), websocket=None, tone=None,
         query_domains=[],
         headers={}, visited_urls=set(), mcp_configs=None, mcp_strategy=None,
+        report_source="web", document_urls=None, documents=None, vector_store=None, vector_store_filter=None,
         add_costs=costs.append,
     )
     skill = DeepResearchSkill(researcher)

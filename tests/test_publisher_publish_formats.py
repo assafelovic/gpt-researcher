@@ -77,7 +77,7 @@ def research_state(task):
     }
 
 
-def publish(output_dir, task):
+def publish(output_dir, task, **updates):
     """Run the publisher with the three writers recorded instead of invoked."""
     written = []
 
@@ -91,7 +91,7 @@ def publish(output_dir, task):
     with patch.object(publisher, "write_md_to_pdf", recorder("pdf")), \
          patch.object(publisher, "write_md_to_word", recorder("docx")), \
          patch.object(publisher, "write_text_to_md", recorder("markdown")):
-        state = asyncio.run(agent.run(research_state(task)))
+        state = asyncio.run(agent.run({**research_state(task), **updates}))
     return state, written
 
 
@@ -103,6 +103,7 @@ def test_missing_publish_formats_publishes_markdown(tmp_path, task):
     layout = written[0][1]
     assert "Body of section A" in layout
     assert "Conclusion paragraph." in layout
+    assert "Unresolved fact-check findings" not in layout
     assert state["report"] == layout
 
 
@@ -111,3 +112,17 @@ def test_explicit_publish_formats_are_still_honoured(tmp_path):
     _state, written = publish(tmp_path, task)
 
     assert [kind for kind, _ in written] == ["pdf", "markdown"]
+
+
+@pytest.mark.parametrize("notes", [None, "- Section A still cites an unverified source."])
+def test_publication_includes_only_unresolved_fact_check_findings(tmp_path, notes):
+    task = {**LANGGRAPH_TASK, "publish_formats": {"markdown": True, "pdf": True}}
+    state, written = publish(tmp_path, task, fact_check_notes=notes)
+    layout = state["report"]
+
+    assert written == [("pdf", layout), ("markdown", layout)]
+    if notes:
+        assert f"## Unresolved fact-check findings\n\n{notes}" in layout
+        assert layout.index(notes) < layout.index("Intro paragraph.")
+    else:
+        assert "Unresolved fact-check findings" not in layout

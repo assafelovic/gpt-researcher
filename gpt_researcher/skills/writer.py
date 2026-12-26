@@ -168,7 +168,7 @@ class ReportGenerator:
             **self.researcher.kwargs
         )
 
-        if self.researcher.verbose:
+        if self.researcher.verbose and conclusion and conclusion.strip():
             await stream_output(
                 "logs",
                 "conclusion_written",
@@ -199,7 +199,7 @@ class ReportGenerator:
             **self.researcher.kwargs
         )
 
-        if self.researcher.verbose:
+        if self.researcher.verbose and introduction and introduction.strip():
             await stream_output(
                 "logs",
                 "introduction_written",
@@ -225,6 +225,7 @@ class ReportGenerator:
             config=self.researcher.cfg,
             subtopics=self.researcher.subtopics,
             prompt_family=self.researcher.prompt_family,
+            cost_callback=self.researcher.add_costs,
             **self.researcher.kwargs
         )
 
@@ -256,6 +257,7 @@ class ReportGenerator:
             websocket=self.researcher.websocket,
             config=self.researcher.cfg,
             cost_callback=self.researcher.add_costs,
+            research_budget_exceeded=getattr(self.researcher, "is_budget_exceeded", None),
             prompt_family=self.researcher.prompt_family,
             **self.researcher.kwargs
         )

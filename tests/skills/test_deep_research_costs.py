@@ -29,6 +29,7 @@ async def test_costs_reach_the_parent(monkeypatch):
         visited_urls=set(), query_domains=[],
         mcp_configs=None,
         mcp_strategy=None,
+        report_source="web", document_urls=None, documents=None, vector_store=None, vector_store_filter=None,
         add_costs=costs.append,
     )
     skill = DeepResearchSkill(researcher)

@@ -1,6 +1,7 @@
 import sys
 import os
 import asyncio
+from unittest.mock import patch
 from dotenv import load_dotenv
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
@@ -10,7 +11,7 @@ import multi_agents.agents.fact_checker
 import multi_agents.agents.visualizer
 
 # Mock call_model
-async def mock_call_model(prompt, model=None, response_format=None):
+async def mock_call_model(prompt, model=None, response_format=None, *, llm_provider=None):
     prompt_text = str(prompt)
     if "Fact Checker" in prompt_text:
         return "- Inaccuracy: You claim it will replace all jobs by 2025, but the research data says it will create new jobs."
@@ -18,11 +19,10 @@ async def mock_call_model(prompt, model=None, response_format=None):
         return "```mermaid\npie title AI Jobs Impact\n    \"New Jobs Created\": 80\n    \"Jobs Replaced\": 20\n```"
     return "None"
 
-multi_agents.agents.fact_checker.call_model = mock_call_model
-multi_agents.agents.visualizer.call_model = mock_call_model
-
 load_dotenv()
 
+@patch.object(multi_agents.agents.fact_checker, "call_model", mock_call_model)
+@patch.object(multi_agents.agents.visualizer, "call_model", mock_call_model)
 async def test_agents():
     # Mock research state
     state = {

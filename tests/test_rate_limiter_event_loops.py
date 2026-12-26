@@ -278,7 +278,8 @@ def test_zero_and_nan_delay_do_not_sleep_across_loops(helpers, monkeypatch):
     assert len(asyncio.run(batch(workers, delay=0))) == 4
     assert len(asyncio.run(batch(workers, delay=0))) == 4
 
-    limiter.configure(float("nan"))
+    # configure() rejects NaN, so set it directly to cover wait_if_needed(). :-)
+    limiter.rate_limit_delay = float("nan")
     asyncio.run(asyncio.wait_for(limiter.wait_if_needed(), timeout=1))
     assert sleeps == []
 

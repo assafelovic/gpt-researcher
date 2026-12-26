@@ -8,6 +8,8 @@ import pypdfium2 as pdfium
 from langchain_core.document_loaders import BaseLoader
 from langchain_core.documents import Document
 
+from .pdf_tables import TableLayout, pdf_tables_enabled
+
 logger = logging.getLogger(__name__)
 
 # PDFium is not thread-safe, and scrapers run in a thread pool. :-)
@@ -27,16 +29,26 @@ def _clean_pdfium_text(text: str) -> str:
     )
 
 
+def _with_tables(tables: TableLayout, textpage, text: str) -> str:
+    try:
+        return _clean_pdfium_text(tables.apply(textpage, text))
+    except Exception as e:
+        logger.warning(f"Could not lay out PDF tables, using plain text: {e}")
+        return text
+
+
 def _extract_with_pdfium(file_path: str) -> tuple[dict, list[str]]:
     with _PDFIUM_LOCK:
         pdf = pdfium.PdfDocument(file_path)
         try:
             metadata = pdf.get_metadata_dict(skip_empty=True)
             pages = []
+            tables = TableLayout() if pdf_tables_enabled() else None
             for page in pdf:
                 textpage = page.get_textpage()
                 try:
-                    pages.append(_clean_pdfium_text(textpage.get_text_bounded()))
+                    text = _clean_pdfium_text(textpage.get_text_bounded())
+                    pages.append(_with_tables(tables, textpage, text) if tables else text)
                 finally:
                     textpage.close()
                     page.close()

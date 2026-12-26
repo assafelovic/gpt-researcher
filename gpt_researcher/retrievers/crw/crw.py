@@ -16,13 +16,18 @@ class CRWRetriever:
     fastCRW API Retriever
     """
 
-    def __init__(self, query, headers=None, topic="general", query_domains=None):
+    def __init__(
+        self, query, headers=None, topic="general", query_domains=None, *, request_headers=None
+    ):
         """
         Initializes the CRWRetriever object.
 
         Args:
             query (str): The search query string.
-            headers (dict, optional): Additional headers to include in the request. Defaults to None.
+            headers (dict, optional): Shared retriever configuration, including crw_api_key and crw_api_url.
+            request_headers (dict, optional): Extra HTTP headers for the CRW endpoint,
+                e.g. {"X-Tenant-ID": "demo"}. Authorization and Content-Type are reserved.
+                Requests with extra headers do not follow redirects.
             topic (str, optional): The topic for the search. Defaults to "general".
             query_domains (list, optional): List of domains to include in the search. Defaults to None.
         """
@@ -32,8 +37,13 @@ class CRWRetriever:
         self.base_url = self.get_base_url(input_headers)
         self.api_key = self.get_api_key(input_headers)
         self.headers = {
-            "Content-Type": "application/json",
+            name: value
+            for name, value in (request_headers or {}).items()
+            if name.lower() not in {"authorization", "content-type"}
         }
+        # A redirect could forward custom gateway headers to another host.
+        self._allow_redirects = not self.headers
+        self.headers["Content-Type"] = "application/json"
         if self.api_key:
             self.headers["Authorization"] = f"Bearer {self.api_key}"
         self.query_domains = query_domains or None
@@ -91,7 +101,10 @@ class CRWRetriever:
             data=json.dumps(data),
             headers=self.headers,
             timeout=100,
+            allow_redirects=self._allow_redirects,
         )
+        if not self._allow_redirects and response.is_redirect:
+            raise requests.HTTPError("Unexpected redirect from CRW endpoint", response=response)
         # Raises a HTTPError if the HTTP request returned an unsuccessful status code
         response.raise_for_status()
         results = response.json()
@@ -128,13 +141,13 @@ class CRWRetriever:
             sources = results.get("data") or []
             if not isinstance(sources, list) or not sources:
                 raise Exception("No results found with fastCRW API search.")
-            # Return the results. A source missing "url" is unusable, so skip it
-            # rather than raising a KeyError that discards the whole result set.
+            # Only sources with a nonblank URL count toward max_results.
             search_response = []
             for obj in sources:
                 if not isinstance(obj, dict):
                     continue
-                href = obj.get("url") or ""
+                url = obj.get("url")
+                href = url.strip() if isinstance(url, str) else ""
                 if not href:
                     continue
                 item = {

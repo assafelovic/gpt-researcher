@@ -24,10 +24,12 @@ class VisualizerAgent:
             }
         ]
 
-        response = await call_model(prompt, model=task.get("model"))
+        response = await call_model(prompt, model=task.get("model"), llm_provider=task.get("llm_provider"))
         return response
 
     async def run(self, research_state: dict):
+        if research_state.get("custom_report"):
+            return {"diagrams": []}
         if self.websocket and self.stream_output:
             await self.stream_output(
                 "logs",
@@ -41,7 +43,7 @@ class VisualizerAgent:
         diagram_output = await self.generate_visualizations(research_state)
 
         diagrams = []
-        if not is_none_accept_response(diagram_output):
+        if diagram_output and not is_none_accept_response(diagram_output):
             diagrams.append(diagram_output)
             if self.websocket and self.stream_output:
                 await self.stream_output("logs", "visualizing", f"Generated diagrams.", self.websocket)

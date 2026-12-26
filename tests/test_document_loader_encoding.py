@@ -1,6 +1,6 @@
 """UTF-8 .txt and .html documents must load intact whatever the locale is.
 
-TextLoader and BSHTMLLoader open files with the locale encoding unless given
+TextLoader and HTMLLoader open files with the locale encoding unless given
 one. On Windows before Python 3.15 that is the ANSI code page (cp1252 on most
 installs), so UTF-8 documents raised UnicodeDecodeError and were skipped, or
 came back garbled.
@@ -11,10 +11,10 @@ import asyncio
 import builtins
 import codecs
 
-import langchain_community.document_loaders.html_bs as lc_html
 import langchain_community.document_loaders.text as lc_text
 import pytest
 
+from gpt_researcher.document import html_loader
 from gpt_researcher.document.document import DocumentLoader, detect_utf8
 from gpt_researcher.document.online_document import OnlineDocumentLoader
 
@@ -27,7 +27,7 @@ def cp1252_locale(monkeypatch):
         return builtins.open(file, mode, *args, encoding=encoding, **kwargs)
 
     # Shadow the builtin open() inside the two loader modules only.
-    for module in (lc_text, lc_html):
+    for module in (lc_text, html_loader):
         monkeypatch.setattr(module, "open", open_with_cp1252_default, raising=False)
 
 

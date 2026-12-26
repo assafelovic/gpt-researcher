@@ -38,6 +38,11 @@ def make_skill() -> DeepResearchSkill:
         research_sources=[],
         mcp_configs=None,
         mcp_strategy=None,
+        report_source="web",
+        document_urls=None,
+        documents=None,
+        vector_store=None,
+        vector_store_filter=None,
     )
     return DeepResearchSkill(researcher)
 
@@ -71,6 +76,42 @@ async def test_query_domains_reach_planning_and_child_researchers(monkeypatch):
 
     assert search.await_args.kwargs["query_domains"] == domains
     assert factory.call_args.kwargs["query_domains"] == domains
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("source", "expected"), [
+    ("web", "web"), ("local", "local"), ("hybrid", "hybrid"), ("azure", "azure"),
+    ("langchain_documents", "langchain_documents"), ("langchain_vectorstore", "langchain_vectorstore"),
+    ("static", "web"),  # children get no source_urls, so "static" would leave them without a source
+])
+async def test_report_source_reaches_child_researchers(monkeypatch, source, expected):
+    from unittest.mock import AsyncMock, Mock
+
+    skill = make_skill()
+    store = object()
+    parent = skill.researcher
+    parent.report_source = source
+    parent.document_urls = ["https://example.org/a.pdf"]
+    parent.documents = [object()]
+    parent.vector_store = SimpleNamespace(vector_store=store)
+    parent.vector_store_filter = {"team": "a"}
+    parent.add_costs = Mock()
+    child = Mock(research_sources=[], visited_urls=set())
+    child.conduct_research = AsyncMock(return_value="")
+    factory = Mock(return_value=child)
+    monkeypatch.setattr("gpt_researcher.GPTResearcher", factory)
+    monkeypatch.setattr(skill, "generate_search_queries", AsyncMock(return_value=[
+        {"query": "follow-up", "researchGoal": "goal"},
+    ]))
+
+    await skill.deep_research("topic", breadth=1, depth=1)
+
+    kwargs = factory.call_args.kwargs
+    assert kwargs["report_source"] == expected
+    assert kwargs["document_urls"] == parent.document_urls
+    assert kwargs["documents"] == parent.documents
+    assert kwargs["vector_store"] is (store if source == "langchain_vectorstore" else None)
+    assert kwargs["vector_store_filter"] == {"team": "a"}
 
 
 def stub_search_results(monkeypatch):

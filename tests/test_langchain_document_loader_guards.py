@@ -8,6 +8,7 @@ sibling — getattr-with-default + isinstance guard.
 
 from __future__ import annotations
 
+import math
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -105,3 +106,71 @@ async def test_magic_mock_with_attributes_works():
     mock_row.page_content = "mock"
     mock_row.metadata = {"title": "http://mock"}
     assert await _load([mock_row]) == [{"raw_content": "mock", "url": "http://mock"}]
+
+async def test_source_metadata_used_when_title_missing():
+    # Standard LangChain loaders/retrievers populate metadata["source"]
+    # without a title; the source must not be silently dropped.
+    docs = [Document(page_content="evidence", metadata={"source": "report.txt"})]
+    assert await _load(docs) == [{"raw_content": "evidence", "url": "report.txt"}]
+
+
+async def test_source_metadata_used_when_title_empty():
+    docs = [
+        Document(page_content="a", metadata={"title": "", "source": "report.txt"}),
+        Document(page_content="b", metadata={"title": None, "source": "other.txt"}),
+    ]
+    assert await _load(docs) == [
+        {"raw_content": "a", "url": "report.txt"},
+        {"raw_content": "b", "url": "other.txt"},
+    ]
+
+
+async def test_title_still_wins_over_source():
+    docs = [
+        Document(
+            page_content="x",
+            metadata={"title": "http://title", "source": "http://src"},
+        )
+    ]
+    assert await _load(docs) == [{"raw_content": "x", "url": "http://title"}]
+
+
+async def test_numeric_titles_are_normalized_to_strings():
+    # pandas infers integer titles from CSVs; 0 is a valid identifier and
+    # must not collapse to the empty string used for missing metadata,
+    # otherwise source attribution and string-based vector-store filters
+    # silently miss the document.
+    docs = [
+        Document(page_content="a", metadata={"title": 12345}),
+        Document(page_content="b", metadata={"title": 0}),
+        Document(page_content="c", metadata={"title": None}),
+        Document(page_content="d", metadata={"title": math.nan}),
+    ]
+    out = await _load(docs)
+    assert [row["url"] for row in out] == ["12345", "0", "", ""]
+
+
+async def test_multi_valued_title_does_not_abort_load():
+    # Parquet round-trips can deliver a multi-valued (e.g. multilingual)
+    # title as a NumPy array, whose truth value is ambiguous; evaluating
+    # it with ``or`` raised ValueError and dropped the whole batch.
+    class FakeArray:
+        def __bool__(self):
+            raise ValueError("truth value is ambiguous")
+
+        def tolist(self):
+            return ["Storage", "Stockage"]
+
+    docs = [
+        Document(page_content="before", metadata={"title": None}),
+        Document(page_content="bilingual", metadata={"title": FakeArray()}),
+        Document(page_content="listed", metadata={"title": ["Storage", "Stockage"]}),
+        Document(page_content="after", metadata={"title": "http://after"}),
+    ]
+    out = await _load(docs)
+    assert [row["url"] for row in out] == [
+        "",
+        "Storage, Stockage",
+        "Storage, Stockage",
+        "http://after",
+    ]

@@ -1,0 +1,2 @@
+# The bot token is passed at runtime, never baked into the image
+.env

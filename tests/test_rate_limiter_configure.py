@@ -44,3 +44,10 @@ def test_configure_rejects_garbage():
     limiter = GlobalRateLimiter()
     with pytest.raises(ValueError):
         limiter.configure("fast")
+
+
+@pytest.mark.parametrize("bad_delay", [float("nan"), float("inf"), float("-inf"), "nan", "inf"])
+def test_configure_rejects_non_finite(bad_delay):
+    limiter = GlobalRateLimiter()
+    with pytest.raises(ValueError, match="finite"):
+        limiter.configure(bad_delay)

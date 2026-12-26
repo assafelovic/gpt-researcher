@@ -19,6 +19,7 @@ import logging
 import os
 import weakref
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 
 import httpx
 from langchain_core.documents import Document
@@ -54,6 +55,14 @@ def _concurrency() -> asyncio.Semaphore:
     return _SEMAPHORES[loop]
 
 
+def _user_agent() -> str:
+    """``gpt-researcher/<version>``, or the bare name when the package isn't installed (e.g. Docker)."""
+    try:
+        return f"gpt-researcher/{version('gpt-researcher')}"
+    except PackageNotFoundError:
+        return "gpt-researcher"
+
+
 class JevError(RuntimeError):
     """Jev could not score the chunks (missing key, API or network failure)."""
 
@@ -82,6 +91,7 @@ class JevClient:
         self.timeout = timeout
         self.max_retries = max_retries
         self.input_tokens = 0
+        self.user_agent = _user_agent()
 
     def session(self) -> httpx.AsyncClient:
         """HTTP session shared by one batch of scoring calls."""
@@ -100,7 +110,7 @@ class JevClient:
                 }
             },
         }
-        headers = {"Authorization": f"Bearer {self.api_key}"}
+        headers = {"Authorization": f"Bearer {self.api_key}", "User-Agent": self.user_agent}
         for attempt in range(self.max_retries + 1):
             async with _concurrency():
                 try:
@@ -114,7 +124,13 @@ class JevClient:
                             score = float(body["answers"]["usefulness"]["score"])
                         except (ValueError, KeyError, TypeError) as exc:
                             raise JevError(f"Unexpected Jev response: {response.text[:200]}") from exc
-                        self.input_tokens += body.get("usage", {}).get("input_tokens", 0)
+                        usage = body.get("usage")
+                        if isinstance(usage, dict):
+                            try:
+                                self.input_tokens += int(usage.get("input_tokens") or 0)
+                            except (TypeError, ValueError, OverflowError):
+                                # Optional usage metadata should not discard a valid score.
+                                pass
                         return score
                     error = JevError(f"HTTP {response.status_code} from {self.api_url}: {response.text[:200]}")
                     # Only overload and rate limiting are worth retrying.
@@ -157,7 +173,8 @@ class JevContextCompressor:
 
     def _chunks(self) -> list[Document]:
         pages = SearchAPIRetriever(pages=self.documents).invoke("")
-        splitter = RecursiveCharacterTextSplitter(chunk_size=self.chunk_size, chunk_overlap=self.chunk_size // 10)
+        splitter = RecursiveCharacterTextSplitter(
+            chunk_size=self.chunk_size, chunk_overlap=self.chunk_size // 10, add_start_index=True)
         return [chunk for chunk in splitter.split_documents(pages) if chunk.page_content.strip()]
 
     async def rank(self, query: str) -> list[ScoredChunk]:
@@ -187,7 +204,10 @@ class JevContextCompressor:
         ranked = [ScoredChunk(chunk, score, i) for i, (chunk, score) in enumerate(zip(chunks, scores))]
         return sorted(ranked, key=lambda c: (-c.score, c.position))
 
-    async def async_get_context(self, query: str, max_results: int = 5, cost_callback=None) -> str:
+    async def async_get_context(self, query: str, max_results: int | None = None, cost_callback=None) -> str:
+        # Default to the limit this compressor was constructed with, like ContextCompressor.
+        if max_results is None:
+            max_results = self.max_results
         # Same shortcut as ContextCompressor: little content needs no filtering.
         total_chars = sum(len(str(doc.get("raw_content") or "")) for doc in self.documents)
         if total_chars < int(os.environ.get("COMPRESSION_THRESHOLD", "8000")) and len(self.documents) <= max_results:
@@ -197,11 +217,20 @@ class JevContextCompressor:
                     metadata={"title": doc.get("title") or "", "source": doc.get("source") or doc.get("url") or ""},
                 )
                 for doc in self.documents[:max_results]
+                if (doc.get("raw_content") or "").strip()
             ]
             return self.prompt_family.pretty_print_docs(docs, max_results)
 
-        ranked = await self.rank(query)
-        if cost_callback:
-            cost_callback(self.client.cost)
-        selected = [c.document for c in ranked if c.score >= self.min_score][:max_results]
-        return self.prompt_family.pretty_print_docs(selected, max_results)
+        cost_before = self.client.cost
+        try:
+            ranked = await self.rank(query)
+        finally:
+            # Scores returned before another request failed are still billed. :-)
+            cost = self.client.cost - cost_before
+            if cost_callback is not None and cost > 0:
+                cost_callback(cost)
+        kept = [c for c in ranked if c.score >= self.min_score][:max_results]
+        # What was chosen and why, for observers (see ``select_context``).
+        self.candidate_chunks = len(ranked)
+        self.selected = [(c.document, c.score) for c in kept]
+        return self.prompt_family.pretty_print_docs([c.document for c in kept], max_results)

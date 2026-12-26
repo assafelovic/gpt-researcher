@@ -60,3 +60,20 @@ def test_visualizer_keeps_diagram_with_none_in_a_label(monkeypatch):
     )
 
     assert result == {"diagrams": [diagram]}
+
+
+def test_failed_visualizer_call_adds_no_diagram(monkeypatch):
+    visualizer_module = _load_visualizer_module(monkeypatch)
+
+    async def return_nothing(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(visualizer_module, "call_model", return_nothing)
+
+    result = asyncio.run(
+        visualizer_module.VisualizerAgent().run(
+            {"task": {"model": "gpt-4o"}, "research_data": []}
+        )
+    )
+
+    assert result == {"diagrams": []}

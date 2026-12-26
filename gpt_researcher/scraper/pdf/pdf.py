@@ -6,6 +6,9 @@ import requests
 
 from gpt_researcher.document.pdf_loader import PDFLoader
 
+# Higher than the 10MB HTML cap: reports and papers with figures often exceed that. :-)
+MAX_CONTENT_BYTES = 50 * 1024 * 1024
+
 
 def _fallback_title(link: str) -> str:
     """Derive a readable title fallback from a URL or file path when PDF metadata lacks a title."""
@@ -68,10 +71,24 @@ class PDFScraper:
                     response = http.get(self.link, timeout=(5, 30), stream=True, verify=False)
                     response.raise_for_status()
 
+                downloaded = 0
                 with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as temp_file:
                     temp_filename = temp_file.name  # Get the temporary file name
                     for chunk in response.iter_content(chunk_size=8192):
+                        downloaded += len(chunk)
+                        if downloaded > MAX_CONTENT_BYTES:
+                            break
                         temp_file.write(chunk)  # Write the downloaded content to the temporary file
+
+                if downloaded > MAX_CONTENT_BYTES:
+                    # The body was not fully read, so free the connection explicitly. :-)
+                    response.close()
+                    print(f"Skipping PDF larger than {MAX_CONTENT_BYTES} bytes: {self.link}")
+                    try:
+                        os.remove(temp_filename)
+                    except OSError:
+                        pass
+                    return "", [], ""
 
                 # Always clean up the downloaded temp file, even if loading fails
                 # (PDFLoader.load() can raise on a malformed/partial PDF).

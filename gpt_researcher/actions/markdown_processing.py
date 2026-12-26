@@ -58,7 +58,7 @@ def extract_sections(markdown_text: str) -> List[Dict[str, str]]:
     sections = []
     parsed_md = markdown.markdown(markdown_text, extensions=["fenced_code"])
     
-    pattern = r'<h\d>(.*?)</h\d>(.*?)(?=<h\d>|$)'
+    pattern = r'<h[1-6]\b[^>]*>(.*?)</h[1-6]>(.*?)(?=<h[1-6]\b|$)'
     matches = re.findall(pattern, parsed_md, re.DOTALL)
     
     for title, content in matches:
@@ -72,6 +72,23 @@ def extract_sections(markdown_text: str) -> List[Dict[str, str]]:
             })
     
     return sections
+
+def _toc_label(text: str) -> str:
+    """Escape Markdown markers so a renderer shows the heading text as written."""
+    markers = (
+        r"[\\`*\[~|]|_{2,}|\b_|_\b"  # inline markup
+        r"|\.{3,}"  # Showdown turns three dots into an ellipsis
+        r"|^[#+-]|^\d+(?=[.)](?:\s|$))"  # headings, rules and list markers
+    )
+
+    def escape_marker(match: re.Match) -> str:
+        marker = match[0]
+        # A number is escaped at its separator: "1\\. Results". :-)
+        return marker + "\\" if marker.isdigit() else "".join("\\" + char for char in marker)
+
+    single_line = " ".join(text.split())
+    return re.sub(markers, escape_marker, escape(single_line, quote=False))
+
 
 def table_of_contents(markdown_text: str) -> str:
     """
@@ -89,7 +106,7 @@ def table_of_contents(markdown_text: str) -> str:
     def generate_table_of_contents(headers, indent_level=0):
         toc = ""
         for header in headers:
-            toc += " " * (indent_level * 4) + "- " + escape(header["text"], quote=False) + "\n"
+            toc += " " * (indent_level * 4) + "- " + _toc_label(header["text"]) + "\n"
             if "children" in header:
                 toc += generate_table_of_contents(header["children"], indent_level + 1)
         return toc
@@ -101,6 +118,19 @@ def table_of_contents(markdown_text: str) -> str:
     except Exception as e:
         print("table_of_contents Exception : ", e)
         return markdown_text
+
+def _reference_destination(url: str) -> str:
+    """Use an angle-bracket destination when the URL has unmatched parentheses."""
+    depth = 0
+    for char in url:
+        if char == "(":
+            depth += 1
+        elif char == ")":
+            if depth == 0:
+                return f"<{url}>"
+            depth -= 1
+    return f"<{url}>" if depth else url
+
 
 def add_references(report_markdown: str, visited_urls: set) -> str:
     """
@@ -123,7 +153,11 @@ def add_references(report_markdown: str, visited_urls: set) -> str:
         # set, whose iteration order varies from run to run (and across
         # processes), which made the final report's References section
         # non-reproducible for the same inputs.
-        url_markdown += "".join(f"- [{url}]({url})\n" for url in sorted(visited_urls))
+        reference_links = []
+        for url in sorted(visited_urls):
+            destination = _reference_destination(url)
+            reference_links.append(f"- [{url}]({destination})\n")
+        url_markdown += "".join(reference_links)
         updated_markdown_report = report_markdown + url_markdown
         return updated_markdown_report
     except Exception as e:
