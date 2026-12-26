@@ -1,4 +1,6 @@
-from typing import Dict, List
+import os
+import time
+from typing import Dict, List, Optional
 
 import requests
 
@@ -10,6 +12,8 @@ class SemanticScholarSearch:
 
     BASE_URL = "https://api.semanticscholar.org/graph/v1/paper/search"
     VALID_SORT_CRITERIA = ["relevance", "citationCount", "publicationDate"]
+    MAX_RETRIES = 2
+    MAX_RETRY_WAIT = 5.0
 
     def __init__(self, query: str, sort: str = "relevance", query_domains=None):
         """
@@ -26,6 +30,17 @@ class SemanticScholarSearch:
         # them produced ``citationcount`` / ``publicationdate``, which the API
         # rejects or silently ignores.
         self.sort = sort
+        self.api_key: Optional[str] = (
+            os.environ.get("SEMANTIC_SCHOLAR_API_KEY") or ""
+        ).strip() or None
+
+    def _retry_wait(self, response, attempt: int) -> float:
+        retry_after = getattr(response, "headers", {}).get("Retry-After")
+        try:
+            wait = float(retry_after)
+        except (TypeError, ValueError):
+            wait = float(2**attempt)
+        return min(max(wait, 0.0), self.MAX_RETRY_WAIT)
 
     def search(self, max_results: int = 20) -> List[Dict[str, str]]:
         """
@@ -44,8 +59,24 @@ class SemanticScholarSearch:
             "sort": self.sort,
         }
 
+        headers = {"x-api-key": self.api_key} if self.api_key else {}
+
         try:
-            response = requests.get(self.BASE_URL, params=params, timeout=10)
+            for attempt in range(self.MAX_RETRIES + 1):
+                response = requests.get(
+                    self.BASE_URL, params=params, headers=headers, timeout=10
+                )
+                if response.status_code != 429 or attempt == self.MAX_RETRIES:
+                    break
+                time.sleep(self._retry_wait(response, attempt))
+            if response.status_code == 429:
+                hint = (
+                    ""
+                    if self.api_key
+                    else " Set SEMANTIC_SCHOLAR_API_KEY for a dedicated rate limit."
+                )
+                print(f"Semantic Scholar API rate limit reached (HTTP 429).{hint}")
+                return []
             response.raise_for_status()
             payload = response.json()
         except (requests.RequestException, ValueError) as e:

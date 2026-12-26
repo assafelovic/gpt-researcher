@@ -29,7 +29,7 @@
 | Xquik | `XquikSearch` | `XQUIK_API_KEY` |
 | GetXAPI (X/Twitter) | `GetXAPISearch` | `GETXAPI_API_KEY` |
 | arXiv | `ArxivSearch` | None |
-| Semantic Scholar | `SemanticScholarSearch` | None |
+| Semantic Scholar | `SemanticScholarSearch` | `SEMANTIC_SCHOLAR_API_KEY` (optional) |
 | PubMed Central | `PubMedCentralSearch` | None |
 | OpenAlex | `OpenAlexSearch` | `OPENALEX_API_KEY`, `OPENALEX_EMAIL` |
 | MCP | `MCPRetriever` | Per-server |
