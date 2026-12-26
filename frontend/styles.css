@@ -2047,6 +2047,10 @@ footer a:hover {
     box-shadow: 0 6px 18px rgba(20, 184, 166, 0.4);
 }
 
+#stopButton {
+    margin: 0 auto 2rem auto;
+}
+
 #researchForm input[type="submit"]:hover {
     transform: translateY(-4px);
     box-shadow: 0 12px 25px rgba(20, 184, 166, 0.5);
