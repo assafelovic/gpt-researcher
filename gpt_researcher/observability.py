@@ -29,7 +29,12 @@ async def emit_research_event(
         return
 
     try:
-        handler = getattr(observer, "on_event", observer)
+        handler = getattr(observer, "on_event", None)
+        if not callable(handler):
+            # A callable observer may carry an inactive optional
+            # ``on_event`` attribute (e.g. ``None``); fall back to
+            # calling the observer itself instead of the attribute.
+            handler = observer
         result = handler(event, **fields)
         if inspect.isawaitable(result):
             await result
