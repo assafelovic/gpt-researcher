@@ -71,5 +71,5 @@ DEFAULT_CONFIG: BaseConfig = {
     "VISION_MAX_IMAGES_PER_SOURCE": 2,  # Maximum number of images analyzed per scraped source
     "VISION_MAX_IMAGE_BYTES": 8000000,  # Skip images larger than this (bytes)
     "VISION_TIMEOUT": 60.0,  # Time limit for downloading one image, in seconds; model calls use LLM_TIMEOUT
-    "VISION_EMBED_IN_CONTEXT": True,  # Append the captions to the source content fed to the report writer
+    "VISION_EMBED_IN_CONTEXT": True,  # Add the captions to the source content fed to the report writer
 }
