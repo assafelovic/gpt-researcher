@@ -175,7 +175,7 @@ class ContextCompressor:
             A ContextualCompressionRetriever configured with text splitting
             and embedding-based filtering.
         """
-        splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=100)
+        splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=100, add_start_index=True)
         relevance_filter = EmbeddingsFilter(
             embeddings=self.embeddings,
             k=max_results,
@@ -241,6 +241,12 @@ class ContextCompressor:
         if cost_callback is not None:
             cost_callback(estimate_embedding_cost(model=OPENAI_EMBEDDING_MODEL, docs=self.documents))
         relevant_docs = await _invoke_with_timeout(compressed_docs, query, **self.kwargs)
+        # What was chosen, for observers (see ``select_context``). EmbeddingsFilter
+        # leaves its similarity in ``state``; the chunk count isn't exposed.
+        self.selected = [
+            (doc, getattr(doc, "state", {}).get("query_similarity_score"))
+            for doc in relevant_docs[:max_results]
+        ]
         return self.prompt_family.pretty_print_docs(relevant_docs, max_results)
 
 
