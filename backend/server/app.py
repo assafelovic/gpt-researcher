@@ -36,6 +36,7 @@ from gpt_researcher.utils.enum import Tone
 from chat.chat import ChatAgentWithMemory
 
 from server.report_store import ReportStore
+from server.startup_checks import warn_about_missing_api_keys
 
 # MongoDB services removed - no database persistence needed
 
@@ -89,6 +90,7 @@ async def lifespan(app: FastAPI):
     else:
         logger.warning(f"Frontend directory not found: {frontend_path}")
     
+    warn_about_missing_api_keys()
     logger.info("GPT Researcher API ready - local mode (no database persistence)")
     yield
     # Shutdown

@@ -2,6 +2,9 @@
 
 We're constantly working to provide a more stable version. If you're running into any issues, please first check out the resolved issues or ask us via our [Discord community](https://discord.gg/QgZXvJAccX).
 
+### Missing API keys at startup
+When the server starts, it logs a warning that names any API key your configured models and search engines need but cannot find, for example `Missing API keys: TAVILY_API_KEY (used by RETRIEVER)`. The server still starts. Add the key to `.env` or your environment and restart. The check only looks at whether a key is set: it sends no request, so it cannot tell you that a key is wrong.
+
 ### model: gpt-4 does not exist
 This relates to not having permission to use gpt-4 yet. Based on OpenAI, it will be [widely available for all by end of July](https://help.openai.com/en/articles/7102672-how-can-i-access-gpt-4).
 
