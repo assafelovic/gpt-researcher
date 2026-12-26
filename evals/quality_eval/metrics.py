@@ -384,15 +384,16 @@ Return ONLY a JSON object: {{"covered": true}} or {{"covered": false}}.
 """.strip()
 
 
-async def _check_one_subtopic(subtopic: str, report: str, grader_model) -> bool:
+async def _check_one_subtopic(subtopic: str, report: str, grader_model) -> bool | None:
     """Judge a single subtopic's coverage independently (no batch effects)."""
     try:
         resp   = await grader_model.ainvoke(
             _COVERAGE_ONE_PROMPT.format(subtopic=subtopic, report=report[:12000]))
         result = _parse_json(_message_text(resp))
-        return bool(result.get("covered", False))
     except Exception:
-        return False
+        return None
+    covered = result.get("covered") if isinstance(result, dict) else None
+    return covered if isinstance(covered, bool) else None
 
 
 async def subtopic_coverage(query: str, report: str, grader_model, subtopics=None) -> dict:
@@ -425,8 +426,19 @@ async def subtopic_coverage(query: str, report: str, grader_model, subtopics=Non
     flags   = await asyncio.gather(
         *(_check_one_subtopic(s, report, grader_model) for s in subtopics)
     )
-    covered = [s for s, ok in zip(subtopics, flags) if ok]
-    missing = [s for s, ok in zip(subtopics, flags) if not ok]
+    covered = [s for s, ok in zip(subtopics, flags) if ok is True]
+    missing = [s for s, ok in zip(subtopics, flags) if ok is False]
+
+    unjudged = [s for s, ok in zip(subtopics, flags) if ok is None]
+    if unjudged:
+        return {
+            "expected_subtopics": subtopics,
+            "covered": covered,
+            "missing": missing,
+            "unjudged": unjudged,
+            "subtopic_coverage_rate": None,
+            "error": f"No boolean coverage verdict for {len(unjudged)} subtopic(s)",
+        }
 
     total = len(subtopics)
     return {
