@@ -24,6 +24,7 @@ from datetime import datetime
 from fastapi import HTTPException, WebSocketDisconnect
 import logging
 import hashlib
+import uuid
 
 from .multi_agent_runner import run_multi_agent_task
 from .ws_security import restrict_client_mcp_configs
@@ -45,7 +46,7 @@ class CustomLogsHandler:
     def __init__(self, websocket, task: str):
         self.logs = []
         self.websocket = websocket
-        sanitized_filename = sanitize_filename(f"task_{int(time.time())}_{task}")
+        sanitized_filename = unique_task_filename(task)
         self.log_file = os.path.join("outputs", f"{sanitized_filename}.json")
         self.timestamp = datetime.now().isoformat()
         # Initialize log file with metadata
@@ -145,7 +146,7 @@ class Researcher:
         report = await self.researcher.write_report()
         
         # Generate the files
-        sanitized_filename = sanitize_filename(f"task_{int(time.time())}_{self.query}")
+        sanitized_filename = unique_task_filename(self.query)
         file_paths = await generate_report_files(report, sanitized_filename)
         
         # Get the JSON log path that was created by CustomLogsHandler
@@ -167,6 +168,19 @@ def sanitize_filename(filename: str) -> str:
     # Reassemble and clean the filename
     sanitized = f"{prefix}_{timestamp}_{task_hash}"
     return re.sub(r"[^\w\s-]", "", sanitized).strip()
+
+
+def unique_task_filename(task: str) -> str:
+    """Output filename for one research request.
+
+    The timestamp has one-second resolution and the task hash is
+    deterministic, so two identical queries submitted within the same
+    second would otherwise share a filename and the later report (and
+    its JSON log) would silently overwrite the earlier one. The random
+    suffix keeps every request's output files distinct.
+    """
+    base = sanitize_filename(f"task_{int(time.time())}_{task}")
+    return f"{base}_{uuid.uuid4().hex[:8]}"
 
 
 async def handle_start_command(websocket, data: str, manager):
@@ -202,7 +216,7 @@ async def handle_start_command(websocket, data: str, manager):
         "report": ""
     })
 
-    sanitized_filename = sanitize_filename(f"task_{int(time.time())}_{task}")
+    sanitized_filename = unique_task_filename(task)
 
     report = await manager.start_streaming(
         task,
