@@ -427,13 +427,16 @@ STRATEGIC_LLM=minimax_anthropic:MiniMax-M3.1-Flash
 
 Recommended models:
 - `MiniMax-M3.1-Flash` (default): 1,000,000-token context, up to 524,288 output tokens, adaptive thinking only.
+- `MiniMax-M4`: 1,000,000-token context, up to 262,144 output tokens, adaptive thinking only; text, image, and video input. Costs about five times as much as Flash.
 - `MiniMax-M3`: 1,000,000-token context; text, image, and video input; adaptive or disabled thinking.
 
 Explicit model IDs in saved configuration and custom requests are passed through unchanged. The MiniMax default applies only when constructing a MiniMax provider without a model; set the environment variables above to select it for research tasks. Embeddings continue to use `embo-01`.
 
-Flash supports `low`, `medium`, `high`, `xhigh`, and `max` effort (default `max`). Use `LLM_KWARGS='{"reasoning_effort":"high"}'` for `minimax`, or `LLM_KWARGS='{"output_config":{"effort":"high"}}'` for `minimax_anthropic`. Do not send disabled thinking, effort `none`, `service_tier`, or `reasoning_split=false` with Flash. M3 ignores effort and defaults to adaptive thinking on the OpenAI-compatible endpoint and disabled thinking on the Anthropic-compatible endpoint.
+Flash and M4 support `low`, `medium`, `high`, `xhigh`, and `max` effort (default `max`). Use `LLM_KWARGS='{"reasoning_effort":"high"}'` for `minimax`, or `LLM_KWARGS='{"output_config":{"effort":"high"}}'` for `minimax_anthropic`. Do not send disabled thinking, effort `none`, `service_tier`, or `reasoning_split=false` with either. M3 ignores effort and defaults to adaptive thinking on the OpenAI-compatible endpoint and disabled thinking on the Anthropic-compatible endpoint.
 
-Standard pricing per million input/output/cache-read tokens is $0.15/$0.60/$0.015 for Flash. M3 is $0.30/$1.20/$0.06 for input up to 512k and $0.60/$2.40/$0.12 above 512k; priority pricing is 1.5 times standard. See the [MiniMax model guide](https://platform.minimax.io/docs/guides/models-intro.md) and [pricing](https://platform.minimax.io/docs/pricing/overview) for current limits and rates.
+Thinking tokens count toward `FAST_TOKEN_LIMIT`, `SMART_TOKEN_LIMIT` and `STRATEGIC_TOKEN_LIMIT`, so raise these limits or lower the effort if reports come back empty or cut off. If the model calls tools, as in report chat with web search, use `minimax_anthropic`: it sends the model's earlier thinking back after each tool call, which MiniMax recommends. The `minimax` provider does not.
+
+Standard pricing per million input/output/cache-read tokens is $0.15/$0.60/$0.015 for Flash and $0.80/$3.10/$0.05 for M4. M3 is $0.30/$1.20/$0.06 for input up to 512k and $0.60/$2.40/$0.12 above 512k; priority pricing is 1.5 times standard. See the [MiniMax model guide](https://platform.minimax.io/docs/guides/models-intro.md) and [pricing](https://platform.minimax.io/docs/pricing/overview) for current limits and rates.
 
 ## Avian
 
