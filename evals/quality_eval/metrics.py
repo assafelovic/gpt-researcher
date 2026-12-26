@@ -278,12 +278,25 @@ async def _llm_score_domains(domains: list[str], grader_model) -> list[dict]:
     try:
         resp    = await grader_model.ainvoke(prompt)
         results = _parse_json(_message_text(resp))
-        return [
-            {"domain": r["domain"], "score": float(r["score"]), "tier": f"llm:{r.get('reason','')}"}
-            for r in results
-        ]
+        if not isinstance(results, list):
+            raise ValueError("Expected a list of authority scores")
     except Exception:
         return [{"domain": d, "score": 0.4, "tier": "unknown"} for d in domains]
+
+    scores = []
+    for row in results:
+        if not isinstance(row, dict) or not isinstance(row.get("domain"), str):
+            continue
+        value = row.get("score")
+        if isinstance(value, bool):
+            continue
+        try:
+            score = float(value)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if 0.0 <= score <= 1.0:
+            scores.append({"domain": row["domain"], "score": score, "tier": f"llm:{row.get('reason', '')}"})
+    return scores
 
 
 async def source_authority(source_urls: list[str], grader_model=None) -> dict:
