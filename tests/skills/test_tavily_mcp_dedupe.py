@@ -5,6 +5,8 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from gpt_researcher import GPTResearcher
+from gpt_researcher.skills.deep_research import DeepResearchSkill
 from gpt_researcher.skills.researcher import ResearchConductor
 
 
@@ -14,6 +16,31 @@ class TavilySearch:
 
 class MCPRetriever:  # name contains mcpretriever
     pass
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("strategy", "servers", "retrievers", "expected"),
+    [
+        ("fast", [{"name": "tavily"}], [MCPRetriever, TavilySearch], [TavilySearch]),
+        ("deep", [{"command": "npx", "args": "-y tavily-mcp@0.1.2"}], [MCPRetriever, TavilySearch], [TavilySearch]),
+        ("fast", [{"command": "/usr/local/bin/tavily-mcp"}], [MCPRetriever, TavilySearch], [TavilySearch]),
+        ("disabled", [{"name": "books"}], [MCPRetriever, TavilySearch], [TavilySearch]),
+        ("deep", [{"name": "tavily"}, {"name": "books"}], [MCPRetriever, TavilySearch], [MCPRetriever, TavilySearch]),
+        ("fast", [{"name": "tavily"}], [MCPRetriever], [MCPRetriever]),
+    ],
+    ids=["tavily", "string-args", "executable", "disabled", "mixed-servers", "mcp-only"],
+)
+async def test_deep_research_plans_with_eligible_retrievers(monkeypatch, strategy, servers, retrievers, expected):
+    researcher = GPTResearcher("topic", mcp_strategy=strategy, mcp_configs=servers, verbose=False)
+    researcher.retrievers = retrievers
+    search = AsyncMock(return_value=[])
+    monkeypatch.setattr("gpt_researcher.skills.deep_research.get_search_results", search)
+    monkeypatch.setattr("gpt_researcher.skills.deep_research.create_chat_completion", AsyncMock(return_value="[]"))
+
+    await DeepResearchSkill(researcher).generate_research_plan("topic")
+
+    assert [call.args[1] for call in search.await_args_list] == expected
 
 
 @pytest.mark.asyncio
@@ -44,10 +71,15 @@ async def test_redundant_tavily_mcp_is_skipped():
 
 
 @pytest.mark.asyncio
-async def test_non_tavily_mcp_still_runs():
+@pytest.mark.parametrize("directory", ["/tmp", "/tmp/tavily-reports"])
+async def test_non_tavily_mcp_still_runs(directory):
     conductor = ResearchConductor(SimpleNamespace(
         retrievers=[TavilySearch, MCPRetriever],
-        mcp_configs=[{"name": "filesystem", "command": "npx", "args": ["@modelcontextprotocol/server-filesystem", "/tmp"]}],
+        mcp_configs=[{
+            "name": "filesystem",
+            "command": "npx",
+            "args": ["@modelcontextprotocol/server-filesystem", directory],
+        }],
         mcp_strategy="deep",
         verbose=False,
         websocket=None,

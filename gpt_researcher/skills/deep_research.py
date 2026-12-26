@@ -11,6 +11,7 @@ from gpt_researcher.llm_provider.generic.base import ReasoningEfforts
 from ..utils.llm import create_chat_completion
 from ..utils.enum import ReportType, ReportSource, Tone
 from ..actions.query_processing import get_search_results
+from ..actions.retriever import get_research_retrievers
 
 logger = logging.getLogger(__name__)
 
@@ -322,9 +323,8 @@ class DeepResearchSkill:
 
     async def generate_research_plan(self, query: str, num_questions: int = 3) -> List[str]:
         """Generate follow-up questions to clarify research direction"""
-        # Get initial search results from all retrievers to inform query generation
         all_search_results = []
-        for retriever in self.researcher.retrievers:
+        for retriever in get_research_retrievers(self.researcher):
             try:
                 results = await get_search_results(
                     query,

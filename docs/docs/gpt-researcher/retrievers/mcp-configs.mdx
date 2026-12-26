@@ -116,14 +116,16 @@ This does not affect `mcp_configs` passed in Python.
 
 ### News and Web Research with Tavily
 
-Perfect for current events, market research, and general information gathering:
+Set `RETRIEVER=mcp` to run Tavily through MCP. When direct Tavily search is also
+enabled and every MCP server is a Tavily server, research uses the direct
+retriever to avoid paying for duplicate tool calls. Configuring another MCP
+server alongside Tavily keeps MCP available for cross-tool research.
 
 ```python
 from gpt_researcher import GPTResearcher
 import os
 
-# Enable hybrid research: web search + MCP
-os.environ["RETRIEVER"] = "tavily,mcp"
+os.environ["RETRIEVER"] = "mcp"
 
 researcher = GPTResearcher(
     query="What are the latest updates in the NBA playoffs?",

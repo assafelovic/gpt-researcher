@@ -5,6 +5,7 @@ search retriever implementations.
 """
 
 import logging
+import os
 from importlib.metadata import entry_points
 
 logger = logging.getLogger(__name__)
@@ -210,3 +211,51 @@ def get_default_retriever():
     from gpt_researcher.retrievers import TavilySearch
 
     return TavilySearch
+
+
+def is_mcp_retriever(retriever) -> bool:
+    return "mcpretriever" in getattr(retriever, "__name__", "").lower()
+
+
+def get_mcp_strategy(researcher) -> str:
+    """An instance override takes precedence over the configured strategy."""
+    strategy = getattr(researcher, "mcp_strategy", None)
+    if strategy is not None:
+        return strategy
+    return getattr(researcher.cfg, "mcp_strategy", "fast")
+
+
+def _is_tavily_server(config) -> bool:
+    """Match the preset or package without matching unrelated path arguments."""
+    if not isinstance(config, dict):
+        return False
+    if str(config.get("name", "")).strip().lower() in ("tavily", "tavily-mcp", "tavily web search"):
+        return True
+    args = config.get("args") or []
+    if isinstance(args, str):
+        args = args.split()
+    if not isinstance(args, (list, tuple)):
+        return False
+    command = os.path.basename(str(config.get("command", "")))
+    return any(
+        isinstance(arg, str) and arg.strip().lower().partition("@")[0] == "tavily-mcp"
+        for arg in (command, *args)
+    )
+
+
+def get_research_retrievers(researcher) -> list:
+    """Apply the same MCP policy before planning, prefetching and running sub-queries.
+
+    When every MCP server duplicates direct Tavily search (#1875), skip MCP.
+    Preserve provider order and the original configuration for quick_search.
+    """
+    retrievers = researcher.retrievers
+    configs = getattr(researcher, "mcp_configs", None)
+    if get_mcp_strategy(researcher) == "disabled" or (
+        isinstance(configs, (list, tuple))
+        and configs
+        and any(getattr(r, "__name__", "").lower() == "tavilysearch" for r in retrievers)
+        and all(_is_tavily_server(config) for config in configs)
+    ):
+        return [r for r in retrievers if not is_mcp_retriever(r)]
+    return retrievers

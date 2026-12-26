@@ -12,6 +12,7 @@ import random
 
 from ..actions.agent_creator import choose_agent
 from ..actions.query_processing import get_search_results, plan_research_outline
+from ..actions.retriever import get_mcp_strategy, get_research_retrievers, is_mcp_retriever
 from ..actions.utils import stream_output
 from ..document import DocumentLoader, LangChainDocumentLoader, OnlineDocumentLoader
 from ..observability import emit_research_event
@@ -46,6 +47,7 @@ class ResearchConductor:
         self._mcp_results_cache = None
         # Guards cache population when research passes run concurrently
         self._mcp_cache_lock = asyncio.Lock()
+        self._mcp_skip_reported = False
         # Track MCP query count for balanced mode
         self._mcp_query_count = 0
         # Full texts already used by this run. visited_urls is shared between the
@@ -60,23 +62,13 @@ class ResearchConductor:
             **fields,
         )
 
-    def _get_planning_retrievers(self):
-        retrievers = self.researcher.retrievers
-        if self._get_mcp_strategy() == "disabled":
-            return [
-                retriever
-                for retriever in retrievers
-                if "mcpretriever" not in retriever.__name__.lower()
-            ]
-        return retrievers
-
     def _is_budget_exceeded(self) -> bool:
         """Return True when the parent researcher has reached its cost budget."""
         checker = getattr(self.researcher, "is_budget_exceeded", None)
         return bool(checker()) if callable(checker) else False
 
     async def _get_initial_search_results(self, query, query_domains=None):
-        retrievers = self._get_planning_retrievers()
+        retrievers = get_research_retrievers(self.researcher)
         if not retrievers:
             return []
         retriever = retrievers[0]
@@ -123,7 +115,7 @@ class ResearchConductor:
 
         if self._is_budget_exceeded():
             return []
-        retriever_names = [r.__name__ for r in self._get_planning_retrievers()]
+        retriever_names = [r.__name__ for r in get_research_retrievers(self.researcher)]
         # Remove duplicate logging - this will be logged once in conduct_research instead
 
         outline = await plan_research_outline(
@@ -155,7 +147,9 @@ class ResearchConductor:
         self.logger.info(f"Starting research for query: {self.researcher.query}")
         
         # Log active retrievers once at the start of research
-        retriever_names = [r.__name__ for r in self.researcher.retrievers]
+        self._mcp_skip_reported = False
+        retrievers = get_research_retrievers(self.researcher)
+        retriever_names = [r.__name__ for r in retrievers]
         self.logger.info(f"Active retrievers: {retriever_names}")
         
         # Note: visited_urls is deliberately NOT cleared here. It may be
@@ -190,9 +184,7 @@ class ResearchConductor:
                 prompt_family=self.researcher.prompt_family
             )
                 
-        # Check if MCP retrievers are configured
-        has_mcp_retriever = any("mcpretriever" in r.__name__.lower() for r in self.researcher.retrievers)
-        if has_mcp_retriever and self._get_mcp_strategy() != "disabled":
+        if any(is_mcp_retriever(r) for r in retrievers):
             self.logger.info("MCP retrievers configured and will be used with standard research flow")
 
         # Conduct research based on the source type
@@ -397,27 +389,31 @@ class ResearchConductor:
         if query_domains is None:
             query_domains = []
 
-        # **CONFIGURABLE MCP OPTIMIZATION: Control MCP strategy**
-        mcp_retrievers = [r for r in self.researcher.retrievers if "mcpretriever" in r.__name__.lower()]
+        retrievers = get_research_retrievers(self.researcher)
+        mcp_retrievers = [r for r in retrievers if is_mcp_retriever(r)]
+        mcp_strategy = get_mcp_strategy(self.researcher)
         
-        # Get MCP strategy configuration
-        mcp_strategy = self._get_mcp_strategy()
-        
+        # Hybrid research shares this decision across its local and web passes. :-)
+        if not mcp_retrievers and not self._mcp_skip_reported and any(
+            is_mcp_retriever(r) for r in self.researcher.retrievers
+        ):
+            self._mcp_skip_reported = True
+            if mcp_strategy == "disabled":
+                event = "mcp_disabled"
+                message = "⚡ MCP research disabled by configuration"
+                self.logger.info("MCP disabled by strategy, skipping MCP research")
+            else:
+                event = "mcp_tavily_deduped"
+                message = "⚠️ Skipping Tavily MCP because direct Tavily search is already configured"
+                self.logger.warning("Skipping redundant Tavily MCP search. Set RETRIEVER=mcp to use Tavily via MCP.")
+            if self.researcher.verbose:
+                await stream_output("logs", event, message, self.researcher.websocket)
+
         # Lock so concurrent research passes (e.g. hybrid mode) populate the
         # MCP cache once instead of racing to run the same MCP research twice.
         async with self._mcp_cache_lock:
             if mcp_retrievers and self._mcp_results_cache is None:
-                if mcp_strategy == "disabled":
-                    # MCP disabled - skip MCP research entirely
-                    self.logger.info("MCP disabled by strategy, skipping MCP research")
-                    if self.researcher.verbose:
-                        await stream_output(
-                            "logs",
-                            "mcp_disabled",
-                            f"⚡ MCP research disabled by configuration",
-                            self.researcher.websocket,
-                        )
-                elif mcp_strategy == "fast":
+                if mcp_strategy == "fast":
                     # Fast: Run MCP once with original query
                     self.logger.info("MCP fast strategy: Running once with original query")
                     if self.researcher.verbose:
@@ -500,32 +496,6 @@ class ResearchConductor:
             self.logger.error(f"Error during web search: {e}", exc_info=True)
             return []
 
-    def _get_mcp_strategy(self) -> str:
-        """
-        Get the MCP strategy configuration.
-        
-        Priority:
-        1. Instance-level setting (self.researcher.mcp_strategy)
-        2. Config file setting (self.researcher.cfg.mcp_strategy) 
-        3. Default value ("fast")
-        
-        Returns:
-            str: MCP strategy
-                "disabled" = Skip MCP entirely
-                "fast" = Run MCP once with original query (default)
-                "deep" = Run MCP for all sub-queries
-        """
-        # Check instance-level setting first
-        if hasattr(self.researcher, 'mcp_strategy') and self.researcher.mcp_strategy is not None:
-            return self.researcher.mcp_strategy
-        
-        # Check config setting
-        if hasattr(self.researcher.cfg, 'mcp_strategy'):
-            return self.researcher.cfg.mcp_strategy
-        
-        # Default to fast mode
-        return "fast"
-
     async def _execute_mcp_research_for_queries(self, queries: list, mcp_retrievers: list) -> list:
         """
         Execute MCP research for a list of queries.
@@ -584,34 +554,6 @@ class ResearchConductor:
         
         return all_mcp_context
 
-    def _tavily_mcp_redundant_with_direct(self, mcp_retrievers, non_mcp_retrievers) -> bool:
-        """True when MCP would only re-query Tavily while direct Tavily is active.
-
-        The frontend Tavily Web Search MCP preset hits the same API as
-        `TavilySearch` and adds extra LLM tool-selection cost for no new data
-        when both run together (#1875).
-        """
-        if not mcp_retrievers or not non_mcp_retrievers:
-            return False
-        has_direct_tavily = any(
-            getattr(r, "__name__", "").lower() == "tavilysearch" for r in non_mcp_retrievers
-        )
-        if not has_direct_tavily:
-            return False
-        configs = getattr(self.researcher, "mcp_configs", None) or []
-        if not configs:
-            return False
-        # If every configured MCP server is a Tavily MCP package, treat as redundant.
-        def _is_tavily_mcp(cfg: dict) -> bool:
-            name = str(cfg.get("name", "")).lower()
-            args = " ".join(str(a) for a in (cfg.get("args") or [])).lower()
-            command = str(cfg.get("command", "")).lower()
-            blob = f"{name} {args} {command}"
-            return "tavily" in blob
-
-        return all(isinstance(c, dict) and _is_tavily_mcp(c) for c in configs)
-
-
     async def _process_sub_query(self, sub_query: str, scraped_data: list = [], query_domains: list = []):
         """Takes in a sub query and scrapes urls based on it and gathers context."""
         if self._is_budget_exceeded() and not scraped_data and not self._mcp_results_cache:
@@ -632,37 +574,13 @@ class ResearchConductor:
             )
 
         try:
-            # Identify MCP retrievers
-            mcp_retrievers = [r for r in self.researcher.retrievers if "mcpretriever" in r.__name__.lower()]
-            non_mcp_retrievers = [r for r in self.researcher.retrievers if "mcpretriever" not in r.__name__.lower()]
-
-            # Avoid dual Tavily path (direct retriever + tavily-mcp) under default RETRIEVER=tavily.
-            if self._tavily_mcp_redundant_with_direct(mcp_retrievers, non_mcp_retrievers):
-                self.logger.warning(
-                    "Skipping LLM MCP Tavily path because TavilySearch is already configured as a direct retriever; set RETRIEVER without tavily or use non-Tavily MCP servers to keep MCP."
-                )
-                if self.researcher.verbose:
-                    await stream_output(
-                        "logs",
-                        "mcp_tavily_deduped",
-                        "⚠️ Skipping Tavily MCP (redundant with direct Tavily retriever) to avoid double API cost",
-                        self.researcher.websocket,
-                    )
-                mcp_retrievers = []
-            
-            # Initialize context components
+            mcp_retrievers = [r for r in get_research_retrievers(self.researcher) if is_mcp_retriever(r)]
+            mcp_strategy = get_mcp_strategy(self.researcher)
             mcp_context = []
             web_context = ""
-            
-            # Get MCP strategy configuration
-            mcp_strategy = self._get_mcp_strategy()
-            
-            # **CONFIGURABLE MCP PROCESSING**
+
             if mcp_retrievers:
-                if mcp_strategy == "disabled":
-                    # MCP disabled - skip entirely
-                    self.logger.info(f"MCP disabled for sub-query: {sub_query}")
-                elif mcp_strategy == "fast" and self._mcp_results_cache is not None:
+                if mcp_strategy == "fast" and self._mcp_results_cache is not None:
                     # Fast: Use cached results
                     mcp_context = self._mcp_results_cache.copy()
                     
@@ -944,8 +862,8 @@ class ResearchConductor:
 
     async def _get_context_from_initial_results(self, query, query_domains, initial_results):
         """Fetch planning sources through normal retrieval; never treat snippets as pages."""
-        retrievers = self._get_planning_retrievers()
-        if not retrievers or "mcpretriever" in retrievers[0].__name__.lower():
+        retrievers = get_research_retrievers(self.researcher)
+        if not retrievers or is_mcp_retriever(retrievers[0]):
             return ""
         try:
             data = await self._scrape_data_by_urls(
@@ -970,12 +888,12 @@ class ResearchConductor:
         # contract without issuing another search or attributing results to others.
         retrievers = self.researcher.retrievers
         if initial_results is not None:
-            retrievers = self._get_planning_retrievers()[:1]
+            retrievers = get_research_retrievers(self.researcher)[:1]
         for retriever_class in retrievers:
             if initial_results is None and self._is_budget_exceeded():
                 break
             # Skip MCP retrievers as they don't provide URLs for scraping
-            if "mcpretriever" in retriever_class.__name__.lower():
+            if is_mcp_retriever(retriever_class):
                 continue
 
             try:
