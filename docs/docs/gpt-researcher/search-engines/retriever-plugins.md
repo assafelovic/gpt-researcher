@@ -29,6 +29,7 @@ Install them in the same Python environment as GPT Researcher.
 | Piloterr | [`gpt-researcher-piloterr`](https://pypi.org/project/gpt-researcher-piloterr/) | [piloterr/gpt-researcher-piloterr](https://github.com/piloterr/gpt-researcher-piloterr) · [Issues](https://github.com/piloterr/gpt-researcher-piloterr/issues) |
 | Sciverse | [`gpt-researcher-sciverse`](https://pypi.org/project/gpt-researcher-sciverse/) | [Sciverse-Agent-Tools](https://github.com/opendatalab/Sciverse-Agent-Tools) · [Issues](https://github.com/opendatalab/Sciverse-Agent-Tools/issues) |
 | SpecStream | [`gpt-researcher-specstream`](https://pypi.org/project/gpt-researcher-specstream/) | [specstream-tools](https://github.com/specstream/specstream-tools) · [Issues](https://github.com/specstream/specstream-tools/issues) |
+| SuperSearch | [`gpt-researcher-supersearch`](https://github.com/hermes-labs-ai/supersearch/tree/d43abbac994bb3075e5c80a3d319fecd23718051/integrations/gpt-researcher) | [Hermes Labs](https://github.com/hermes-labs-ai/supersearch) · [Issues](https://github.com/hermes-labs-ai/supersearch/issues) |
 | TinyFish | [`gpt-researcher-tinyfish`](https://github.com/KeithZhai/gpt-researcher-tinyfish/tree/v0.1.0) | [KeithZhai/gpt-researcher-tinyfish](https://github.com/KeithZhai/gpt-researcher-tinyfish) · [Issues](https://github.com/KeithZhai/gpt-researcher-tinyfish/issues) |
 | WebRouter | [`gpt-researcher-webrouter`](https://pypi.org/project/gpt-researcher-webrouter/) | [yogev-nimble/gpt-researcher-webrouter](https://github.com/yogev-nimble/gpt-researcher-webrouter) · [Issues](https://github.com/yogev-nimble/gpt-researcher-webrouter/issues) |
 
@@ -225,6 +226,26 @@ Create an API key at [specstream.ai](https://specstream.ai). Optional settings:
 See the [plugin documentation](https://github.com/specstream/specstream-tools/tree/main/packages/gpt-researcher-specstream#readme)
 for configuration details. API access and integration support are provided by
 the plugin maintainer.
+
+### SuperSearch
+
+For developer questions, `supersearch` searches GitHub repositories and Hacker
+News discussions on the same topic. It uses public APIs without a key.
+Use a fresh Python 3.12 environment. The plugin pins GPT Researcher to 0.17.0.
+
+```bash
+python -m pip install "gpt-researcher-supersearch @ git+https://github.com/hermes-labs-ai/supersearch.git@d43abbac994bb3075e5c80a3d319fecd23718051#subdirectory=integrations/gpt-researcher"
+export RETRIEVER=supersearch
+export SUPERSEARCH_PUBLIC_QUERIES=1
+```
+
+Enable it only for public queries. Questions and generated subqueries can go
+to GitHub and Algolia. Use `query_domains` with `github.com` or
+`news.ycombinator.com` to limit requests and links to one source.
+In GPT Researcher 0.17.0 pass `query_domains` on every `quick_search` call.
+It ignores the agent's domain setting and searches both indexes if omitted.
+The full research workflow scrapes pages. See the [plugin guide](https://github.com/hermes-labs-ai/supersearch/tree/d43abbac994bb3075e5c80a3d319fecd23718051/integrations/gpt-researcher#read-coverage-and-remove-the-plugin)
+for per-source coverage, including timeouts and empty results.
 
 ### TinyFish
 
