@@ -3,6 +3,7 @@ from typing import Dict, Optional, List
 
 from multi_agents.agents.utils.views import print_agent_output
 from multi_agents.agents.utils.llms import call_model
+from multi_agents.agents.report_policy import PLAN_OUTPUT, output_constraints
 
 
 class EditorAgent:
@@ -42,6 +43,7 @@ class EditorAgent:
             )
 
         return {
+            "output_constraints": output_constraints(plan, task.get("query") or ""),
             "title": plan.get("title"),
             "date": plan.get("date"),
             "sections": plan.get("sections"),
@@ -95,7 +97,4 @@ class EditorAgent:
                    found no evidence about them, so later research can look for that evidence.
                    You must generate a maximum of {max_sections} section headers.
                    You must focus ONLY on related research topics for subheaders and do NOT include introduction, conclusion and references.
-                   You must return nothing but a JSON with the fields 'title' (str) and
-                   'sections' (maximum {max_sections} section headers) with the following structure:
-                   '{{title: string research title, date: today's date,
-                   sections: ['section header 1', 'section header 2', 'section header 3' ...]}}'."""
+                   {PLAN_OUTPUT}"""

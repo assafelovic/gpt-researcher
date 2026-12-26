@@ -6,6 +6,7 @@ from langgraph.graph import StateGraph, END
 
 from .utils.views import print_agent_output
 from .utils.llms import call_model
+from .report_policy import PLAN_OUTPUT, output_constraints
 from ..memory.draft import DraftState
 from . import ResearchAgent, ReviewerAgent, ReviserAgent
 from .draft_review import (
@@ -50,19 +51,19 @@ class EditorAgent:
         )
 
         return {
+            "output_constraints": output_constraints(plan, task.get("query") or ""),
             "title": plan.get("title"),
             "date": plan.get("date") or datetime.now().strftime('%d/%m/%Y'),
             "sections": plan.get("sections"),
         }
 
-    async def run_parallel_research(self, research_state: Dict[str, any]) -> Dict[str, List[str]]:
+    async def run_parallel_research(self, research_state: dict) -> dict:
         """
         Execute parallel research tasks for each section.
 
         :param research_state: Dictionary containing research state information
         :return: Dictionary with research results
         """
-        agents = self._initialize_agents()
         workflow = self._create_workflow()
         chain = workflow.compile()
 
@@ -76,11 +77,11 @@ class EditorAgent:
                 research_state, query, title, queries), config={"tags": ["gpt-researcher"]})
             for query in queries
         ]
-        research_results = [
-            result["draft"] for result in await asyncio.gather(*final_drafts)
-        ]
-
-        return {"research_data": research_results}
+        results = await asyncio.gather(*final_drafts)
+        evidence = list(research_state.get("evidence", []))
+        for result in results:
+            evidence.extend(result.get("evidence", []))
+        return {"research_data": [r["draft"] for r in results], "evidence": evidence}
 
     def _create_planning_prompt(self, query: str, initial_research: str, include_human_feedback: bool,
                                 human_feedback: Optional[str], max_sections: int) -> List[Dict[str, str]]:
@@ -119,10 +120,7 @@ class EditorAgent:
                    found no evidence about them, so later research can look for that evidence.
                    You must generate a maximum of {max_sections} section headers.
                    You must focus ONLY on related research topics for subheaders and do NOT include introduction, conclusion and references.
-                   You must return nothing but a JSON with the fields 'title' (str) and 
-                   'sections' (maximum {max_sections} section headers) with the following structure:
-                   '{{title: string research title, date: today's date, 
-                   sections: ['section header 1', 'section header 2', 'section header 3' ...]}}'."""
+                   {PLAN_OUTPUT}"""
 
     def _initialize_agents(self) -> Dict[str, any]:
         """Initialize the research, reviewer, and reviser skills."""

@@ -28,6 +28,8 @@ class VisualizerAgent:
         return response
 
     async def run(self, research_state: dict):
+        if research_state.get("custom_report"):
+            return {"diagrams": []}
         if self.websocket and self.stream_output:
             await self.stream_output(
                 "logs",
