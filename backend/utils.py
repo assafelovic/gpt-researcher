@@ -129,7 +129,8 @@ async def write_md_to_word(text: str, filename: str = "") -> str:
         from docx import Document
         from htmldocx import HtmlToDocx
         # Convert report markdown to HTML
-        html = mistune.html(text)
+        # Resolve /outputs/... image URLs to absolute paths so they embed
+        html = mistune.html(_preprocess_images_for_pdf(text))
         # Create a document object
         doc = Document()
         # Convert the html generated from the report to document format
