@@ -15,6 +15,8 @@ LANGCHAIN_TRACING_V2=true
 LANGCHAIN_API_KEY=Set this to your API key
 ```
 
+To stop tracing without removing the key, set `LANGCHAIN_TRACING_V2=false`. Leaving it out is not enough: multi-agent and Deep Agents runs are traced by default once `LANGCHAIN_API_KEY` is set.
+
 Here's what this looks like in the Langsmith Dashboard:
 
 ![Langsmith Dashboard](./langsmith.png)
