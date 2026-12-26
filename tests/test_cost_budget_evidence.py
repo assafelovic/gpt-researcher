@@ -225,3 +225,16 @@ async def test_run_without_a_budget_is_unchanged(run):
     assert await researcher.write_report() == "# Report"
     assert researcher.get_costs() == pytest.approx(0.10)
     assert "budget_exceeded" not in events
+
+
+@pytest.mark.asyncio
+async def test_image_descriptions_stop_when_the_budget_is_reached():
+    analyzer = SimpleNamespace(is_enabled=lambda: True, analyze=AsyncMock(return_value=["described"]))
+    spent = False
+    conductor = ResearchConductor.__new__(ResearchConductor)
+    conductor.researcher = SimpleNamespace(vision_analyzer=analyzer, is_budget_exceeded=lambda: spent)
+
+    assert await conductor._describe_images(["page"], "q") == ["described"]
+    spent = True
+    assert await conductor._describe_images(["page"], "q") == ["page"]
+    assert analyzer.analyze.await_count == 1

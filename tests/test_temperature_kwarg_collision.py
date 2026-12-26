@@ -89,6 +89,7 @@ def test_generate_sub_queries_fallback_accepts_temperature_kwarg():
             ("from ..config import Config\n", ""),
             ("from ..prompts import PromptFamily\n", ""),
             ("from ..utils.llm import create_chat_completion\n", ""),
+            ("from ..utils.research_cache import cached_retriever_search\n", ""),
         ],
         {
             "PromptFamily": PromptFamily,

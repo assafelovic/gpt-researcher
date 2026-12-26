@@ -37,6 +37,7 @@ suppressed so telemetry cannot interrupt or change a research run.
 | `content_prefetched` | `query`, `provider`, `url`, `rank`, `content_length` | A provider supplied content that did not require scraping. |
 | `fetch_succeeded` | `url`, `scraper`, `content_length` | A scraper produced a retained row. |
 | `fetch_failed` | `url`, `scraper`, `content_length`, `reason_code` | A scraper failure was observed before the row was discarded. |
+| `fetch_cached` | `url`, `scraper`, `content_length` | A page was served from the [research cache](/docs/gpt-researcher/gptr/research-cache) instead of being scraped. |
 | `context_selected` | `query`, `filter`, `filter_used`, `fallback_reason`, `reason_code`, `candidate_pages`, `candidate_chunks`, `selected_chunks`, `context_chars`, `selected` | The context filter chose what a research query's context is built from, or found nothing to choose. |
 | `budget_exceeded` | `max_cost`, `total_cost`, `step_name` | The run reached its [research budget](../gptr/costs.md#setting-a-research-budget). Sent at most once, by the researcher that owns the budget. |
 

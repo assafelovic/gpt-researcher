@@ -17,6 +17,7 @@ from ..document import DocumentLoader, LangChainDocumentLoader, OnlineDocumentLo
 from ..observability import emit_research_event
 from ..utils.enum import ReportSource, ReportType
 from ..utils.logging_config import get_json_handler
+from ..utils.research_cache import cached_retriever_search
 
 
 class ResearchConductor:
@@ -321,8 +322,9 @@ class ResearchConductor:
                 if page.get("url") in visited and page.get("raw_content")
             ]
         if new_search_urls:
+            new_pages = await self.researcher.scraper_manager.browse_urls(new_search_urls)
             scraped_content.extend(
-                await self.researcher.scraper_manager.browse_urls(new_search_urls)
+                await self._describe_images(new_pages, self.researcher.query)
             )
         self.logger.info(f"Collected content from {len(scraped_content)} URLs")
 
@@ -982,8 +984,13 @@ class ResearchConductor:
 
                 # Perform the search using the current retriever
                 if initial_results is None:
-                    search_results = await asyncio.to_thread(
-                        retriever.search, max_results=self.researcher.cfg.max_search_results_per_query
+                    search_results = await cached_retriever_search(
+                        retriever,
+                        retriever_class,
+                        query,
+                        query_domains,
+                        self.researcher.cfg.max_search_results_per_query,
+                        getattr(self.researcher, "research_cache", None),
                     )
                 else:
                     search_results = initial_results
@@ -1079,6 +1086,13 @@ class ResearchConductor:
 
         return new_search_urls, prefetched_content
 
+    async def _describe_images(self, pages: list, query: str) -> list:
+        """Add descriptions of page images to the pages when VISION_ENABLED is set."""
+        analyzer = getattr(self.researcher, "vision_analyzer", None)
+        if analyzer is None or not analyzer.is_enabled() or self._is_budget_exceeded():
+            return pages
+        return await analyzer.analyze(pages, query)
+
     async def _scrape_data_by_urls(self, sub_query, query_domains: list | None = None, *, initial_results=None):
         """
         Runs a sub-query across multiple retrievers and scrapes the resulting URLs.
@@ -1112,6 +1126,8 @@ class ResearchConductor:
 
         # Merge pre-fetched content from retrievers that already provide full text
         scraped_content.extend(prefetched_content)
+
+        scraped_content = await self._describe_images(scraped_content, sub_query)
 
         if self.researcher.vector_store:
             self.researcher.vector_store.load(scraped_content)

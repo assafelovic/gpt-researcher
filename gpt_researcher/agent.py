@@ -35,9 +35,11 @@ from .skills.curator import SourceCurator
 from .skills.deep_research import DeepResearchSkill
 from .skills.image_generator import ImageGenerator
 from .skills.researcher import ResearchConductor
+from .skills.vision_analyzer import VisionAnalyzer
 from .skills.writer import ReportGenerator
 from .utils.enum import ReportSource, ReportType, Tone
 from .utils.llm import create_chat_completion
+from .utils.research_cache import ResearchCache
 from .vector_store import VectorStoreWrapper
 
 # Strong references so fire-and-forget log tasks aren't garbage-collected mid-flight.
@@ -244,6 +246,9 @@ class GPTResearcher:
         self._budget_exceeded_notified: bool = False
         self.log_handler = log_handler
         self.research_observer = research_observer
+        # Opt-in cross-run cache of search results and scraped pages; None
+        # unless RESEARCH_CACHE_DIR is set.
+        self.research_cache: ResearchCache | None = ResearchCache.from_config(self.cfg)
         self.prompt_family = get_prompt_family(prompt_family or self.cfg.prompt_family, self.cfg)
         
         # Process MCP configurations if provided
@@ -273,6 +278,9 @@ class GPTResearcher:
         # Initialize image generator (optional - only if configured)
         self.image_generator: Optional[ImageGenerator] = ImageGenerator(self)
         self.available_images: list = []  # Pre-generated images ready for embedding
+
+        # Initialize vision analyzer (optional - VLM understanding of scraped images)
+        self.vision_analyzer: VisionAnalyzer = VisionAnalyzer(self)
         self._research_id: str = ""  # Unique ID for this research session
 
         # Handle MCP strategy configuration with backwards compatibility
@@ -883,6 +891,16 @@ class GPTResearcher:
                 f"or None for no limit; got {resolved!r}"
             )
         return float(resolved)
+
+    def get_research_cache_stats(self) -> dict[str, int]:
+        """Hit, miss and write counts of the research cache for this researcher.
+
+        Returns an empty dict when the cache is disabled (``RESEARCH_CACHE_DIR``
+        unset).
+        """
+        if self.research_cache is None:
+            return {}
+        return self.research_cache.stats
 
     def get_costs(self) -> float:
         """Get the total accumulated API costs.

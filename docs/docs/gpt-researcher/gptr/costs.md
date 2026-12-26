@@ -57,6 +57,8 @@ Deep research is the other way around. In a measured \$1.36 run, the recursive r
 
 **Ask for less.** `TOTAL_WORDS` sets the target report length, and `MAX_SEARCH_RESULTS_PER_QUERY` sets how many results each search returns. For deep research, `DEEP_RESEARCH_BREADTH` and `DEEP_RESEARCH_DEPTH` control how many branches it explores, and each branch is a full research pass. See [configuration](/docs/gpt-researcher/gptr/config).
 
+**Cache repeated research.** If you re-run the same topics, for example while tuning prompts or comparing report types, set `RESEARCH_CACHE_DIR` to reuse search results and scraped pages across runs. Repeated searches then cost no search credits. LLM calls still run. See [research cache](/docs/gpt-researcher/gptr/research-cache).
+
 **Run models locally.** With [Ollama](/docs/gpt-researcher/llms/running-with-ollama) there is no LLM bill at all, only your search API.
 
 ## Tracking costs

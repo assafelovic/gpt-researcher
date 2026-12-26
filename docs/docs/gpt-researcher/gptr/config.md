@@ -192,6 +192,26 @@ keyword ranking instead of hanging the run. The stalled request itself cannot
 be interrupted and finishes in the background. Provider-specific timeouts set
 through `EMBEDDING_KWARGS` remain independent and may expire earlier.
 
+## Research Cache
+
+Set `RESEARCH_CACHE_DIR` to keep search results and scraped pages on disk and reuse them across runs. It is off by default. `RESEARCH_CACHE_TTL` (seconds, default `86400`, `0` never expires) controls how long entries stay fresh, and `RESEARCH_CACHE_MODE` (`read_write`, `read_only` or `refresh`) controls whether a run reads, writes or both. `RESEARCH_CACHE_MAX_MB` (default `500`, `0` is unlimited) limits the size on disk.
+
+```bash
+RESEARCH_CACHE_DIR=~/.cache/gpt-researcher
+```
+
+See [Research Cache](/docs/gpt-researcher/gptr/research-cache) for what is cached and how to replay a frozen snapshot.
+
+## Image Understanding
+
+Set `VISION_ENABLED=true` to have a vision model describe the most relevant images on scraped pages. It is off by default and adds model calls. See [Image Understanding](/docs/gpt-researcher/gptr/vision).
+
+## PDF Tables
+
+Set `PDF_TABLES=true` to write numeric tables in PDFs as Markdown tables. Plain text extraction drops empty cells, so a value can appear to belong to the wrong column. This applies to local PDFs and to PDFs found on the web. It is off by default, runs locally and makes no model calls.
+
+Only tables with at least three columns, mostly numeric rows and a header line that names every value column are converted. Tables of words, tables with wrapped headers and scanned pages stay as plain text. Very dense pages (more than 20,000 characters) are skipped, and work stops after about 10 seconds per document.
+
 ## Deep Research Configuration
 
 The deep research parameters allow you to fine-tune how GPT Researcher explores complex topics that require extensive knowledge gathering. These parameters work together to determine the thoroughness and efficiency of the research process:
