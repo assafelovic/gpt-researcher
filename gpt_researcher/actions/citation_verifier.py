@@ -3,6 +3,9 @@
 Extracts cited HTTP(S) URLs from a generated Markdown report (ignoring fenced
 code blocks, inline code spans, and embedded images) and compares them against
 the sources actually visited or retrieved during research.
+
+Report text is untrusted: every scan below makes a single pass over it, and a
+URL that cannot be parsed is reported as unverified instead of raising. :-)
 """
 
 from __future__ import annotations
@@ -12,6 +15,8 @@ from dataclasses import dataclass
 import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from .markdown_processing import _reference_destination
 
 # Common analytics/tracking query parameters that do not identify a distinct source.
 _TRACKING_QUERY_PARAMS = frozenset(
@@ -28,18 +33,22 @@ _TRACKING_QUERY_PARAMS = frozenset(
     }
 )
 
-# Matches fenced code blocks (``` or ~~~), inline code spans (`...`), or prose.
-_FENCED_CODE_RE = re.compile(
-    r"(^|\n)([ \t]{0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:\n[ \t]{0,3}\3[ \t]*(?=\n|$)|\Z))"
+_FENCE_LINE_RE = re.compile(r"^[ \t>]*(`{3,}|~{3,})([^\n]*)$", re.MULTILINE)
+# Backtick runs and link delimiters, plus the blank lines that no span or link can cross. :-)
+_BACKTICKS_OR_BREAK_RE = re.compile(r"`+|\n[ \t\r]*(?=\n)")
+_DELIMITER_OR_BREAK_RE = re.compile(r"\\.|[\[\]()]|\n[ \t\r]*(?=\n)")
+_LINK_DESTINATION_RE = re.compile(
+    r"\s*(?:<(?P<angle>https?://[^<>\n]*)>|(?P<plain>https?://\S*))\s*", re.IGNORECASE
 )
-_INLINE_CODE_RE = re.compile(r"(`+)(?!`)(.+?)(?<!`)\1", re.DOTALL)
+_TITLE_QUOTES = {'"': '"', "'": "'", "(": ")"}
+_MAX_TITLE_LENGTH = 1000
 
-# Scan the text between inline links and images in a single pass.
+# URLs in the text between inline links and images.
 _PROSE_URL_RE = re.compile(
     r"^[ \t]{0,3}\[[^\]\n]+\]:[ \t]*<?(?P<definition>https?://[^\s>]+)>?"
     r"|<(?P<autolink>https?://[^\s<>]+)>"
     r"|(?P<bare>https?://[^\s<>\"']+)",
-    re.MULTILINE,
+    re.MULTILINE | re.IGNORECASE,
 )
 
 _TRAILING_PUNCT = ".,;:!?'\"`>]"
@@ -72,6 +81,7 @@ def normalize_citation_url(url: str) -> str:
     Normalizes scheme/hostname case, trailing DNS root dot, default ports
     (:80/:443), fragments, trailing slashes, analytics tracking parameters, and
     query parameter ordering without modifying meaningful path or query values.
+    A malformed URL is its own key, so it only matches an identical string.
     """
     if not isinstance(url, str):
         return ""
@@ -79,30 +89,29 @@ def normalize_citation_url(url: str) -> str:
     if not raw:
         return ""
 
+    try:
+        return _canonical_url(raw)
+    except ValueError:
+        # Bad IPv6 host, invalid port, or text that cannot be encoded. :-)
+        return raw
+
+
+def _canonical_url(raw: str) -> str:
+    """Canonicalize ``raw``; raises ValueError when it is not a valid URL."""
     parsed = urlsplit(raw)
     scheme = parsed.scheme.lower()
     if scheme not in ("http", "https") or not parsed.hostname:
         return raw
 
     host = parsed.hostname.lower().rstrip(".")
-    try:
-        port = parsed.port
-    except ValueError:
-        port = None
-
-    if ":" in host and not host.startswith("["):
+    if ":" in host:
         host = f"[{host}]"
 
+    port = parsed.port
     if port is None or (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
         netloc = host
     else:
         netloc = f"{host}:{port}"
-
-    path = parsed.path or ""
-    if path == "/":
-        path = ""
-    elif path.endswith("/"):
-        path = path.rstrip("/")
 
     filtered_query = [
         (k, v)
@@ -110,127 +119,148 @@ def normalize_citation_url(url: str) -> str:
         if not k.lower().startswith("utm_") and k.lower() not in _TRACKING_QUERY_PARAMS
     ]
     filtered_query.sort()
-    query = urlencode(filtered_query, doseq=True)
 
-    return urlunsplit((scheme, netloc, path, query, ""))
+    return urlunsplit((scheme, netloc, parsed.path.rstrip("/"), urlencode(filtered_query), ""))
 
 
 def _trim_bare_url(url: str) -> str:
     """Strip trailing sentence punctuation while preserving balanced parentheses."""
-    cleaned = url.rstrip(_TRAILING_PUNCT)
-    while cleaned.endswith(")") and cleaned.count(")") > cleaned.count("("):
-        cleaned = cleaned[:-1].rstrip(_TRAILING_PUNCT)
-    return cleaned
+    end = len(url)
+    unopened = url.count(")") - url.count("(")
+    while end:
+        if url[end - 1] == ")" and unopened > 0:
+            unopened -= 1
+        elif url[end - 1] not in _TRAILING_PUNCT:
+            break
+        end -= 1
+    return url[:end]
+
+
+def _is_generated_reference(line: str) -> bool:
+    """Whether ``line`` is exactly what add_references() writes for some URL."""
+    # The URL appears twice, plus "- [](" and ")", and "<>" around some destinations. :-)
+    for extra in (len("- []()"), len("- [](<>)")):
+        url = line[3 : 3 + (len(line) - extra) // 2]
+        if url and line == f"- [{url}]({_reference_destination(url)})":
+            return True
+    return False
 
 
 def _split_generated_references(report: str) -> tuple[str, str]:
     """Separate the trailing self-link list emitted by add_references()."""
     body, heading, entries = report.rpartition("\n\n\n## References\n\n")
-    if heading and all(
-        re.fullmatch(r"- \[(.+)\]\(\1\)", line) for line in entries.splitlines()
-    ):
+    if heading and all(_is_generated_reference(line) for line in entries.splitlines()):
         return body, heading + entries
     return report, ""
 
 
-def _split_code_and_prose(markdown_text: str) -> list[tuple[bool, str]]:
-    """Split Markdown into ``(is_code, segment)`` tuples preserving exact text."""
-    segments: list[tuple[bool, str]] = []
-    pos = 0
-    for match in _FENCED_CODE_RE.finditer(markdown_text):
-        prefix = match.group(1)
-        code_start = match.start() + len(prefix)
-        if code_start > pos:
-            segments.extend(_split_inline_code(markdown_text[pos:code_start]))
-        segments.append((True, markdown_text[code_start : match.end()]))
-        pos = match.end()
-    if pos < len(markdown_text):
-        segments.extend(_split_inline_code(markdown_text[pos:]))
-    return segments
+def _blank_code(text: str) -> str:
+    """Replace code blocks and code spans with spaces, keeping every offset."""
+    spans: list[tuple[int, int]] = []
+    fence, fence_start = "", 0
+    for line in _FENCE_LINE_RE.finditer(text):
+        marker, rest = line.groups()
+        if not fence:
+            # Backticks after a backtick fence make the line a code span instead. :-)
+            if marker[0] == "~" or "`" not in rest:
+                fence, fence_start = marker, line.start()
+        elif marker[0] == fence[0] and len(marker) >= len(fence) and not rest.strip():
+            spans.append((fence_start, line.end()))
+            fence = ""
+    if fence:
+        spans.append((fence_start, len(text)))
+    text = _blank_spans(text, spans)
+
+    # Pair each run of backticks with the next one of the same length in its paragraph.
+    runs = list(_BACKTICKS_OR_BREAK_RE.finditer(text))
+    closing: list[int | None] = [None] * len(runs)
+    next_run: dict[int, int] = {}
+    for index in range(len(runs) - 1, -1, -1):
+        if runs[index][0][0] != "`":
+            next_run.clear()
+            continue
+        length = len(runs[index][0])
+        closing[index] = next_run.get(length)
+        next_run[length] = index
+
+    spans = []
+    index = 0
+    while index < len(runs):
+        close = closing[index]
+        if close is not None:
+            spans.append((runs[index].start(), runs[close].end()))
+            index = close
+        index += 1
+    return _blank_spans(text, spans)
 
 
-def _split_inline_code(text: str) -> list[tuple[bool, str]]:
-    segments: list[tuple[bool, str]] = []
-    pos = 0
-    for match in _INLINE_CODE_RE.finditer(text):
-        if match.start() > pos:
-            segments.append((False, text[pos : match.start()]))
-        segments.append((True, match.group(0)))
-        pos = match.end()
-    if pos < len(text):
-        segments.append((False, text[pos:]))
-    return segments
+def _blank_spans(text: str, spans: list[tuple[int, int]]) -> str:
+    parts: list[str] = []
+    cursor = 0
+    for start, end in spans:
+        parts += (text[cursor:start], " " * (end - start))
+        cursor = end
+    parts.append(text[cursor:])
+    return "".join(parts)
 
 
-def _iter_inline_links(prose: str) -> list[tuple[int, int, str, bool]]:
+def _match_brackets(text: str) -> dict[int, int]:
+    """Map the offset of each closed ``[`` or ``(`` to that of its partner."""
+    partners: dict[int, int] = {}
+    brackets: list[int] = []
+    parens: list[int] = []
+    for match in _DELIMITER_OR_BREAK_RE.finditer(text):
+        char, at = match[0][0], match.start()
+        if char in "[(":
+            (brackets if char == "[" else parens).append(at)
+        elif char in "])":
+            opened = brackets if char == "]" else parens
+            if opened:
+                partners[opened.pop()] = at
+        elif char == "\n":
+            brackets.clear()
+            parens.clear()
+    return partners
+
+
+def _iter_inline_links(text: str) -> list[tuple[int, int, str, bool]]:
     """Find inline Markdown links/images as ``(start, end, url, is_image)``.
 
-    Handles balanced parentheses inside URLs (e.g. Wikipedia links), optional
-    angle-bracket destinations, and optional link titles.
+    ``text`` must already have its code blanked. Handles balanced parentheses
+    inside URLs (e.g. Wikipedia links), optional angle-bracket destinations,
+    and optional link titles.
     """
     matches: list[tuple[int, int, str, bool]] = []
-    n = len(prose)
-    i = 0
-    while i < n:
-        bracket_start = prose.find("[", i)
-        if bracket_start == -1:
-            break
-        is_image = bracket_start > 0 and prose[bracket_start - 1] == "!"
-        # Find closing ']' (ignore nested brackets cleanly).
-        depth = 0
-        j = bracket_start
-        while j < n:
-            ch = prose[j]
-            if ch == "\\":
-                j += 2
-                continue
-            if ch == "[":
-                depth += 1
-            elif ch == "]":
-                depth -= 1
-                if depth == 0:
-                    break
-            j += 1
-        if j >= n or depth != 0 or j + 1 >= n or prose[j + 1] != "(":
-            i = bracket_start + 1
+    partners = _match_brackets(text)
+    position = 0
+    for bracket in sorted(at for at in partners if text[at] == "["):
+        if bracket < position:
             continue
-
-        # Parse destination inside (...), allowing balanced parens in URLs.
-        dest_start = j + 2
-        k = dest_start
-        paren_depth = 1
-        while k < n and paren_depth > 0:
-            ch = prose[k]
-            if ch == "\\":
-                k += 2
-                continue
-            if ch == "(":
-                paren_depth += 1
-            elif ch == ")":
-                paren_depth -= 1
-                if paren_depth == 0:
-                    break
-            k += 1
-        if paren_depth != 0:
-            i = j + 1
+        paren = partners[bracket] + 1
+        close = partners.get(paren)
+        if close is None or text[paren] != "(":
             continue
-
-        raw_dest = prose[dest_start:k].strip()
-        url = ""
-        if raw_dest.startswith("<"):
-            close_angle = raw_dest.find(">")
-            if close_angle != -1:
-                url = raw_dest[1:close_angle].strip()
-        elif raw_dest:
-            url = raw_dest.split()[0]
-
-        span_start = bracket_start - 1 if is_image else bracket_start
-        span_end = k + 1
-        if url.lower().startswith(("http://", "https://")):
-            matches.append((span_start, span_end, url, is_image))
-        i = span_end
-
+        destination = _LINK_DESTINATION_RE.match(text, paren + 1, close)
+        if destination is None:
+            continue
+        title = destination.end()
+        if title < close and not _is_title(text, title, close):
+            # Not a link: leave its URL to the prose scan and look for links after it. :-)
+            position = title
+            continue
+        is_image = text[bracket - 1 : bracket] == "!"
+        url = (destination["angle"] or destination["plain"]).strip()
+        matches.append((bracket - is_image, close + 1, url, is_image))
+        position = close + 1
     return matches
+
+
+def _is_title(text: str, start: int, end: int) -> bool:
+    """Whether ``text[start:end]`` is a quoted link title."""
+    if end - start > _MAX_TITLE_LENGTH:
+        return False
+    title = text[start:end].rstrip()
+    return len(title) > 1 and _TITLE_QUOTES.get(title[0]) == title[-1]
 
 
 def extract_cited_urls(report_markdown: str) -> list[str]:
@@ -251,23 +281,20 @@ def extract_cited_urls(report_markdown: str) -> list[str]:
             seen.add(cleaned)
             found.append(cleaned)
 
-    def _add_prose_urls(text: str) -> None:
-        for match in _PROSE_URL_RE.finditer(text):
-            url = match["definition"] or match["autolink"] or match["bare"]
-            _add(_trim_bare_url(url))
-
     body, _ = _split_generated_references(report_markdown)
-    for is_code, segment in _split_code_and_prose(body):
-        if is_code:
-            continue
+    text = _blank_code(body)
 
-        cursor = 0
-        for start, end, url, is_image in _iter_inline_links(segment):
-            _add_prose_urls(segment[cursor:start])
-            if not is_image:
-                _add(url)
-            cursor = end
-        _add_prose_urls(segment[cursor:])
+    def _add_prose_urls(start: int, end: int) -> None:
+        for match in _PROSE_URL_RE.finditer(text, start, end):
+            _add(match["definition"] or match["autolink"] or _trim_bare_url(match["bare"]))
+
+    cursor = 0
+    for start, end, url, is_image in _iter_inline_links(text):
+        _add_prose_urls(cursor, start)
+        if not is_image:
+            _add(url)
+        cursor = end
+    _add_prose_urls(cursor, len(text))
 
     return found
 
@@ -374,26 +401,12 @@ def annotate_unverified_citations(
     output_parts: list[str] = []
 
     body, references = _split_generated_references(report_markdown)
-    for is_code, segment in _split_code_and_prose(body):
-        if is_code:
-            output_parts.append(segment)
+    cursor = 0
+    for _, end, url, is_image in _iter_inline_links(_blank_code(body)):
+        if is_image or normalize_citation_url(url) in known or body.startswith(marker, end):
             continue
+        output_parts += (body[cursor:end], marker)
+        cursor = end
 
-        links = _iter_inline_links(segment)
-        if not links:
-            output_parts.append(segment)
-            continue
-
-        cursor = 0
-        for start, end, url, is_image in links:
-            output_parts.append(segment[cursor:end])
-            cursor = end
-            if is_image:
-                continue
-            if normalize_citation_url(url) not in known:
-                if not segment[end:].startswith(marker):
-                    output_parts.append(marker)
-        output_parts.append(segment[cursor:])
-
-    output_parts.append(references)
+    output_parts += (body[cursor:], references)
     return "".join(output_parts)

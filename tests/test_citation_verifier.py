@@ -1,5 +1,9 @@
 """Offline unit tests for post-report citation provenance verification."""
 
+import random
+import time
+from types import SimpleNamespace
+
 import pytest
 
 from gpt_researcher import GPTResearcher
@@ -193,6 +197,121 @@ def test_annotate_unverified_citations_marks_only_unverified_prose_links_idempot
 
     # Applying a second time must not double-annotate.
     assert annotate_unverified_citations(annotated, visited) == annotated
+
+
+_FAKE = f"{_SITE_B}/invented"
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://[bad",
+        "http://[::1",
+        "https://example.com:99999999/x",
+        "https://example.com:port/x",
+        "https://example.com/?q=\ud800",
+        "http://a\u2100b.example/",
+    ],
+)
+def test_malformed_urls_are_unverified_and_never_raise(url):
+    for report in (f"See [x]({url}).", f"See {url}", f"See <{url}>", f"[x]: {url}"):
+        audit = verify_report_citations(report, {f"{_SITE_A}/x"})
+        assert audit.verified_urls == []
+        assert audit.unverified_urls == [url]
+    assert annotate_unverified_citations(f"[x]({url})", {f"{_SITE_A}/x"}) == f"[x]({url}) [unverified]"
+    # The same text among the sources is still an exact match. :-)
+    assert verify_report_citations(f"[x]({url})", {url}).verified_urls == [url]
+
+
+_LINK = f"[a]({_SITE_A}/x"
+
+
+@pytest.mark.parametrize(
+    "unit,tail",
+    [
+        ("[", ""), ("![", ""), ("[a](", ""), (f"{_LINK} ", ""), (f"{_LINK}) ", ""), (f'{_LINK} "', '")' * 9),
+        (f"[a](<{_SITE_A}", ""), ("`", ""), ("``` ~~~\n", ""), (")", ""), ("\\", ""), ("\n", ""), ("\n\t", ""),
+        ("[", "]" * 100_000), (_LINK, " junk" + ")" * 10_000), ("\n\n\n## References\n\n- [", "]("),
+    ],
+    ids=repr,
+)
+def test_hostile_report_is_scanned_in_linear_time(unit, tail):
+    # Quadratic scanning takes minutes at this size; a single pass takes milliseconds. :-)
+    report = f"{_SITE_A}/" + unit * (200_000 // len(unit)) + tail
+    started = time.perf_counter()
+    verify_report_citations(report, {_SITE_A})
+    annotate_unverified_citations(report, set())
+    assert time.perf_counter() - started < 5
+
+
+def test_random_markup_never_raises_or_changes_the_report():
+    pieces = [
+        "[", "]", "(", ")", "![", "](", "`", "```", "~~~", "\n", "\n\n", " ", "\\", "<", ">", '"', "text",
+        "http://[", _FAKE, f"[a]({_FAKE})", f"[b]({_SITE_A}/good)", "[r]: ", "\n\n\n## References\n\n", "\u2028", "\r\n",
+    ]
+    rng = random.Random(2375)
+    for _ in range(3000):
+        report = "".join(rng.choices(pieces, k=rng.randint(1, 30)))
+        audit = verify_report_citations(report, {f"{_SITE_A}/good"})
+        assert sorted(audit.verified_urls + audit.unverified_urls) == sorted(audit.cited_urls)
+        annotated = annotate_unverified_citations(report, {f"{_SITE_A}/good"})
+        assert annotated.replace(" [unverified]", "") == report
+        assert annotate_unverified_citations(annotated, {f"{_SITE_A}/good"}) == annotated
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        f"A stray ` here.\n\nClaim [x]({_FAKE}).\n\nAnother ` there.",
+        f"[a]({_SITE_A}/good and then [x]({_FAKE}) in the same sentence)",
+        f"[a]({_SITE_A}/good\n\nClaim [x]({_FAKE}).\n\nClosing )",
+        f"An open [ bracket.\n\nClaim [x]({_FAKE}).\n\n](https://example.com/good)",
+        f"[`run()`]({_FAKE})",
+        f"[![chart]({_SITE_A}/chart.png)]({_FAKE})",
+    ],
+)
+def test_broken_or_nested_markup_does_not_hide_a_citation(report):
+    known = {f"{_SITE_A}/good"}
+    assert verify_report_citations(report, known).unverified_urls == [_FAKE]
+    assert f"({_FAKE}) [unverified]" in annotate_unverified_citations(report, known)
+
+
+def test_fenced_code_in_a_list_item_is_ignored():
+    fence = "`" * 3
+    report = f"1. Run it:\n\n    {fence}\n    curl {_FAKE}\n\n    curl {_FAKE}\n    {fence}\n\nDone."
+    assert extract_cited_urls(report) == []
+
+
+def test_generated_references_with_unusual_urls_are_still_recognised():
+    unusual = {f"{_SITE_A}/wiki/A_(b", f"{_SITE_A}/a)b", f"{_SITE_A}/a b", f"{_SITE_A}/x](y", f"{_SITE_A}/ok"}
+    report = add_references(f"Claim [x]({_FAKE}).", unusual)
+    audit = verify_report_citations(report, unusual)
+    assert audit.cited_urls == [_FAKE]
+    assert audit.uncited_sources == sorted(unusual)
+
+
+def test_delimited_urls_keep_their_final_punctuation():
+    url = f"{_SITE_A}/wiki/Yahoo!"
+    assert extract_cited_urls(f"<{url}>") == [url]
+    assert extract_cited_urls(f"Read {_SITE_A}/page!") == [f"{_SITE_A}/page"]
+
+
+async def test_reports_are_not_audited_or_annotated_unless_asked(monkeypatch):
+    def unexpected(*args, **kwargs):
+        raise AssertionError("citations were checked without being asked")
+
+    monkeypatch.setattr("gpt_researcher.agent.verify_report_citations", unexpected)
+    monkeypatch.setattr("gpt_researcher.actions.citation_verifier.extract_cited_urls", unexpected)
+    monkeypatch.setattr("gpt_researcher.actions.citation_verifier._iter_inline_links", unexpected)
+    report = f"Claim [x]({_FAKE})."
+
+    async def write(**kwargs):
+        return report
+
+    researcher = GPTResearcher("query", verbose=False)
+    researcher.report_generator = SimpleNamespace(write_report=write)
+    assert await researcher.write_report() == report
+    assert researcher.get_costs() == 0
 
 
 def test_researcher_verify_citations_uses_visited_urls_and_research_sources():
