@@ -452,6 +452,33 @@ async def test_deep_research_keeps_learnings_in_discovery_order(monkeypatch):
     assert result["learnings"] == discovered
 
 
+@pytest.mark.parametrize(
+    "response",
+    [
+        json.dumps({
+            "learnings": [
+                {"insight": "First", "sourceUrl": "https://first.test"},
+                {"insight": "First", "sourceUrl": "https://duplicate.test"},
+                {"insight": "Extra", "sourceUrl": "https://extra.test"},
+            ],
+            "followUpQuestions": ["What next?"],
+        }),
+        "Learning [https://first.test]: First\n"
+        "Learning [https://duplicate.test]: First\n"
+        "Learning [https://extra.test]: Extra\n"
+        "Question: What next?",
+    ],
+)
+def test_truncated_learnings_cannot_add_or_overwrite_citations(response):
+    result = parse_research_results_response(response, num_learnings=1)
+
+    assert result == {
+        "learnings": ["First"],
+        "followUpQuestions": ["What next?"],
+        "citations": {"First": "https://first.test"},
+    }
+
+
 def test_parse_research_results_response_preserves_full_json_url():
     response = (
         '{"learnings": [{"insight": "fact",'

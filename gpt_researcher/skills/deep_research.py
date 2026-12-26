@@ -1,4 +1,4 @@
-from typing import List, Dict, Any, Optional, Set
+from typing import List, Dict, Any, Optional, Set, Tuple
 import asyncio
 import logging
 import re
@@ -162,14 +162,26 @@ def parse_follow_up_questions_response(response: str, num_questions: int) -> Lis
     return questions[:num_questions]
 
 
+def _limit_research_results(
+    learnings: List[Tuple[str, str]], questions: List[str], limit: int
+) -> Dict[str, Any]:
+    # Slice before indexing by text so a discarded duplicate can't replace a source.
+    retained = learnings[:limit]
+    return {
+        "learnings": [learning for learning, _ in retained],
+        "followUpQuestions": questions[:limit],
+        "citations": {learning: citation for learning, citation in retained if citation},
+    }
+
+
 def parse_research_results_response(response: str, num_learnings: int) -> Dict[str, Any]:
     parsed = _load_repaired_json(response)
+    learnings: List[Tuple[str, str]] = []
+    questions: List[str] = []
 
     if isinstance(parsed, dict):
         learnings_payload = parsed.get("learnings", [])
         follow_up_payload = parsed.get("followUpQuestions") or parsed.get("questions") or []
-        learnings: List[str] = []
-        citations: Dict[str, str] = {}
 
         if isinstance(learnings_payload, list):
             for item in learnings_payload:
@@ -181,21 +193,11 @@ def parse_research_results_response(response: str, num_learnings: int) -> Dict[s
                     citation = ""
 
                 if learning:
-                    learnings.append(learning)
-                    if citation:
-                        citations[learning] = citation
+                    learnings.append((learning, citation))
 
         questions = _question_strings(follow_up_payload)
         if learnings or questions:
-            return {
-                "learnings": learnings[:num_learnings],
-                "followUpQuestions": questions[:num_learnings],
-                "citations": citations,
-            }
-
-    learnings: List[str] = []
-    questions: List[str] = []
-    citations: Dict[str, str] = {}
+            return _limit_research_results(learnings, questions, num_learnings)
 
     for raw_line in response.replace("```json", "").replace("```", "").splitlines():
         line = raw_line.strip()
@@ -214,17 +216,12 @@ def parse_research_results_response(response: str, num_learnings: int) -> Dict[s
                     citation = url_match.group(0)
                     learning = learning.replace(citation, "").strip(" -")
             if learning:
-                learnings.append(learning)
-                if citation:
-                    citations[learning] = citation
+                learnings.append((learning, citation))
         elif question_match:
             questions.append(question_match.group("question").strip())
 
-    return {
-        "learnings": learnings[:num_learnings],
-        "followUpQuestions": questions[:num_learnings],
-        "citations": citations,
-    }
+    return _limit_research_results(learnings, questions, num_learnings)
+
 
 def count_words(text) -> int:
     """Count words in a text string. Handles both strings and lists."""
