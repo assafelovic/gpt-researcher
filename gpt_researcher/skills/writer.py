@@ -225,6 +225,7 @@ class ReportGenerator:
             config=self.researcher.cfg,
             subtopics=self.researcher.subtopics,
             prompt_family=self.researcher.prompt_family,
+            cost_callback=self.researcher.add_costs,
             **self.researcher.kwargs
         )
 

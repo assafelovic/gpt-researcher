@@ -16,6 +16,7 @@ from langchain_core.prompts import PromptTemplate
 from gpt_researcher.llm_provider.generic.base import (
     SUPPORT_REASONING_EFFORT_MODELS,
     ReasoningEfforts,
+    _message_text,
     supports_temperature,
 )
 
@@ -170,6 +171,7 @@ async def construct_subtopics(
     config,
     subtopics: list = [],
     prompt_family: type[PromptFamily] | PromptFamily = PromptFamily,
+    cost_callback: callable = None,
     **kwargs
 ) -> list:
     """
@@ -181,6 +183,7 @@ async def construct_subtopics(
         config: Configuration settings.
         subtopics (list, optional): Existing subtopics. Defaults to [].
         prompt_family (PromptFamily): Family of prompts
+        cost_callback: Callback function for updating cost.
         **kwargs: Additional keyword arguments.
 
     Returns:
@@ -215,14 +218,27 @@ async def construct_subtopics(
 
         model = provider.llm
 
-        chain = prompt | model | parser
-
-        output = await chain.ainvoke({
+        inputs = {
             "task": task,
             "data": data,
             "subtopics": subtopics,
             "max_subtopics": config.max_subtopics
-        }, **kwargs)
+        }
+        response = await (prompt | model).ainvoke(inputs, **kwargs)
+
+        # The call is billed even when its output can't be parsed below.
+        if cost_callback:
+            cost_callback(calculate_llm_cost(
+                llm_provider=config.smart_llm_provider,
+                model=config.smart_llm_model,
+                input_content=prompt.format(**inputs),
+                output_content=response if isinstance(response, str) else _message_text(response),
+                response_metadata=getattr(response, "response_metadata", None),
+                usage_metadata=getattr(response, "usage_metadata", None),
+                request_options=provider_kwargs,
+            ))
+
+        output = await parser.ainvoke(response)
 
         return output
 
