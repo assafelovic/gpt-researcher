@@ -1,5 +1,6 @@
 """Tests for the optional research lifecycle observer."""
 
+import asyncio
 import inspect
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -264,3 +265,65 @@ async def test_search_emits_candidates_empty_failure_and_deduplication():
         fields for event, fields in events if event == "candidate_deduplicated"
     )
     assert deduplicated["url"] == "https://seen.test"
+
+
+@pytest.mark.asyncio
+async def test_cancelling_observer_task_does_not_cancel_research():
+    started = asyncio.Event()
+    worker = None
+
+    async def send_telemetry():
+        started.set()
+        await asyncio.Event().wait()
+
+    def observer(event, **fields):
+        nonlocal worker
+        worker = asyncio.create_task(send_telemetry())
+        return worker
+
+    async def research():
+        await emit_research_event(observer, "query_planned")
+        return "done"
+
+    task = asyncio.create_task(research())
+    await asyncio.wait_for(started.wait(), 5)
+    worker.cancel()
+
+    assert await task == "done"
+    assert not task.cancelled()
+
+
+@pytest.mark.asyncio
+async def test_already_cancelled_observer_future_is_suppressed():
+    future = asyncio.get_running_loop().create_future()
+    future.cancel()
+
+    await emit_research_event(lambda event, **fields: future, "query_planned")
+
+
+@pytest.mark.asyncio
+async def test_cancelling_research_still_propagates_and_cancels_observer():
+    started = asyncio.Event()
+    worker = None
+
+    async def send_telemetry():
+        started.set()
+        await asyncio.Event().wait()
+
+    def observer(event, **fields):
+        nonlocal worker
+        worker = asyncio.create_task(send_telemetry())
+        return worker
+
+    async def research():
+        await emit_research_event(observer, "query_planned")
+        return "done"
+
+    task = asyncio.create_task(research())
+    await asyncio.wait_for(started.wait(), 5)
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    await asyncio.sleep(0)
+    assert worker.cancelled()
