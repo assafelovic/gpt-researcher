@@ -36,6 +36,7 @@ suppressed so telemetry cannot interrupt or change a research run.
 | `content_prefetched` | `query`, `provider`, `url`, `rank`, `content_length` | A provider supplied content that did not require scraping. |
 | `fetch_succeeded` | `url`, `scraper`, `content_length` | A scraper produced a retained row. |
 | `fetch_failed` | `url`, `scraper`, `content_length`, `reason_code` | A scraper failure was observed before the row was discarded. |
+| `fetch_cached` | `url`, `scraper`, `content_length` | A page was served from the [research cache](/docs/gpt-researcher/gptr/research-cache) instead of being scraped. |
 
 Event payloads do not contain fetched page bodies, snippets, headers, cookies,
 or credentials. Query and URL fields can contain user or source information;

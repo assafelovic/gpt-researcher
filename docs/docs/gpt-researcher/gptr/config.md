@@ -191,6 +191,16 @@ keyword ranking instead of hanging the run. The stalled request itself cannot
 be interrupted and finishes in the background. Provider-specific timeouts set
 through `EMBEDDING_KWARGS` remain independent and may expire earlier.
 
+## Research Cache
+
+Set `RESEARCH_CACHE_DIR` to keep search results and scraped pages on disk and reuse them across runs. It is off by default. `RESEARCH_CACHE_TTL` (seconds, default `86400`, `0` never expires) controls how long entries stay fresh, and `RESEARCH_CACHE_MODE` (`read_write`, `read_only` or `refresh`) controls whether a run reads, writes or both.
+
+```bash
+RESEARCH_CACHE_DIR=~/.cache/gpt-researcher
+```
+
+See [Research Cache](/docs/gpt-researcher/gptr/research-cache) for what is cached and how to replay a frozen snapshot.
+
 ## Deep Research Configuration
 
 The deep research parameters allow you to fine-tune how GPT Researcher explores complex topics that require extensive knowledge gathering. These parameters work together to determine the thoroughness and efficiency of the research process:

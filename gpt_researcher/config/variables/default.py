@@ -28,6 +28,10 @@ DEFAULT_CONFIG: BaseConfig = {
     "SCRAPER": "bs",
     "MAX_SCRAPER_WORKERS": 15,
     "SCRAPER_RATE_LIMIT_DELAY": 0.0,  # Minimum seconds between scraper requests (0 = no limit, useful for API rate limiting)
+    # Opt-in on-disk cache for search results and scraped pages (unset = disabled)
+    "RESEARCH_CACHE_DIR": None,
+    "RESEARCH_CACHE_TTL": 86400,  # Seconds before an entry expires; 0 = never expire
+    "RESEARCH_CACHE_MODE": "read_write",  # read_write | read_only | refresh
     "MAX_SUBTOPICS": 3,
     "LANGUAGE": "english",
     "REPORT_SOURCE": "web",

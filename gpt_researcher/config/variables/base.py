@@ -28,6 +28,9 @@ class BaseConfig(TypedDict):
     SCRAPER: str
     MAX_SCRAPER_WORKERS: int
     SCRAPER_RATE_LIMIT_DELAY: float
+    RESEARCH_CACHE_DIR: Union[str, None]
+    RESEARCH_CACHE_TTL: int
+    RESEARCH_CACHE_MODE: str
     MAX_SUBTOPICS: int
     REPORT_SOURCE: Union[str, None]
     DOC_PATH: str
