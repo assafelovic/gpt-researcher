@@ -48,3 +48,27 @@ def test_crw_skips_sources_missing_url():
         {"href": "https://a.example", "body": "ma"},
         {"href": "https://b.example", "body": "db"},
     ]
+
+
+def test_crw_unusable_urls_do_not_count_toward_max_results():
+    payload = {
+        "success": True,
+        "data": [
+            {"url": " \t\n", "markdown": "blank"},
+            {"url": 42, "markdown": "number"},
+            {"url": " https://ok.example ", "markdown": "keep", "title": "Doc"},
+            {"url": "https://extra.example"},
+        ],
+    }
+    retriever = CRWRetriever("q", headers={"crw_api_key": "test-key"})
+    with patch.object(_crw.requests, "post", return_value=_FakeResp(payload)):
+        results = retriever.search(max_results=1)
+
+    assert results == [{"href": "https://ok.example", "body": "keep", "title": "Doc"}]
+
+
+def test_crw_returns_empty_list_for_blank_urls():
+    payload = {"success": True, "data": [{"url": " ", "markdown": "blank"}]}
+    retriever = CRWRetriever("q", headers={"crw_api_key": "test-key"})
+    with patch.object(_crw.requests, "post", return_value=_FakeResp(payload)):
+        assert retriever.search() == []
