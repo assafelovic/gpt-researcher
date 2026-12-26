@@ -1,5 +1,14 @@
 const LINK_START = /\[([^\]]+)\]\((<)?(https?:\/\/)/y;
 const ANGLE_DESTINATION_END = /[^\s<>]+>\)/y;
+const BLOCK_MARKER = /^[ \t]*(?:>[ \t]*|(?:[-*+]|\d{1,9}[.)])[ \t]+)*(?:(?:[-*+]|\d{1,9}[.)])(?:[ \t]+\[[ xX]\])?|#{1,6})$/;
+
+function keepsLeadingSpace(markdown: string, index: number, leading: string): boolean {
+  if (!leading) return false;
+  if (/[\r\n]/.test(leading)) return true;
+  let lineStart = index;
+  while (lineStart > 0 && !/[\r\n]/.test(markdown[lineStart - 1])) lineStart--;
+  return BLOCK_MARKER.test(markdown.slice(lineStart, index));
+}
 
 interface Link {
   label: string;
@@ -53,9 +62,10 @@ function* citationGroups(markdown: string) {
       if (next[1] === ')') {
         opening.lastIndex = separator.lastIndex;
         // Only trim inline spacing. Line breaks can close a code fence,
-        // and indentation can keep the citation inside a list item.
+        // indentation keeps a citation inside a list item, and line-start
+        // list/heading markers require the space before their content.
         const leading = match[1];
-        const start = match.index + (/[\r\n]/.test(leading) ? leading.length : 0);
+        const start = match.index + (keepsLeadingSpace(markdown, match.index, leading) ? leading.length : 0);
         yield { start, end: opening.lastIndex, links };
         break;
       }

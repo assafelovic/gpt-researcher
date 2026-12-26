@@ -47,6 +47,16 @@ test('a citation in a second list paragraph keeps its indentation', () => {
   assert.ok(numberCitations(report, () => 1).startsWith('- Evidence\n\n  <sup class="cites">'));
 });
 
+test('a citation at the start of a list item or heading keeps the marker spacing', () => {
+  const citation = '([Study](https://example.org/paper))';
+  for (const prefix of ['- ', '* ', '+ ', '1. ', '2) ', '  - ', '- [x] ', '> - ', '# ', 'Intro\r\n## ']) {
+    const html = numberCitations(prefix + citation, () => 1);
+    assert.ok(html.startsWith(prefix + '<sup class="cites">'), prefix);
+  }
+  const inline = numberCitations('- Claim ' + citation, () => 1);
+  assert.ok(inline.startsWith('- Claim<sup class="cites">'));
+});
+
 test('an unfinished link is left alone while the report is streaming', () => {
   const partial = 'See ([A](https://example.org/a(b)';
   assert.deepEqual(citedUrls(partial), []);
