@@ -81,7 +81,11 @@ class GetXAPISearch:
                 or tweet.get("username")
                 or "unknown"
             )
-            text = tweet.get("text") or tweet.get("full_text") or ""
+            text = tweet.get("text")
+            if not isinstance(text, str) or not text:
+                text = tweet.get("full_text")
+            if not isinstance(text, str):
+                text = ""
             tweet_id = tweet.get("id") or tweet.get("id_str") or ""
 
             likes = tweet.get("likeCount") or tweet.get("favorite_count") or 0

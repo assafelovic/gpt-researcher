@@ -68,6 +68,23 @@ class TestXquikNullFields(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertIn("@bob", results[0]["title"])
 
+    def test_non_string_text_keeps_surrounding_tweets(self):
+        results = self._run_with_payload({
+            "tweets": [
+                {"id": "1", "text": "first"},
+                {"id": "2", "text": {"bad": True}},
+                {"id": "3", "text": ["not", "text"]},
+                {"id": "4", "text": "last"},
+            ]
+        })
+
+        self.assertEqual(
+            [r["title"] for r in results],
+            ["@unknown: first", "@unknown: ", "@unknown: ", "@unknown: last"],
+        )
+        self.assertTrue(results[1]["body"].startswith("\n\n["))
+        self.assertTrue(results[2]["body"].startswith("\n\n["))
+
     def test_null_tweets_returns_empty_list(self):
         results = self._run_with_payload({"tweets": None})
         self.assertEqual(results, [])
