@@ -71,6 +71,15 @@ def test_cost_is_reported_from_input_tokens():
     assert costs == [pytest.approx(client.calls * 100 / 1e6 * jev_filter.JEV_INPUT_PRICE_PER_MTOK)]
 
 
+def test_shortcut_drops_blank_pages_without_scoring():
+    client = FakeClient({})
+    pages = [_page("blank", " \t"), _page("study", "  evidence")]
+    context = _run(JevContextCompressor(pages, client=client).async_get_context("q"))
+    assert client.calls == 0
+    assert "blank" not in context
+    assert "Source: study" in context and "  evidence" in context
+
+
 def _transport(responses):
     """Serve the given (status, body) pairs in order and record requests."""
     seen = []

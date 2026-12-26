@@ -225,6 +225,7 @@ class ContextCompressor:
                     },
                 )
                 for doc in self.documents[:max_results]
+                if (doc.get("raw_content") or "").strip()
             ]
             return self.prompt_family.pretty_print_docs(direct_docs, max_results)
 
