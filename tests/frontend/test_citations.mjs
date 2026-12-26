@@ -32,6 +32,21 @@ test('escaped parentheses are literal parts of the destination', () => {
   assert.equal(citationCounts(report).size, 2);
 });
 
+test('a citation after a code fence starts on its own line', () => {
+  const example = '```python\r\nprint(1)\r\n```\r\n\r\n';
+  const next = '\r\n\r\n## Findings';
+  const report = `${example}([Study](https://example.org/paper))${next}`;
+
+  const html = numberCitations(report, () => 1);
+  assert.ok(html.startsWith(`${example}<sup class="cites">`));
+  assert.ok(html.endsWith(`</sup>${next}`));
+});
+
+test('a citation in a second list paragraph keeps its indentation', () => {
+  const report = '- Evidence\n\n  ([Study](https://example.org/paper))';
+  assert.ok(numberCitations(report, () => 1).startsWith('- Evidence\n\n  <sup class="cites">'));
+});
+
 test('an unfinished link is left alone while the report is streaming', () => {
   const partial = 'See ([A](https://example.org/a(b)';
   assert.deepEqual(citedUrls(partial), []);
