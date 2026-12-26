@@ -60,7 +60,11 @@ def _forwarded_mcp_configs(monkeypatch, tmp_path, mcp_configs):
     return bound.arguments["mcp_configs"] or []
 
 
-@pytest.mark.parametrize("flag", [None, "false", "0"], ids=["unset", "false", "0"])
+@pytest.mark.parametrize(
+    "flag",
+    [None, "", "false", "0", '""', '"false"', "false # not needed here", "# not needed here"],
+    ids=["unset", "empty", "false", "0", "quoted-empty", "quoted-false", "false-with-comment", "only-comment"],
+)
 def test_default_keeps_client_mcp_configs_unchanged(monkeypatch, tmp_path, flag):
     if flag is None:
         monkeypatch.delenv("RESTRICT_CLIENT_MCP_STDIO", raising=False)
@@ -80,6 +84,23 @@ def test_restriction_drops_stdio_bound_configs(monkeypatch, tmp_path, mcp_config
     converted = MCPClientManager(forwarded).convert_configs_to_langchain_format()
     assert not any(cfg.get("transport") == "stdio" for cfg in converted.values()), converted
     assert PLACEHOLDER not in json.dumps(forwarded)
+
+
+# `docker run --env-file` passes quotes and trailing comments as part of the value.
+@pytest.mark.parametrize("flag", ['"true"', "'1'", "true # keep on", '"on" # keep on'])
+def test_quotes_and_comments_do_not_turn_restriction_off(monkeypatch, tmp_path, caplog, flag):
+    monkeypatch.setenv("RESTRICT_CLIENT_MCP_STDIO", flag)
+
+    assert _forwarded_mcp_configs(monkeypatch, tmp_path, STDIO_BOUND_CONFIGS["command-only"]) == []
+    assert "Unknown RESTRICT_CLIENT_MCP_STDIO" not in caplog.text
+
+
+@pytest.mark.parametrize("flag", ["enabled", "ture"])
+def test_unknown_value_turns_restriction_on_with_a_warning(monkeypatch, tmp_path, caplog, flag):
+    monkeypatch.setenv("RESTRICT_CLIENT_MCP_STDIO", flag)
+
+    assert _forwarded_mcp_configs(monkeypatch, tmp_path, STDIO_BOUND_CONFIGS["command-only"]) == []
+    assert f"Unknown RESTRICT_CLIENT_MCP_STDIO value {flag!r}" in caplog.text
 
 
 def test_restriction_keeps_network_configs(monkeypatch, tmp_path):
