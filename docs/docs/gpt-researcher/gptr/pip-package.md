@@ -8,7 +8,7 @@
 
 Follow these easy steps to get started:
 
-0. **Pre-requisite**: Ensure Python 3.10+ is installed on your machine 💻
+0. **Pre-requisite**: Ensure Python 3.12+ is installed on your machine 💻
 1. **Install gpt-researcher**: Grab the official package from [PyPi](https://pypi.org/project/gpt-researcher/).
 
 ```bash
