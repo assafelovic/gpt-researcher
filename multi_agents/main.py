@@ -40,8 +40,9 @@ import json
 from gpt_researcher.config import Config
 from gpt_researcher.utils.enum import Tone
 
-# Run with LangSmith if API key is set
-if os.environ.get("LANGCHAIN_API_KEY"):
+# Run with LangSmith if API key is set, unless tracing is explicitly turned off
+_tracing = os.environ.get("LANGCHAIN_TRACING_V2") or os.environ.get("LANGSMITH_TRACING") or "true"
+if os.environ.get("LANGCHAIN_API_KEY") and _tracing.strip().lower() in ("1", "true", "yes", "on"):
     os.environ["LANGCHAIN_TRACING_V2"] = "true"
 
 def open_task():
@@ -65,9 +66,14 @@ def open_task():
 
     return task
 
-async def run_research_task(query, websocket=None, stream_output=None, tone=Tone.Objective, headers=None):
+async def run_research_task(query, websocket=None, stream_output=None, tone=Tone.Objective, headers=None,
+                            mcp_configs=None, mcp_strategy=None):
     task = open_task()
     task["query"] = query
+    if mcp_configs is not None:
+        task["mcp_configs"] = mcp_configs
+    if mcp_strategy is not None:
+        task["mcp_strategy"] = mcp_strategy
 
     chief_editor = ChiefEditorAgent(task, websocket, stream_output, tone, headers)
     research_report = await chief_editor.run_research_task()

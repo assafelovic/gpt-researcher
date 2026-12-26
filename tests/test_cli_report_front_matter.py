@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+import yaml
 from docx import Document
 
 import cli
@@ -42,9 +43,9 @@ def pdf_renderer(monkeypatch):
     return rendered
 
 
-async def run_cli(*flags):
+async def run_cli(*flags, query="Solar storage"):
     await cli.main(
-        cli.cli.parse_args(["Solar storage", "--report_type", "research_report", *flags])
+        cli.cli.parse_args([query, "--report_type", "research_report", *flags])
     )
 
 
@@ -56,6 +57,23 @@ async def test_markdown_keeps_the_front_matter(offline_cli):
     assert markdown.startswith('---\ntask_id: "')
     assert 'query: "Solar storage"\n' in markdown
     assert markdown.endswith("---\n" + REPORT)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query",
+    [
+        'Compare "solar" and wind.\n  Include storage costs.',
+        "Résumé du projet\n---\nDétails du stockage",
+    ],
+)
+async def test_markdown_preserves_multiline_query(offline_cli, query):
+    await run_cli("--no-pdf", "--no-docx", query=query)
+
+    markdown = Path("outputs/Solar_storage.md").read_text(encoding="utf-8")
+    metadata, body = markdown.removeprefix("---\n").split("\n---\n", 1)
+    assert yaml.safe_load(metadata)["query"] == query
+    assert body == REPORT
 
 
 @pytest.mark.asyncio

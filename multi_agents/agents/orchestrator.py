@@ -31,6 +31,10 @@ class ChiefEditorAgent:
     """Agent responsible for managing and coordinating editing tasks."""
 
     def __init__(self, task: dict, websocket=None, stream_output=None, tone=None, headers=None):
+        # MCP configs can hold credentials, so keep them out of the task: it becomes graph state, which tracing uploads :-)
+        self.mcp_configs = task.get("mcp_configs")
+        self.mcp_strategy = task.get("mcp_strategy")
+        task = {key: value for key, value in task.items() if key not in ("mcp_configs", "mcp_strategy")}
         self.task = task
         self.websocket = websocket
         self.stream_output = stream_output
@@ -54,8 +58,12 @@ class ChiefEditorAgent:
     def _initialize_agents(self):
         return {
             "writer": WriterAgent(self.websocket, self.stream_output, self.headers),
-            "editor": EditorAgent(self.websocket, self.stream_output, self.tone, self.headers),
-            "research": ResearchAgent(self.websocket, self.stream_output, self.tone, self.headers),
+            "editor": EditorAgent(self.websocket, self.stream_output, self.tone, self.headers,
+                                  mcp_configs=self.mcp_configs,
+                                  mcp_strategy=self.mcp_strategy),
+            "research": ResearchAgent(self.websocket, self.stream_output, self.tone, self.headers,
+                                      mcp_configs=self.mcp_configs,
+                                      mcp_strategy=self.mcp_strategy),
             "publisher": PublisherAgent(self.output_dir, self.websocket, self.stream_output, self.headers),
             "human": HumanAgent(self.websocket, self.stream_output, self.headers),
             "fact_checker": FactCheckerAgent(self.websocket, self.stream_output, self.headers),

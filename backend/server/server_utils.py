@@ -4,6 +4,7 @@ import os
 import re
 import time
 import shutil
+import tempfile
 import traceback
 from typing import Awaitable, Dict, List, Any
 from fastapi.responses import JSONResponse, FileResponse
@@ -23,6 +24,7 @@ from datetime import datetime
 from fastapi import HTTPException, WebSocketDisconnect
 import logging
 import hashlib
+import uuid
 
 from .multi_agent_runner import run_multi_agent_task
 from .ws_security import restrict_client_mcp_configs
@@ -44,23 +46,12 @@ class CustomLogsHandler:
     def __init__(self, websocket, task: str):
         self.logs = []
         self.websocket = websocket
-        sanitized_filename = sanitize_filename(f"task_{int(time.time())}_{task}")
+        sanitized_filename = unique_task_filename(task)
         self.log_file = os.path.join("outputs", f"{sanitized_filename}.json")
         self.timestamp = datetime.now().isoformat()
         # Initialize log file with metadata
         os.makedirs("outputs", exist_ok=True)
-        with open(self.log_file, 'w') as f:
-            json.dump({
-                "timestamp": self.timestamp,
-                "events": [],
-                "content": {
-                    "query": "",
-                    "sources": [],
-                    "context": [],
-                    "report": "",
-                    "costs": 0.0
-                }
-            }, f, indent=2)
+        self._write_log_file(self._empty_log_data())
 
     async def send_json(self, data: Dict[str, Any]) -> None:
         """Store log data and send to websocket"""
@@ -68,9 +59,22 @@ class CustomLogsHandler:
         if self.websocket:
             await self.websocket.send_json(data)
             
-        # Read current log file
-        with open(self.log_file, 'r') as f:
-            log_data = json.load(f)
+        # Read current log file. A file left incomplete by an older
+        # non-atomic write must not block every later update, so start
+        # from a fresh structure instead of raising JSONDecodeError.
+        try:
+            with open(self.log_file, 'r') as f:
+                log_data = json.load(f)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            logger.warning(
+                "Research log %s is not valid JSON; starting a fresh log",
+                self.log_file,
+            )
+            log_data = self._empty_log_data()
+        if not isinstance(log_data, dict):
+            log_data = self._empty_log_data()
+        log_data.setdefault('events', [])
+        log_data.setdefault('content', {})
             
         # Update appropriate section based on data type
         if data.get('type') == 'logs':
@@ -83,9 +87,43 @@ class CustomLogsHandler:
             # Update content section for other types of data
             log_data['content'].update(data)
             
-        # Save updated log file
-        with open(self.log_file, 'w') as f:
-            json.dump(log_data, f, indent=2)
+        # Save updated log file atomically: a failed serialization or
+        # write must not truncate previously saved events (#2470).
+        self._write_log_file(log_data)
+
+    def _empty_log_data(self) -> Dict[str, Any]:
+        return {
+            "timestamp": self.timestamp,
+            "events": [],
+            "content": {
+                "query": "",
+                "sources": [],
+                "context": [],
+                "report": "",
+                "costs": 0.0
+            }
+        }
+
+    def _write_log_file(self, log_data: Dict[str, Any]) -> None:
+        # Serialize before touching the filesystem so unserializable
+        # metadata cannot corrupt the existing log.
+        payload = json.dumps(log_data, indent=2)
+        directory = os.path.dirname(os.path.abspath(self.log_file))
+        fd, tmp_path = tempfile.mkstemp(
+            dir=directory, prefix=".tmp-log-", suffix=".json"
+        )
+        try:
+            with os.fdopen(fd, 'w') as f:
+                f.write(payload)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp_path, self.log_file)
+        except BaseException:
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            raise
 
 
 class Researcher:
@@ -108,7 +146,7 @@ class Researcher:
         report = await self.researcher.write_report()
         
         # Generate the files
-        sanitized_filename = sanitize_filename(f"task_{int(time.time())}_{self.query}")
+        sanitized_filename = unique_task_filename(self.query)
         file_paths = await generate_report_files(report, sanitized_filename)
         
         # Get the JSON log path that was created by CustomLogsHandler
@@ -130,6 +168,19 @@ def sanitize_filename(filename: str) -> str:
     # Reassemble and clean the filename
     sanitized = f"{prefix}_{timestamp}_{task_hash}"
     return re.sub(r"[^\w\s-]", "", sanitized).strip()
+
+
+def unique_task_filename(task: str) -> str:
+    """Output filename for one research request.
+
+    The timestamp has one-second resolution and the task hash is
+    deterministic, so two identical queries submitted within the same
+    second would otherwise share a filename and the later report (and
+    its JSON log) would silently overwrite the earlier one. The random
+    suffix keeps every request's output files distinct.
+    """
+    base = sanitize_filename(f"task_{int(time.time())}_{task}")
+    return f"{base}_{uuid.uuid4().hex[:8]}"
 
 
 async def handle_start_command(websocket, data: str, manager):
@@ -165,7 +216,8 @@ async def handle_start_command(websocket, data: str, manager):
         "report": ""
     })
 
-    sanitized_filename = sanitize_filename(f"task_{int(time.time())}_{task}")
+    # The report files share the log's unique name :-)
+    sanitized_filename = Path(logs_handler.log_file).stem
 
     report = await manager.start_streaming(
         task,
@@ -181,6 +233,7 @@ async def handle_start_command(websocket, data: str, manager):
         mcp_strategy,
         mcp_configs,
         max_search_results,
+        logs_handler=logs_handler,
     )
     report = str(report)
     file_paths = await generate_report_files(report, sanitized_filename)

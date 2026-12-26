@@ -18,6 +18,9 @@ from .llm import create_chat_completion
 
 logger = logging.getLogger(__name__)
 
+# How many times one completion may run the tools the model asks for.
+MAX_TOOL_ROUNDS = 5
+
 
 def _track_response_cost(
     *,
@@ -61,6 +64,8 @@ async def create_chat_completion_with_tools(
     
     This function uses LangChain's bind_tools() to enable function calling in a 
     provider-agnostic way. The AI decides autonomously when and how to use tools.
+    It can call tools again after reading earlier results, for up to
+    MAX_TOOL_ROUNDS rounds, and is then asked to answer with what it has.
     
     Args:
         messages: List of chat messages with role and content
@@ -126,9 +131,12 @@ async def create_chat_completion_with_tools(
             cost_callback=cost_callback,
         )
         
-        # Process tool calls if any were made
+        # Run the requested tools until the model answers without asking for more
         tool_calls_metadata = []
-        if hasattr(response, 'tool_calls') and response.tool_calls:
+        tool_rounds = 0
+        while getattr(response, 'tool_calls', None) and tool_rounds <= MAX_TOOL_ROUNDS:
+            limit_reached = tool_rounds == MAX_TOOL_ROUNDS
+            tool_rounds += 1
             logger.info(f"LLM made {len(response.tool_calls)} tool calls")
             
             # Add the assistant's response with tool calls to the conversation
@@ -139,6 +147,14 @@ async def create_chat_completion_with_tools(
                 tool_name = tool_call.get('name', 'unknown')
                 tool_args = tool_call.get('args', {})
                 tool_id = tool_call.get('id', '')
+                
+                if limit_reached:
+                    # Providers reject a conversation with unanswered tool calls
+                    lc_messages.append(ToolMessage(
+                        content="Tool call limit reached. Answer with the information you already have.",
+                        tool_call_id=tool_id,
+                    ))
+                    continue
                 
                 logger.info(f"Tool called: {tool_name}")
                 if tool_args:
@@ -186,26 +202,22 @@ async def create_chat_completion_with_tools(
                     "result": str(tool_result)[:200] + "..." if len(str(tool_result)) > 200 else str(tool_result)
                 })
             
-            # Get final response from LLM after tool execution
-            logger.info("Getting final response from LLM after tool execution")
-            final_response = await llm_with_tools.ainvoke(lc_messages)
+            # Get the next response from LLM after tool execution
+            logger.info("Getting next response from LLM after tool execution")
+            response = await llm_with_tools.ainvoke(lc_messages)
              
             # Track costs if callback provided
             _track_response_cost(
                 llm_provider=llm_provider,
                 model=model,
                 input_payload=lc_messages,
-                response_message=final_response,
+                response_message=response,
                 request_options=provider_kwargs,
                 cost_callback=cost_callback,
             )
              
-            # With tools bound, some models answer through the Responses API, whose content is a list of blocks :-)
-            return final_response.text, tool_calls_metadata
-         
-        else:
-            # No tool calls, return regular response
-            return response.text, []
+        # With tools bound, some models answer through the Responses API, whose content is a list of blocks :-)
+        return response.text, tool_calls_metadata
         
     except Exception as e:
         error_type = type(e).__name__

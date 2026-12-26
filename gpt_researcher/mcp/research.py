@@ -10,6 +10,32 @@ from typing import List, Dict, Any
 logger = logging.getLogger(__name__)
 
 
+def _analysis_text(response) -> str:
+    """Extract plain text from a LangChain response.
+
+    Anthropic, OpenAI Responses and Gemini adapters can expose ``content``
+    as a list of structured blocks (text, tool_use, function_call, ...)
+    instead of a string. Only the text blocks are analysis; tool-call
+    metadata must not be stored as a research result, and a tool-only
+    response yields an empty string.
+    """
+    content = getattr(response, "content", None)
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") in ("text", "output_text"):
+                text = block.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+        return "\n".join(parts)
+    text = getattr(response, "text", None)
+    return text if isinstance(text, str) else ""
+
+
 class MCPResearchSkill:
     """
     Handles research execution using selected MCP tools.
@@ -77,6 +103,11 @@ class MCPResearchSkill:
             # Invoke LLM with tools
             logger.info("LLM researching with bound tools...")
             response = await llm_with_tools.ainvoke(messages)
+            self._record_llm_cost(
+                messages=messages,
+                response=response,
+                provider_kwargs=provider_kwargs,
+            )
             
             # Process tool calls and results
             research_results = []
@@ -134,17 +165,22 @@ class MCPResearchSkill:
                         logger.error(f"Error executing tool {tool_name}: {e}")
                         continue
                         
-            # Also include the LLM's own analysis/response as a result
-            if hasattr(response, 'content') and response.content:
+            # Also include the LLM's own analysis/response as a result.
+            # Structured content blocks must be reduced to their text first:
+            # storing the raw list makes context aggregation fail on
+            # ``content.strip()`` and discard the tool results above, and a
+            # >300-block list breaks the preview concatenation below.
+            analysis = _analysis_text(response)
+            if analysis.strip():
                 llm_analysis = {
                     "title": f"LLM Analysis: {query}",
                     "href": "mcp://llm_analysis",
-                    "body": response.content
+                    "body": analysis
                 }
                 research_results.append(llm_analysis)
-                
+
                 # Log LLM analysis content
-                analysis_preview = response.content[:300] + "..." if len(response.content) > 300 else response.content
+                analysis_preview = analysis[:300] + "..." if len(analysis) > 300 else analysis
                 logger.debug(f"LLM Analysis: {analysis_preview}")
                 logger.info("Added LLM analysis to results")
             
@@ -154,6 +190,43 @@ class MCPResearchSkill:
         except Exception as e:
             logger.error(f"Error in LLM research with tools: {e}")
             return []
+
+    def _record_llm_cost(
+        self,
+        messages: list[dict[str, Any]],
+        response: Any,
+        provider_kwargs: dict[str, Any],
+    ) -> None:
+        """Record cost for a tool-bound LLM invocation when a researcher callback is available."""
+        cost_callback = (
+            self.researcher.add_costs
+            if self.researcher is not None and callable(getattr(self.researcher, "add_costs", None))
+            else None
+        )
+        if cost_callback is None:
+            return
+
+        from ..utils.costs import calculate_llm_cost
+
+        content = getattr(response, "content", None)
+        if isinstance(content, str):
+            output_content = content
+        elif content:
+            output_content = str(content)
+        else:
+            tool_calls = getattr(response, "tool_calls", None)
+            output_content = str(tool_calls) if tool_calls else ""
+
+        llm_cost = calculate_llm_cost(
+            llm_provider=self.cfg.strategic_llm_provider,
+            model=self.cfg.strategic_llm_model,
+            input_content=str(messages),
+            output_content=output_content,
+            response_metadata=getattr(response, "response_metadata", None),
+            usage_metadata=getattr(response, "usage_metadata", None),
+            request_options=provider_kwargs,
+        )
+        cost_callback(llm_cost)
 
     def _process_tool_result(self, tool_name: str, result: Any) -> List[Dict[str, str]]:
         """
@@ -169,11 +242,13 @@ class MCPResearchSkill:
         search_results = []
         
         try:
-            # 1) First: handle MCP result wrapper with structured_content/content
-            if isinstance(result, dict) and ("structured_content" in result or "content" in result):
-                search_results = []
-                # Prefer structured_content when present
+            # MCP wire results use structuredContent, while adapters may use snake case.
+            if isinstance(result, dict) and (
+                "structured_content" in result or "structuredContent" in result or "content" in result
+            ):
                 structured = result.get("structured_content")
+                if structured is None:
+                    structured = result.get("structuredContent")
                 if isinstance(structured, dict):
                     items = structured.get("results")
                     if isinstance(items, list):
@@ -213,8 +288,8 @@ class MCPResearchSkill:
                     else:
                         body_text = str(result)
                     search_results.append({
-                        "title": f"Result from {tool_name}",
-                        "href": f"mcp://{tool_name}",
+                        "title": result.get("title", f"Result from {tool_name}"),
+                        "href": result.get("href", result.get("url", f"mcp://{tool_name}")),
                         "body": body_text,
                     })
                 return search_results

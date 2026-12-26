@@ -10,12 +10,14 @@ python cli.py "<query>" --report_type <report_type> --tone <tone> --query_domain
 """
 import argparse
 import asyncio
+import os
 import re
 from argparse import RawTextHelpFormatter
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
 
+import yaml
 from dotenv import load_dotenv
 
 from backend.report_type import DetailedReport
@@ -87,9 +89,18 @@ cli.add_argument(
 # Arg: Encoding
 # =====================================
 
+def _text_encoding(name: str) -> str:
+    # Reject a bad name before the research runs, not when its report is saved :-)
+    try:
+        "".encode(name)
+    except LookupError as e:
+        raise argparse.ArgumentTypeError(str(e)) from None
+    return name
+
+
 cli.add_argument(
     "--encoding",
-    type=str,
+    type=_text_encoding,
     help="The encoding to use for the output file (default: utf-8).",
     default="utf-8"
 )
@@ -219,8 +230,10 @@ def _build_frontmatter(
     query_domains (when non-empty), created_at, sources_count, total_cost_usd.
     """
     def _yaml_quote(v: str) -> str:
-        # Double-quoted YAML string with backslash/quote escaping.
-        return '"' + str(v).replace("\\", "\\\\").replace('"', '\\"') + '"'
+        # Keep each value on one line so a query cannot end the front matter.
+        return yaml.safe_dump(
+            str(v), default_style='"', allow_unicode=True, width=float("inf")
+        ).rstrip("\n")
 
     query_domains = [d for d in (args.query_domains.split(",") if args.query_domains else []) if d]
     sources_count = len(researcher.visited_urls) if researcher else 0
@@ -338,7 +351,15 @@ async def main(args):
     output_dir = Path("outputs")
     output_dir.mkdir(parents=True, exist_ok=True)
     md_path = _resolve_unique_path(output_dir, safe_stem, ".md")
-    md_path.write_text(final_markdown, encoding="utf-8")
+    # Encode before opening the file so a codec error cannot leave an empty report.
+    markdown = final_markdown.replace("\n", os.linesep)
+    try:
+        markdown_bytes = markdown.encode(args.encoding)
+    except UnicodeEncodeError as e:
+        # The research is already paid for, so keep the report :-)
+        print(f"Warning: the report cannot be written as {args.encoding} ({e.reason}); using utf-8.")
+        markdown_bytes = markdown.encode("utf-8")
+    md_path.write_bytes(markdown_bytes)
     print(f"Report written to '{md_path}'")
 
     # PDF/DOCX share the same stem so the three files stay grouped together.

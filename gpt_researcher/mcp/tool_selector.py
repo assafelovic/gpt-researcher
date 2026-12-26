@@ -93,6 +93,18 @@ class MCPToolSelector:
                 logger.warning("Tool selection response was not a JSON object, using fallback")
                 return self._fallback_tool_selection(all_tools, max_tools)
 
+            # An explicitly empty selection is a decision, not a failure:
+            # the model judged every available tool irrelevant. Preserve it
+            # instead of overriding it with keyword fallback, which would
+            # bind (and possibly execute) unrelated tools. Fallback remains
+            # for missing/malformed responses and unusable selections.
+            if selection_result.get("selected_tools") == []:
+                logger.info(
+                    "LLM explicitly selected no tools: %s",
+                    selection_result.get("selection_reasoning", "No reasoning provided"),
+                )
+                return []
+
             selected_tools = []
             selected_indexes = set()
 

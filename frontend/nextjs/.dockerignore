@@ -2,6 +2,7 @@
 
 # Ignore env containing secrets
 .env
+.env*.local
 .venv
 .envrc
 
