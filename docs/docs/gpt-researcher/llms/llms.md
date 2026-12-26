@@ -512,6 +512,34 @@ Rapid-MLX does not require an API key; `local` is a placeholder for the OpenAI c
 
 The example pins port 8080 because GPT Researcher's web app uses 8000. Without `--port`, Rapid-MLX picks the first free port from 8000, so `OPENAI_BASE_URL` could point at the wrong port.
 
+## dory2-metal
+
+[dory2-metal](https://github.com/maralski/dory2-metal) runs NVIDIA's Nemotron-Labs-Dory2.0-4B on the GPU of an Apple Silicon Mac, behind an OpenAI-compatible API. Install it, download the model (8.2 GB, of which 4 GB stay) and start the server:
+
+```bash
+brew install maralski/tap/dory2-metal
+dory pull
+dory serve
+```
+
+Set the following environment variables in GPT Researcher's `.env` file:
+
+```env
+OPENAI_BASE_URL=http://127.0.0.1:8427/v1
+OPENAI_API_KEY=local
+FAST_LLM=openai:dory2-4b-k1
+SMART_LLM=openai:dory2-4b-k4
+STRATEGIC_LLM=openai:dory2-4b-k4
+
+# The server has no embedding model; this filter needs none
+CONTEXT_FILTER=keyword
+
+# Web search without a search API key (pip install ddgs)
+RETRIEVER=duckduckgo
+```
+
+The model runs its middle layers one to four times per token, and the ending of its name says how often: `dory2-4b-k1` is the fastest, `dory2-4b-k4` the most careful. No API key is needed; `local` is a placeholder for the OpenAI client. The server answers one request at a time, so a report takes several minutes.
+
 ## Other Embedding Models
 
 ### Nomic
