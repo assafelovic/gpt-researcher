@@ -137,7 +137,9 @@ async def run_agent(task, report_type, report_source, source_urls, document_urls
             websocket=logs_handler,  # Use logs_handler instead of raw websocket
             stream_output=stream_output, 
             tone=tone, 
-            headers=headers
+            headers=headers,
+            mcp_configs=mcp_configs if mcp_enabled else None,
+            mcp_strategy=mcp_strategy if mcp_enabled else None
         )
         report = report.get("report", "")
 
