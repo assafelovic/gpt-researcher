@@ -81,7 +81,22 @@ class EditorAgent:
                 research_state, query, title, queries), config={"tags": ["gpt-researcher"]})
             for query in queries
         ]
-        results = await asyncio.gather(*final_drafts)
+        tasks = [asyncio.create_task(draft) for draft in final_drafts]
+        try:
+            results = await asyncio.gather(*tasks)
+        except BaseException:
+            # A failed review aborts the report, but gather leaves the other
+            # sections running. Don't interrupt cleanup already started by a disconnect.
+            for task in tasks:
+                if not task.done() and not task.cancelling():
+                    task.cancel()
+            cleanup = asyncio.gather(*tasks, return_exceptions=True)
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                await cleanup
+                raise
+            raise
         evidence = list(research_state.get("evidence", []))
         for result in results:
             evidence.extend(result.get("evidence", []))
