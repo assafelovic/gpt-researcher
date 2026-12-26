@@ -111,12 +111,11 @@ def test_resolve_max_cost_prefers_instance_over_config():
 
     assert researcher._resolve_max_cost(None) == pytest.approx(0.50)
     assert researcher._resolve_max_cost(0.15) == pytest.approx(0.15)
-    assert researcher._resolve_max_cost(0) == 0.0
 
 
 @pytest.mark.parametrize(
     "bad_value",
-    [-0.01, -5, float("nan"), float("inf"), float("-inf"), True, False, "0.5"],
+    [0, -0.01, -5, float("nan"), float("inf"), float("-inf"), True, False, "0.5"],
 )
 def test_resolve_max_cost_rejects_invalid_values(bad_value):
     researcher = _bare_researcher()

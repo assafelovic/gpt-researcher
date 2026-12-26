@@ -19,6 +19,7 @@ from .actions import (
     extract_sections,
     get_retrievers,
     get_search_results,
+    stream_output,
     table_of_contents,
 )
 from .config import Config
@@ -180,8 +181,8 @@ class GPTResearcher:
                 this research run. Overrides ``MAX_RESEARCH_COST`` in config
                 when provided. When reached, remaining sub-queries, recursive
                 deep-research branches, and optional pre-generated images are
-                skipped gracefully so already-gathered context can still be
-                used to write a report. Defaults to ``None`` (unlimited).
+                skipped, and the report is written from what was already found.
+                Defaults to ``None`` (unlimited).
         """
         self.kwargs = kwargs
         self.query = query
@@ -476,8 +477,7 @@ class GPTResearcher:
             "role": self.role
         })
         self._current_step = "research"
-        if not self.is_budget_exceeded():
-            self.context = await self.research_conductor.conduct_research()
+        self.context = await self.research_conductor.conduct_research()
 
         await self._log_event("research", step="research_completed", details={
             "context_length": len(self.context)
@@ -854,12 +854,18 @@ class GPTResearcher:
         )
         if resolved is None:
             return None
-        if isinstance(resolved, bool) or not isinstance(resolved, (int, float)):
-            raise ValueError("max_cost must be a finite non-negative number or None")
-        resolved_float = float(resolved)
-        if resolved_float < 0 or math.isnan(resolved_float) or math.isinf(resolved_float):
-            raise ValueError("max_cost must be a finite non-negative number or None")
-        return resolved_float
+        # Zero would stop every run before its first search, so it is not a way to say "no limit". :-)
+        if (
+            isinstance(resolved, bool)
+            or not isinstance(resolved, (int, float))
+            or not math.isfinite(resolved)
+            or resolved <= 0
+        ):
+            raise ValueError(
+                "max_cost (MAX_RESEARCH_COST) must be a finite number above 0, "
+                f"or None for no limit; got {resolved!r}"
+            )
+        return float(resolved)
 
     def get_costs(self) -> float:
         """Get the total accumulated API costs.
@@ -941,6 +947,14 @@ class GPTResearcher:
         if self.is_budget_exceeded() and not getattr(self, "_budget_exceeded_notified", False):
             self._budget_exceeded_notified = True
             max_cost = getattr(self, "max_cost", None)
+            if getattr(self, "verbose", False):
+                self._schedule_background_task(stream_output(
+                    "logs",
+                    "budget_exceeded",
+                    f"Research budget of ${max_cost:g} reached (${self.research_costs:.4f} spent). "
+                    "No new research will start; the report uses what was already found.",
+                    self.websocket,
+                ))
             if self.log_handler:
                 self._schedule_background_task(
                     self._log_event("research", step="budget_exceeded", details={

@@ -186,9 +186,6 @@ class ResearchConductor:
                 prompt_family=self.researcher.prompt_family
             )
                 
-        if self._is_budget_exceeded():
-            return self.researcher.context
-
         # Check if MCP retrievers are configured
         has_mcp_retriever = any("mcpretriever" in r.__name__.lower() for r in self.researcher.retrievers)
         if has_mcp_retriever and self._get_mcp_strategy() != "disabled":
@@ -320,14 +317,12 @@ class ResearchConductor:
                 page for page in self.researcher.get_research_sources()
                 if page.get("url") in visited and page.get("raw_content")
             ]
-        if new_search_urls and not self._is_budget_exceeded():
+        if new_search_urls:
             scraped_content.extend(
                 await self.researcher.scraper_manager.browse_urls(new_search_urls)
             )
         self.logger.info(f"Collected content from {len(scraped_content)} URLs")
 
-        if self._is_budget_exceeded():
-            return ""
         if self.researcher.vector_store:
             self.researcher.vector_store.load(scraped_content)
 
@@ -345,16 +340,14 @@ class ResearchConductor:
             context: List of context
         """
         self.logger.info(f"Starting vectorstore search for query: {query}")
-        if self._is_budget_exceeded():
-            self.logger.warning("Cost budget reached; skipping vectorstore search")
-            return []
         # Generate Sub-Queries including original query
         sub_queries = await self.plan_research(query, search_results=[])
         if self._is_budget_exceeded():
-            self.logger.warning("Cost budget reached after planning; skipping vectorstore sub-queries")
-            return []
+            # The lookup itself is not billed, so answer the original query from the store. :-)
+            self.logger.warning("Cost budget reached; skipping vectorstore sub-queries")
+            sub_queries = [query]
         # If this is not part of a sub researcher, add original query to research for better results
-        if self.researcher.report_type != "subtopic_report":
+        elif self.researcher.report_type != "subtopic_report":
             sub_queries.append(query)
 
         if self.researcher.verbose:
@@ -367,8 +360,6 @@ class ResearchConductor:
                 sub_queries,
             )
 
-        if self._is_budget_exceeded():
-            return []
         tasks = [
             asyncio.create_task(self._process_sub_query_with_vectorstore(sub_query, filter))
             for sub_query in sub_queries
@@ -392,7 +383,7 @@ class ResearchConductor:
             context: List of context
         """
         self.logger.info(f"Starting web search for query: {query}")
-        if self._is_budget_exceeded():
+        if self._is_budget_exceeded() and not scraped_data:
             self.logger.warning("Cost budget reached; skipping web search")
             return []
         
@@ -455,22 +446,15 @@ class ResearchConductor:
                     self.logger.info(f"MCP results cached: {len(mcp_context)} total context entries")
 
         # Generate Sub-Queries including original query
-        if self._is_budget_exceeded():
-            return []
         initial_results = await self._get_initial_search_results(query, query_domains)
-        if self._is_budget_exceeded():
-            return []
         sub_queries = await self.plan_research(query, query_domains, search_results=initial_results)
         self.logger.info(f"Generated sub-queries: {sub_queries}")
-        if self._is_budget_exceeded():
-            self.logger.warning("Cost budget reached after planning; stopping further web search")
-            return []
         
         # If this is not part of a sub researcher, add original query to research for better results
         if self.researcher.report_type != "subtopic_report":
             sub_queries.append(query)
 
-        if self.researcher.verbose:
+        if self.researcher.verbose and not self._is_budget_exceeded():
             await stream_output(
                 "logs",
                 "subqueries",
@@ -485,12 +469,14 @@ class ResearchConductor:
             # Read the sources that informed planning before later searches can
             # lose them. Keep supplied-document and MCP-only paths unchanged.
             initial_context = ""
-            if not scraped_data and initial_results and not self._is_budget_exceeded():
+            if not scraped_data and initial_results:
                 initial_context = await self._get_context_from_initial_results(
                     query, query_domains, initial_results
                 )
             if self._is_budget_exceeded():
-                return initial_context or []
+                # Search for nothing new, but use supplied documents and paid MCP results. :-)
+                self.logger.warning("Cost budget reached; stopping further web search")
+                sub_queries = [query] if scraped_data or self._mcp_results_cache else []
             context = await asyncio.gather(
                 *[
                     self._process_sub_query(sub_query, scraped_data, query_domains)
@@ -623,7 +609,7 @@ class ResearchConductor:
 
     async def _process_sub_query(self, sub_query: str, scraped_data: list = [], query_domains: list = []):
         """Takes in a sub query and scrapes urls based on it and gathers context."""
-        if self._is_budget_exceeded():
+        if self._is_budget_exceeded() and not scraped_data and not self._mcp_results_cache:
             self.logger.warning(f"Cost budget reached; skipping sub-query '{sub_query}'")
             return ""
         if self.json_handler:
@@ -715,7 +701,7 @@ class ResearchConductor:
                 self.logger.info(f"Scraped data size: {len(scraped_data)}")
 
             # Get similar content based on scraped data
-            if scraped_data and not self._is_budget_exceeded():
+            if scraped_data:
                 web_context = await self.researcher.context_manager.get_similar_content_by_query(sub_query, scraped_data)
                 self.logger.info(f"Web content found for sub-query: {len(str(web_context)) if web_context else 0} chars")
             elif getattr(self.researcher, "research_observer", None) is not None:
@@ -916,9 +902,6 @@ class ResearchConductor:
         Returns:
             str: The context gathered from search
         """
-        if self._is_budget_exceeded():
-            self.logger.warning(f"Cost budget reached; skipping vectorstore sub-query '{sub_query}'")
-            return ""
         if self.researcher.verbose:
             await stream_output(
                 "logs",
@@ -927,8 +910,6 @@ class ResearchConductor:
                 self.researcher.websocket,
             )
 
-        if self._is_budget_exceeded():
-            return ""
         context = await self.researcher.context_manager.get_similar_content_by_query_with_vectorstore(sub_query, filter)
 
         return context
@@ -965,7 +946,7 @@ class ResearchConductor:
             data = await self._scrape_data_by_urls(
                 query, query_domains, initial_results=initial_results
             )
-            if data and not self._is_budget_exceeded():
+            if data:
                 return await self.researcher.context_manager.get_similar_content_by_query(query, data)
         except Exception as e:
             # An unavailable planning source must not prevent follow-up research.
@@ -986,7 +967,7 @@ class ResearchConductor:
         if initial_results is not None:
             retrievers = self._get_planning_retrievers()[:1]
         for retriever_class in retrievers:
-            if self._is_budget_exceeded():
+            if initial_results is None and self._is_budget_exceeded():
                 break
             # Skip MCP retrievers as they don't provide URLs for scraping
             if "mcpretriever" in retriever_class.__name__.lower():
@@ -1141,8 +1122,6 @@ class ResearchConductor:
             )
 
         # Scrape URLs that need fetching (skip those already provided by retrievers)
-        if self._is_budget_exceeded():
-            return prefetched_content
         scraped_content = await self.researcher.scraper_manager.browse_urls(new_search_urls)
 
         # Merge pre-fetched content from retrievers that already provide full text

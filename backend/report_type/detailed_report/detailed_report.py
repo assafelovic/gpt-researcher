@@ -5,6 +5,7 @@ from typing import List, Dict, Set, Optional, Any
 from fastapi import WebSocket
 
 from gpt_researcher import GPTResearcher
+from gpt_researcher.skills.deep_research import MAX_CONTEXT_WORDS, trim_context_to_word_limit
 
 
 class DetailedReport:
@@ -93,6 +94,8 @@ class DetailedReport:
         if self._is_budget_exceeded():
             return await self.gpt_researcher.write_report()
         subtopics = await self._get_all_subtopics()
+        if self._is_budget_exceeded():
+            return await self.gpt_researcher.write_report()
         report_introduction = await self.gpt_researcher.write_introduction()
         _, report_body = await self._generate_subtopic_reports(subtopics)
         self.gpt_researcher.visited_urls.update(self.global_urls)
@@ -178,12 +181,17 @@ class DetailedReport:
         if not subtopic_reports and self._is_budget_exceeded():
             # No section was written. Let the parent synthesize a single report
             # from the original context and any completed subtopic research.
-            context = []
-            for researcher in [self.gpt_researcher, *(child for child, _ in researched)]:
-                data = researcher.get_research_context()
-                if data:
-                    context.extend(data if isinstance(data, list) else [data])
-            self.gpt_researcher.context = context
+            contexts = [
+                researcher.get_research_context()
+                for researcher in [self.gpt_researcher, *(child for child, _ in researched)]
+            ]
+            contexts = [data if isinstance(data, list) else [data] for data in contexts if data]
+            # Each one was sized for its own prompt; share one prompt between them. :-)
+            self.gpt_researcher.context = [
+                item
+                for data in contexts
+                for item in trim_context_to_word_limit(data, MAX_CONTEXT_WORDS // len(contexts))
+            ]
 
         return subtopic_reports, subtopics_report_body
 
@@ -206,6 +214,7 @@ class DetailedReport:
             source_urls=self.source_urls,
             document_urls=self.document_urls,
             config_path=self.config_path,
+            # Propagate MCP configuration so follow-up researchers can use MCP
             mcp_configs=self.gpt_researcher.mcp_configs,
             mcp_strategy=self.gpt_researcher.mcp_strategy,
             _budget_parent=self.gpt_researcher,

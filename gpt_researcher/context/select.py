@@ -88,6 +88,7 @@ async def select_context(
     cost_callback: Callable[[float], None] | None = None,
     embeddings: Callable[[], object] | None = None,
     on_selected: Callable[[dict], None] | None = None,
+    free_only: bool = False,
 ) -> str:
     """Context for ``query`` from ``pages`` (dicts with ``raw_content``, ``url``, ``title``).
 
@@ -106,6 +107,9 @@ async def select_context(
     counts, a ``reason_code`` when nothing was selected, and the URL, rank,
     offsets and score of each chunk in the context (no page text). It never
     changes the context, and its failures are logged, not raised.
+
+    ``free_only`` replaces the Jev and embeddings filters with keyword ranking,
+    for runs that have spent their research budget.
     """
     if max_results is not None:
         max_results = max(0, max_results)
@@ -147,6 +151,9 @@ async def select_context(
     if total_chars < int(os.environ.get("COMPRESSION_THRESHOLD", "8000")) and len(pages) <= default_limit:
         docs = [doc for doc in _as_documents(pages) if doc.page_content.strip()]
         return done(prompt_family.pretty_print_docs(docs, default_limit), "shortcut")
+
+    if free_only and mode in ("jev", "embeddings"):
+        mode, fallback_reason = "keyword", "BUDGET_EXCEEDED"
 
     if mode == "jev":
         try:

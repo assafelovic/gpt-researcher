@@ -38,6 +38,7 @@ suppressed so telemetry cannot interrupt or change a research run.
 | `fetch_succeeded` | `url`, `scraper`, `content_length` | A scraper produced a retained row. |
 | `fetch_failed` | `url`, `scraper`, `content_length`, `reason_code` | A scraper failure was observed before the row was discarded. |
 | `context_selected` | `query`, `filter`, `filter_used`, `fallback_reason`, `reason_code`, `candidate_pages`, `candidate_chunks`, `selected_chunks`, `context_chars`, `selected` | The context filter chose what a research query's context is built from, or found nothing to choose. |
+| `budget_exceeded` | `max_cost`, `total_cost`, `step_name` | The run reached its [research budget](../gptr/costs.md#setting-a-research-budget). Sent at most once, by the researcher that owns the budget. |
 
 ### `context_selected`
 
@@ -62,7 +63,9 @@ Fields:
   `COMPRESSION_THRESHOLD`, so every page was kept in full without filtering;
   also reported with `NO_DOCUMENTS`, when there was nothing to filter).
 - `fallback_reason`: the exception type name (for example `JevError`) when the
-  requested filter failed and keyword ranking ran instead; otherwise `null`.
+  requested filter failed and keyword ranking ran instead, `BUDGET_EXCEEDED`
+  when keyword ranking replaced a paid filter because the run had spent its
+  research budget, or `null`.
 - `reason_code`: why nothing was selected (table above); `null` otherwise.
 - `candidate_pages`: pages offered to the filter.
 - `candidate_chunks`: chunks the filter ranked (`keyword` and `jev`); `0` with

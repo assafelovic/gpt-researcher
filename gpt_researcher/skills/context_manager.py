@@ -73,6 +73,7 @@ class ContextManager:
     async def _select_context(self, query: str, pages: list) -> str:
         """Select context and, if a research observer is set, report the selection."""
         observer = getattr(self.researcher, "research_observer", None)
+        budget_exceeded = getattr(self.researcher, "is_budget_exceeded", None)
         selection = {}
         context = await select_context(
             query,
@@ -82,6 +83,7 @@ class ContextManager:
             cost_callback=self.researcher.add_costs,
             embeddings=lambda: self.researcher.memory.get_embeddings(),
             on_selected=selection.update if observer is not None else None,
+            free_only=bool(budget_exceeded and budget_exceeded()),
         )
         if selection:
             await emit_research_event(observer, "context_selected", query=query, **selection)

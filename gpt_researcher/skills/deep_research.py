@@ -462,7 +462,10 @@ Return ONLY a JSON object using this exact schema:
         print(f"✅ Generated {len(serp_queries)} queries: {[q['query'] for q in serp_queries]}", flush=True)
         progress.total_queries = len(serp_queries)
         if not serp_queries or self._is_budget_exceeded():
-            logger.info("No queries to run within the remaining research budget.")
+            if serp_queries:
+                logger.warning("Research budget reached after planning; stopping descent.")
+            else:
+                logger.warning("Deep research generated zero search queries; stopping descent.")
             return {
                 'learnings': all_learnings,
                 'visited_urls': all_visited_urls,
@@ -516,6 +519,7 @@ Return ONLY a JSON object using this exact schema:
                         headers=self.headers,
                         visited_urls=self.visited_urls,
                         query_domains=self.researcher.query_domains,
+                        # Propagate MCP configuration to nested researchers
                         mcp_configs=self.researcher.mcp_configs,
                         mcp_strategy=self.researcher.mcp_strategy,
                         _budget_parent=self.researcher,
