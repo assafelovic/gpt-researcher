@@ -46,20 +46,24 @@ class TestConvertConfigsHeaders(unittest.TestCase):
 
 
 class TestConvertConfigNames(unittest.TestCase):
-    def test_duplicate_names_are_rejected(self):
+    def test_duplicate_names_keep_every_server(self):
         configs = [
-            {"name": "search", "command": "first-search"},
-            {"name": "other", "command": "other"},
-            {"name": "search", "connection_url": "https://mcp.example.com"},
+            {"name": "search", "command": "first"},
+            {"name": "search_2", "command": "second"},
+            {"name": "search", "command": "third"},
         ]
-        for ordered_configs in (configs, list(reversed(configs))):
-            with self.assertRaisesRegex(ValueError, "Duplicate MCP server name: 'search'"):
-                MCPClientManager(ordered_configs).convert_configs_to_langchain_format()
+        with self.assertLogs("gpt_researcher.mcp.client", "WARNING") as logs:
+            result = MCPClientManager(configs).convert_configs_to_langchain_format()
+        self.assertEqual(
+            {name: server["command"] for name, server in result.items()},
+            {"search": "first", "search_2": "second", "search_3": "third"},
+        )
+        self.assertIn("Duplicate MCP server name 'search'", logs.output[0])
 
     def test_explicit_name_cannot_replace_an_unnamed_server(self):
         configs = [{"command": "first"}, {"name": "mcp_server_1", "command": "second"}]
-        with self.assertRaisesRegex(ValueError, "Duplicate MCP server name: 'mcp_server_1'"):
-            MCPClientManager(configs).convert_configs_to_langchain_format()
+        result = MCPClientManager(configs).convert_configs_to_langchain_format()
+        self.assertEqual([server["command"] for server in result.values()], ["first", "second"])
 
     def test_distinct_names_preserve_server_order(self):
         configs = [{"name": "search", "command": "first"}, {"command": "second"}]

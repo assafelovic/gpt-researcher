@@ -7,6 +7,8 @@ import asyncio
 import logging
 from typing import List, Dict, Any
 
+from .client import MCP_TIMEOUT_SECONDS
+
 logger = logging.getLogger(__name__)
 
 
@@ -102,7 +104,7 @@ class MCPResearchSkill:
             
             # Invoke LLM with tools
             logger.info("LLM researching with bound tools...")
-            response = await llm_with_tools.ainvoke(messages)
+            response = await llm_provider._await_llm_response(llm_with_tools.ainvoke(messages))
             self._record_llm_cost(
                 messages=messages,
                 response=response,
@@ -137,7 +139,9 @@ class MCPResearchSkill:
                         
                         # Execute the tool
                         if hasattr(tool, 'ainvoke'):
-                            result = await tool.ainvoke(tool_args)
+                            result = await asyncio.wait_for(
+                                tool.ainvoke(tool_args), MCP_TIMEOUT_SECONDS
+                            )
                         elif hasattr(tool, 'invoke'):
                             result = tool.invoke(tool_args)
                         else:
@@ -162,7 +166,7 @@ class MCPResearchSkill:
                             logger.warning(f"Tool {tool_name} returned empty result")
                             
                     except Exception as e:
-                        logger.error(f"Error executing tool {tool_name}: {e}")
+                        logger.error(f"Error executing tool {tool_name}: {e or type(e).__name__}")
                         continue
                         
             # Also include the LLM's own analysis/response as a result.

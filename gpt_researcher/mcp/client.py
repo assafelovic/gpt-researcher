@@ -16,6 +16,9 @@ except ImportError:
 
 logger = logging.getLogger(__name__)
 
+# A silent server must not hang a run; generous enough for a first `npx` install. :-)
+MCP_TIMEOUT_SECONDS = 300
+
 
 class MCPClientManager:
     """
@@ -62,7 +65,15 @@ class MCPClientManager:
             if server_name is None:
                 server_name = f"mcp_server_{i+1}"
             if server_name in server_configs:
-                raise ValueError(f"Duplicate MCP server name: {server_name!r}")
+                original_name, suffix = server_name, 2
+                while server_name in server_configs:
+                    server_name = f"{original_name}_{suffix}"
+                    suffix += 1
+                logger.warning(
+                    "Duplicate MCP server name %r: using %r for the later server",
+                    original_name,
+                    server_name,
+                )
             
             # Build the server config
             server_config = {}
@@ -189,7 +200,9 @@ class MCPClientManager:
 
         async def load_tools(server_name: str) -> Optional[List]:
             try:
-                return await client.get_tools(server_name=server_name)
+                return await asyncio.wait_for(
+                    client.get_tools(server_name=server_name), MCP_TIMEOUT_SECONDS
+                )
             except Exception as exc:
                 logger.warning(
                     "Could not discover tools from MCP server %r (%s)",

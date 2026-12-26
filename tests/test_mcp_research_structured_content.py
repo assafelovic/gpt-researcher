@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from gpt_researcher.llm_provider.generic.base import GenericLLMProvider
 from gpt_researcher.mcp.research import MCPResearchSkill
 
 
@@ -32,12 +33,11 @@ def make_skill(monkeypatch, content):
         async def ainvoke(self, messages):
             return response
 
-    class FakeProvider:
-        llm = SimpleNamespace(bind_tools=lambda tools: FakeBoundLLM())
+    llm = SimpleNamespace(bind_tools=lambda tools: FakeBoundLLM())
 
     monkeypatch.setattr(
         "gpt_researcher.llm_provider.generic.base.GenericLLMProvider.from_provider",
-        classmethod(lambda cls, provider, **kwargs: FakeProvider()),
+        classmethod(lambda cls, provider, **kwargs: GenericLLMProvider(llm)),
     )
     monkeypatch.setattr(
         "gpt_researcher.prompts.PromptFamily.generate_mcp_research_prompt",

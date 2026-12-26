@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from langchain_core.messages import AIMessage
 
+from gpt_researcher.llm_provider.generic.base import GenericLLMProvider
 from gpt_researcher.mcp.research import MCPResearchSkill
 
 
@@ -58,7 +59,7 @@ def _mock_provider(response: AIMessage):
     bound.ainvoke = AsyncMock(return_value=response)
     llm = MagicMock()
     llm.bind_tools = MagicMock(return_value=bound)
-    return SimpleNamespace(llm=llm)
+    return GenericLLMProvider(llm)
 
 
 @pytest.mark.asyncio

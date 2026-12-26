@@ -121,7 +121,9 @@ async def create_chat_completion_with_tools(
         from langchain_core.messages import ToolMessage
         
         # First call to LLM
-        response = await llm_with_tools.ainvoke(lc_messages)
+        response = await llm_provider_instance._await_llm_response(
+            llm_with_tools.ainvoke(lc_messages)
+        )
         _track_response_cost(
             llm_provider=llm_provider,
             model=model,
@@ -204,7 +206,9 @@ async def create_chat_completion_with_tools(
             
             # Get the next response from LLM after tool execution
             logger.info("Getting next response from LLM after tool execution")
-            response = await llm_with_tools.ainvoke(lc_messages)
+            response = await llm_provider_instance._await_llm_response(
+                llm_with_tools.ainvoke(lc_messages)
+            )
              
             # Track costs if callback provided
             _track_response_cost(
