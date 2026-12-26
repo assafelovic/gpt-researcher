@@ -581,7 +581,7 @@ logging.basicConfig(level=logging.DEBUG)
 
 ### Testing Your Setup
 
-Quick test to verify MCP configuration:
+Quick test to verify that GPT Researcher reads your MCP configuration:
 
 ```python
 import os
@@ -605,6 +605,12 @@ researcher = GPTResearcher(
 print(f"✅ RETRIEVER set to: {os.environ.get('RETRIEVER')}")
 print(f"✅ MCP configs loaded: {len(researcher.mcp_configs)}")
 ```
+
+This only checks that your settings were loaded. It does not start a server or
+list its tools. To check the connection, open the server in an MCP client with
+the same command and arguments, and confirm that `tools/list` includes the tool
+you expect. A successful listing shows that the tool can be discovered, not that
+a research run will choose it.
 
 ## Best Practices
 

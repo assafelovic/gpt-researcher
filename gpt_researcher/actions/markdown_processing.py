@@ -74,18 +74,20 @@ def extract_sections(markdown_text: str) -> List[Dict[str, str]]:
     return sections
 
 def _toc_label(text: str) -> str:
-    # Escape Markdown markers as character references so renderers display
-    # the original text. A single underscore inside a word can stay literal.
+    """Escape Markdown markers so a renderer shows the heading text as written."""
     markers = (
         r"[\\`*\[~|]|_{2,}|\b_|_\b"  # inline markup
-        r"|\.{3,}|[\r\n]"  # smart ellipses and line breaks
-        r"|^[#+=-]|^\d(?=\d*[.)](?:\s|$))"  # headings, rules and list markers
+        r"|\.{3,}"  # Showdown turns three dots into an ellipsis
+        r"|^[#+-]|^\d+(?=[.)](?:\s|$))"  # headings, rules and list markers
     )
-    return re.sub(
-        markers,
-        lambda match: "".join(f"&#{ord(char)};" for char in match[0]),
-        escape(text, quote=False),
-    )
+
+    def escape_marker(match: re.Match) -> str:
+        marker = match[0]
+        # A number is escaped at its separator: "1\\. Results". :-)
+        return marker + "\\" if marker.isdigit() else "".join("\\" + char for char in marker)
+
+    single_line = " ".join(text.split())
+    return re.sub(markers, escape_marker, escape(single_line, quote=False))
 
 
 def table_of_contents(markdown_text: str) -> str:

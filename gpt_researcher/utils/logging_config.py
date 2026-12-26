@@ -1,6 +1,7 @@
 import logging
 import json
 import os
+import uuid
 from datetime import datetime
 from pathlib import Path
 
@@ -41,7 +42,7 @@ def setup_research_logging():
     logs_dir.mkdir(exist_ok=True)
     
     # Generate timestamp for log files
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S") + f"_{uuid.uuid4().hex[:8]}"
     
     # Create log file paths
     log_file = logs_dir / f"research_{timestamp}.log"

@@ -75,11 +75,17 @@ def test_toc_renders_literal_heading_text(title):
     assert item.find() is None
 
 
-@pytest.mark.parametrize(("entity", "separator"), [("&#10;", "\n"), ("&#13;", "\r")])
-def test_toc_keeps_a_line_break_in_one_list_item(entity, separator):
+@pytest.mark.parametrize("entity", ["&#10;", "&#13;"])
+def test_toc_keeps_a_line_break_in_one_list_item(entity):
     toc = table_of_contents(f"## Latest{entity}- Appendix")
     items = BeautifulSoup(markdown.markdown(toc), "html.parser").find_all("li")
-    assert [item.get_text() for item in items] == [f"Latest{separator}- Appendix"]
+    assert [item.get_text() for item in items] == ["Latest - Appendix"]
+
+
+def test_toc_stays_readable_as_markdown_source():
+    toc = table_of_contents("## 1. Introduction\n\n## Costs in snake_case (2026)")
+    assert "- 1\\. Introduction\n" in toc
+    assert "- Costs in snake_case (2026)\n" in toc
 
 
 def test_toc_keeps_literal_dots_in_renderers_with_smart_punctuation():

@@ -44,3 +44,19 @@ def test_get_json_handler_returns_the_handler_setup_created(tmp_path, monkeypatc
         assert saved["content"]["query"] == "solid-state batteries"
     finally:
         _cleanup(logger)
+
+
+def test_runs_started_in_the_same_second_keep_separate_records(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    runs = []
+    for query in ("first", "second"):
+        _, json_file, logger, _ = mod.setup_research_logging()
+        # ResearchConductor keeps the handler it finds when it is created.
+        runs.append((query, json_file, mod.get_json_handler()))
+    try:
+        for query, _, handler in runs:
+            handler.update_content("query", query)
+        for query, json_file, _ in runs:
+            assert json.loads(Path(json_file).read_text(encoding="utf-8"))["content"]["query"] == query
+    finally:
+        _cleanup(logger)

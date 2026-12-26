@@ -1,7 +1,5 @@
 """A falsy-but-valid cost callback must still receive embedding costs (#2530)."""
 
-from unittest.mock import AsyncMock
-
 import pytest
 from langchain_core.embeddings import DeterministicFakeEmbedding
 
@@ -55,12 +53,16 @@ async def test_jev_compressor_calls_falsy_cost_callback(monkeypatch):
     monkeypatch.setenv("COMPRESSION_THRESHOLD", "1")
     ledger = _ledger()
     client = JevClient(api_key="test")
-    client.input_tokens = 1_000_000
     compressor = JevContextCompressor(
         [{"url": "a", "title": "a", "raw_content": "evidence " * 100}],
         client=client,
     )
-    monkeypatch.setattr(compressor, "rank", AsyncMock(return_value=[]))
+
+    async def rank(query):
+        client.input_tokens += 1_000_000
+        return []
+
+    monkeypatch.setattr(compressor, "rank", rank)
     await compressor.async_get_context("evidence", cost_callback=ledger)
     assert ledger == [client.cost]
 

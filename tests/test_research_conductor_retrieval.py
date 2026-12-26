@@ -138,6 +138,15 @@ class ResearchConductorVisitedUrlsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(repeated, [])
         self.assertEqual(researcher.research_sources, [{"url": "https://example.com/full"}])
 
+    async def test_sections_sharing_visited_urls_each_get_the_full_text(self):
+        first = self.make_researcher(FakeDeclaredPrefetchRetriever)
+        second = self.make_researcher(FakeDeclaredPrefetchRetriever)
+        second.visited_urls = first.visited_urls
+
+        for researcher in (first, second):
+            _, prefetched = await ResearchConductor(researcher)._search_relevant_source_urls("topic")
+            self.assertEqual(len(prefetched), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

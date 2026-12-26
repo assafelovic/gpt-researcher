@@ -47,6 +47,9 @@ class ResearchConductor:
         self._mcp_cache_lock = asyncio.Lock()
         # Track MCP query count for balanced mode
         self._mcp_query_count = 0
+        # Full texts already used by this run. visited_urls is shared between the
+        # sections of a detailed report, and each section needs its own copy. :-)
+        self._prefetched_urls = set()
 
     async def _emit_research_event(self, event: str, **fields) -> None:
         """Emit through an optional observer without requiring GPTResearcher."""
@@ -990,7 +993,7 @@ class ResearchConductor:
                         new_search_urls.append(url)
                         continue
 
-                    if url in self.researcher.visited_urls:
+                    if url in self._prefetched_urls:
                         await self._emit_research_event(
                             "candidate_deduplicated",
                             query=query,
@@ -999,6 +1002,7 @@ class ResearchConductor:
                         )
                         continue
 
+                    self._prefetched_urls.add(url)
                     self.researcher.visited_urls.add(url)
                     prefetched_content.append({"url": url, "raw_content": raw_content})
                     self.researcher.add_research_sources([{"url": url}])
