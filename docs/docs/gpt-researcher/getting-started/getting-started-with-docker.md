@@ -22,7 +22,9 @@ If that doesn't work, try running it without the dash:
 docker compose up --build
 ```
 
-The root `.env` is never copied into the images. Compose loads it into the backend containers at runtime, so every setting in it (`RETRIEVER`, `SMART_LLM`, provider keys, ...) still applies, and the stack also starts without one. Loading an optional `env_file` requires Docker Compose 2.24 or newer.
+`.env` and `.env.local` files are never copied into the images. Compose loads the root `.env` into the backend containers at runtime, so every setting in it (`RETRIEVER`, `SMART_LLM`, provider keys, ...) still applies, and the stack also starts without one. Loading an optional `env_file` requires Docker Compose 2.24 or newer.
+
+`outputs/`, `my-docs/`, `logs/` and `data/` (saved reports and chats) are not copied either. Compose mounts the first three into the backend container; with `docker run`, mount the ones you need.
 
 > **Step 4** - By default, if you haven't uncommented anything in your docker-compose file, this flow will start 2 processes:
  - the Python server running on localhost:8000
@@ -36,10 +38,12 @@ Visit localhost:3000 on any browser and enjoy researching!
 If you want to run the Docker container without using docker-compose, you can use the following command:
 
 ```bash
-docker run -it --name gpt-researcher -p 8000:8000 --env-file .env  -v /absolute/path/to/gptr_docs:/my-docs  gpt-researcher
+docker run -it --name gpt-researcher -p 8000:8000 --env-file .env  -v /absolute/path/to/gptr_docs:/usr/src/app/my-docs  gpt-researcher
 ```
 
-This will run the Docker container and mount the `/gptr_docs` directory to the container's `/my-docs` directory for analysis by the GPTR API Server.
+This will run the Docker container and mount the `/gptr_docs` directory to the container's `/usr/src/app/my-docs` directory for analysis by the GPTR API Server.
+
+If you build `Dockerfile.fullstack` or `frontend/nextjs/Dockerfile` yourself, put `NEXT_PUBLIC_*` values in `frontend/nextjs/.env.production`. `next build` compiles them into the browser code, so this file is copied into the build. Never put a secret in it.
 
 ## Prebuilt images
 
