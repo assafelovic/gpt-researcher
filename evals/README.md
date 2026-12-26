@@ -173,6 +173,10 @@ aggregate_metrics   → accuracy, f1, cost, avg/p50/p95 latency, success/fail co
 results             → per-query list with grade, score, latency, cost, sources
 ```
 
+If every query fails, the log still includes the run metadata, success and
+failure counts, and each query's error. Score, cost, and latency aggregates
+are omitted when no query succeeds.
+
 ## Quality Evaluation (`quality_eval/`)
 
 Measures the structural and content quality of research reports without requiring ground-truth answers. All metrics run on any open-ended query.
