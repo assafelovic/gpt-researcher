@@ -229,9 +229,9 @@ the plugin maintainer.
 
 ### SuperSearch
 
-For developer questions, `supersearch` pairs GitHub repositories with Hacker News
-discussions. It uses public APIs without a key. Install it in a Python 3.12
-environment with GPT Researcher 0.17.0.
+For developer questions, `supersearch` searches GitHub repositories and Hacker
+News discussions on the same topic. It uses public APIs without a key.
+Use a fresh Python 3.12 environment. The plugin pins GPT Researcher to 0.17.0.
 
 ```bash
 python -m pip install "gpt-researcher-supersearch @ git+https://github.com/hermes-labs-ai/supersearch.git@d43abbac994bb3075e5c80a3d319fecd23718051#subdirectory=integrations/gpt-researcher"
