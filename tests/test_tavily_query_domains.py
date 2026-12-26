@@ -4,6 +4,8 @@ import importlib.util
 import pathlib
 from unittest.mock import patch
 
+import pytest
+
 _PATH = (
     pathlib.Path(__file__).resolve().parent.parent
     / "gpt_researcher"
@@ -104,6 +106,25 @@ def test_tavily_mixed_site_operators_preserve_query_domains():
         assert args[0] == "website:design"
         assert kwargs["include_domains"] == ["arxiv.org", "nature.com"]
         assert kwargs["exclude_domains"] == ["example.com"]
+
+
+@pytest.mark.parametrize(
+    ("query", "include", "exclude"),
+    [
+        ("(site:a.com OR site:b.com) cats", ["a.com", "b.com"], None),
+        ('"site:a.com" cats', ["a.com"], None),
+        ("cats,site:a.com", ["a.com"], None),
+        ("(-site:x.com) cats", None, ["x.com"]),
+    ],
+)
+def test_tavily_site_operators_next_to_punctuation(query, include, exclude):
+    searcher = TavilySearch(query, headers={"tavily_api_key": "dummy"})
+    with patch.object(searcher, "_search", return_value={"results": []}) as mock_search:
+        searcher.search()
+        args, kwargs = mock_search.call_args
+        assert "site:" not in args[0]
+        assert kwargs["include_domains"] == include
+        assert kwargs["exclude_domains"] == exclude
 
 
 def test_tavily_bounds_results_to_max_results():

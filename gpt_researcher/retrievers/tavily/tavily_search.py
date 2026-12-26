@@ -12,7 +12,7 @@ from typing import Literal, Optional, Sequence
 import requests
 
 # Google-style site:domain operators, which the Tavily API does not support.
-_SITE_OPERATOR_PATTERN = re.compile(r"(?<!\S)(-?)site:(\S+)", re.IGNORECASE)
+_SITE_OPERATOR_PATTERN = re.compile(r"(?<![\w-])(-?)site:(\S+)", re.IGNORECASE)
 
 
 class TavilySearch:
@@ -124,7 +124,7 @@ class TavilySearch:
             if operators:
                 query = _SITE_OPERATOR_PATTERN.sub("", query).strip()
                 for negative, site in operators:
-                    domain = site.strip(",").split("/", 1)[0]
+                    domain = site.strip(",()\"'").split("/", 1)[0]
                     if domain:
                         domains = exclude_domains if negative else include_domains
                         domains.append(domain)
