@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 try:
     from langchain_mcp_adapters.client import MultiServerMCPClient
     HAS_MCP_ADAPTERS = True
-except ImportError:
+except Exception:
     HAS_MCP_ADAPTERS = False
 
 logger = logging.getLogger(__name__)
