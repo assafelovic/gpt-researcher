@@ -113,7 +113,9 @@ class GoogleSearch:
             if not isinstance(link, str) or not link:
                 continue
             try:
-                hostname = urlparse(link).hostname or ""
+                # A trailing DNS root dot (www.youtube.com.) is the same host;
+                # strip it so the YouTube exclusion below still applies.
+                hostname = (urlparse(link).hostname or "").removesuffix(".")
             except ValueError:
                 # Malformed URL (e.g. unmatched IPv6 bracket): skip this
                 # record instead of losing every valid result collected.
