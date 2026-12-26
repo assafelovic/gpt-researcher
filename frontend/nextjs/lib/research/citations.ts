@@ -30,7 +30,7 @@ function readLink(markdown: string, start: number): Link | undefined {
 }
 
 function* citationGroups(markdown: string) {
-  const opening = /\s*\(\s*(?=\[)/g;
+  const opening = /(\s*)\(\s*(?=\[)/g;
   const separator = /\s*(\)|[;,]\s*)/y;
   let match;
   while ((match = opening.exec(markdown))) {
@@ -43,7 +43,11 @@ function* citationGroups(markdown: string) {
       if (!next) break;
       if (next[1] === ')') {
         opening.lastIndex = separator.lastIndex;
-        yield { start: match.index, end: opening.lastIndex, links };
+        // Only trim inline spacing. Line breaks can close a code fence,
+        // and indentation can keep the citation inside a list item.
+        const leading = match[1];
+        const start = match.index + (/[\r\n]/.test(leading) ? leading.length : 0);
+        yield { start, end: opening.lastIndex, links };
         break;
       }
       link = readLink(markdown, separator.lastIndex);
