@@ -3,13 +3,12 @@
 import asyncio
 import json
 import os
-from concurrent.futures import ThreadPoolExecutor
+import threading
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 
-from backend.server import app as app_module
 from backend.server.report_store import ReportStore
 
 OLD = {"old": {"id": "old", "answer": "Saved earlier"}}
@@ -24,6 +23,10 @@ def path(tmp_path):
 
 
 def test_api_does_not_save_over_a_damaged_store(path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from backend.server import app as app_module
+
     damaged = path.read_bytes()[:-5]
     path.write_bytes(damaged)
     monkeypatch.setattr(app_module, "report_store", ReportStore(path))
@@ -95,22 +98,46 @@ async def test_first_save_creates_the_store(tmp_path, empty_file):
     assert await ReportStore(path).list_reports() == [NEW]
 
 
-@pytest.mark.asyncio
-async def test_overlapping_saves_do_not_share_a_temporary_file(path, monkeypatch):
-    # The asyncio lock does not cover other uvicorn workers: one may save during another's save.
+@pytest.mark.parametrize("operation", ["upsert", "delete"])
+def test_overlapping_writers_keep_each_others_changes(path, monkeypatch, operation):
+    first_ready = threading.Event()
+    release_first = threading.Event()
     real_replace = os.replace
 
-    def replace_after_another_worker(src, dst):
-        monkeypatch.setattr(os, "replace", real_replace)
-        with ThreadPoolExecutor(1) as pool:
-            pool.submit(asyncio.run, ReportStore(path).upsert_report("other", {"id": "other"})).result()
-        real_replace(src, dst)
+    def pause_first_replace(src, dst):
+        if not first_ready.is_set():
+            first_ready.set()
+            assert release_first.wait(10)
+        return real_replace(src, dst)
 
-    monkeypatch.setattr(os, "replace", replace_after_another_worker)
-    await ReportStore(path).upsert_report("new", NEW)
+    async def second_write():
+        store = ReportStore(path)
+        if operation == "upsert":
+            await store.upsert_report("other", {"id": "other"})
+        else:
+            assert await store.delete_report("old")
+
+    monkeypatch.setattr(os, "replace", pause_first_replace)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(asyncio.run, ReportStore(path).upsert_report("new", NEW))
+        try:
+            assert first_ready.wait(5)
+            second = pool.submit(asyncio.run, second_write())
+            try:
+                # An unlocked writer completes here and is then overwritten. :-)
+                second.result(timeout=1)
+            except TimeoutError:
+                pass
+        finally:
+            release_first.set()
+        first.result(timeout=5)
+        second.result(timeout=5)
 
     stored = json.loads(path.read_text(encoding="utf-8"))
-    assert (stored["old"], stored["new"]) == (OLD["old"], NEW)
+    expected = {**OLD, "new": NEW, "other": {"id": "other"}}
+    if operation == "delete":
+        expected = {"new": NEW}
+    assert stored == expected
 
 
 @pytest.mark.asyncio
@@ -135,4 +162,4 @@ async def test_failed_save_leaves_nothing_behind(path, monkeypatch):
         await ReportStore(path).upsert_report("new", NEW)
 
     assert json.loads(path.read_text(encoding="utf-8")) == OLD
-    assert os.listdir(path.parent) == ["reports.json"]
+    assert set(os.listdir(path.parent)) <= {"reports.json", "reports.json.lock"}
