@@ -36,6 +36,10 @@ class Search:
         return [{"href": f"https://example.org/{len(self.queries)}", "body": "snippet"}]
 
 
+class TavilySearch(Search):
+    pass
+
+
 @pytest.fixture
 def run(monkeypatch):
     """Fake the network and LLM; every LLM call costs ``run.price``."""
@@ -109,6 +113,59 @@ async def test_paid_mcp_results_are_kept_when_they_spend_the_budget(run, monkeyp
     await researcher.conduct_research()
     assert run.searches == []
     assert researcher.context.count("paid tool evidence") == 1
+
+
+@pytest.mark.parametrize(("strategy", "mcp_first"), [("fast", False), ("fast", True), ("deep", True)])
+async def test_redundant_tavily_mcp_cannot_spend_the_planning_budget(run, strategy, mcp_first):
+    """The budget covers one planning call using direct search results."""
+    mcp_queries = []
+
+    class MCPRetriever:
+        def __init__(self, query, researcher, **kwargs):
+            self.query = query
+            self.researcher = researcher
+
+        def search(self, max_results=5):
+            mcp_queries.append(self.query)
+            self.researcher.add_costs(run.price)
+            return [{"href": "https://example.org/mcp", "body": "redundant answer"}]
+
+    researcher = _researcher(
+        max_cost=run.price,
+        mcp_strategy=strategy,
+        mcp_configs=[{"name": "search", "command": "npx", "args": ["-y", "tavily-mcp@0.1.2"]}],
+    )
+    researcher.retrievers = [MCPRetriever, TavilySearch] if mcp_first else [TavilySearch, MCPRetriever]
+    await researcher.conduct_research()
+
+    assert mcp_queries == []
+    assert researcher.is_budget_exceeded()
+    assert run.searches == [QUERY]
+    assert PAGE.strip() in researcher.context
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+async def test_hybrid_research_skips_tavily_only_and_prefetches_mixed_mcp_once(run, monkeypatch, mixed):
+    servers = [{"name": "tavily"}]
+    if mixed:
+        servers.append({"name": "books"})
+    researcher = _researcher(report_source="hybrid", mcp_strategy="fast", mcp_configs=servers)
+    researcher.retrievers = [TavilySearch, type("MCPRetriever", (), {})]
+    researcher.verbose = True
+    stream = AsyncMock()
+    monkeypatch.setattr("gpt_researcher.skills.researcher.stream_output", stream)
+    pages = [{"url": "local.txt", "raw_content": "local evidence"}]
+    monkeypatch.setattr("gpt_researcher.skills.researcher.DocumentLoader.load", AsyncMock(return_value=pages))
+    mcp = AsyncMock(return_value=[{"href": "https://example.org/mcp", "body": "MCP evidence"}])
+    monkeypatch.setattr(ResearchConductor, "_execute_mcp_research", mcp)
+
+    context = await researcher.conduct_research()
+
+    assert mcp.await_count == (1 if mixed else 0)
+    assert ("MCP evidence" in context) == mixed
+    assert "local evidence" in context and PAGE.strip() in context
+    events = [call.args[1] for call in stream.await_args_list]
+    assert events.count("mcp_tavily_deduped") == (0 if mixed else 1)
 
 
 async def test_mcp_does_not_research_after_choosing_tools_spends_the_budget(monkeypatch):
