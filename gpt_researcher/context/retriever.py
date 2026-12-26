@@ -21,6 +21,7 @@ def page_content_for_embedding(page: dict) -> str:
 class SearchAPIRetriever(BaseRetriever):
     """Search API retriever."""
     pages: List[Dict] = []
+    cap_content: bool = True  # False keeps full pages when nothing will be embedded :-)
 
     def _get_relevant_documents(
         self, query: str, *, run_manager: CallbackManagerForRetrieverRun
@@ -28,7 +29,7 @@ class SearchAPIRetriever(BaseRetriever):
 
         docs = [
             Document(
-                page_content=page_content_for_embedding(page),
+                page_content=page_content_for_embedding(page) if self.cap_content else page.get("raw_content") or "",
                 metadata={
                     "title": page.get("title", ""),
                     "source": page.get("source") or page.get("url") or "",
