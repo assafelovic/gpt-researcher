@@ -54,10 +54,17 @@ class PublisherAgent:
                 "\n## Visualizations\n" + "\n\n".join(str(d) for d in diagrams) + "\n"
             )
 
+        fact_check_notes = (research_state.get("fact_check_notes") or "").strip()
+        fact_check_notice = (
+            f"## Unresolved fact-check findings\n\n{fact_check_notes}\n\n"
+            if fact_check_notes
+            else ""
+        )
+
         layout = f"""# {headers.get('title')}
 #### {headers.get("date")}: {research_state.get('date')}
 
-## {headers.get("introduction")}
+{fact_check_notice}## {headers.get("introduction")}
 {research_state.get('introduction')}
 
 ## {headers.get("table_of_contents")}
