@@ -169,11 +169,13 @@ class MCPResearchSkill:
         search_results = []
         
         try:
-            # 1) First: handle MCP result wrapper with structured_content/content
-            if isinstance(result, dict) and ("structured_content" in result or "content" in result):
-                search_results = []
-                # Prefer structured_content when present
+            # MCP wire results use structuredContent, while adapters may use snake case.
+            if isinstance(result, dict) and (
+                "structured_content" in result or "structuredContent" in result or "content" in result
+            ):
                 structured = result.get("structured_content")
+                if structured is None:
+                    structured = result.get("structuredContent")
                 if isinstance(structured, dict):
                     items = structured.get("results")
                     if isinstance(items, list):
@@ -213,8 +215,8 @@ class MCPResearchSkill:
                     else:
                         body_text = str(result)
                     search_results.append({
-                        "title": f"Result from {tool_name}",
-                        "href": f"mcp://{tool_name}",
+                        "title": result.get("title", f"Result from {tool_name}"),
+                        "href": result.get("href", result.get("url", f"mcp://{tool_name}")),
                         "body": body_text,
                     })
                 return search_results
