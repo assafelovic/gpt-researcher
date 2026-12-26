@@ -296,6 +296,25 @@ def test_delimited_urls_keep_their_final_punctuation():
     assert extract_cited_urls(f"Read {_SITE_A}/page!") == [f"{_SITE_A}/page"]
 
 
+@pytest.mark.parametrize(
+    "line",
+    [
+        "*Source: {url}*",
+        "*Source: Annual review ({url})*",
+        "**{url}**.",
+        "_{url}_",
+        "~~{url}~~",
+    ],
+)
+def test_emphasis_around_a_bare_url_is_not_part_of_it(line):
+    url = f"{_SITE_A}/wiki/Topic_(overview)"
+
+    audit = verify_report_citations(line.format(url=url), [url])
+
+    assert audit.verified_urls == [url]
+    assert audit.unverified_urls == []
+
+
 async def test_reports_are_not_audited_or_annotated_unless_asked(monkeypatch):
     def unexpected(*args, **kwargs):
         raise AssertionError("citations were checked without being asked")
