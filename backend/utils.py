@@ -109,6 +109,29 @@ async def write_md_to_pdf(text: str, filename: str = "") -> str:
     encoded_file_path = urllib.parse.quote(file_path)
     return encoded_file_path
 
+def _resolve_docx_images(html: str) -> str:
+    """Point <img> tags for /outputs/ files at the files on disk.
+
+    This works on the rendered HTML, so image syntax inside code stays as written.
+    """
+    import re
+    from docx.image.exceptions import (
+        InvalidImageStreamError, UnexpectedEndOfFileError, UnrecognizedImageError
+    )
+    from docx.image.image import Image
+
+    def resolve(match):
+        path = os.path.abspath(urllib.parse.unquote(match.group(2)).lstrip("/"))
+        try:
+            Image.from_file(path)
+        except (OSError, InvalidImageStreamError, UnexpectedEndOfFileError, UnrecognizedImageError):
+            # Word cannot embed it (e.g. WebP); one image must not cost the whole document :-)
+            return match.group(0)
+        return f'{match.group(1)}{path}"'
+
+    return re.sub(r'(<img\b[^>]*?\bsrc=")(/outputs/[^"]+)"', resolve, html)
+
+
 async def write_md_to_word(text: str, filename: str = "") -> str:
     """Converts Markdown text to a DOCX file and returns the file path.
 
@@ -129,8 +152,7 @@ async def write_md_to_word(text: str, filename: str = "") -> str:
         from docx import Document
         from htmldocx import HtmlToDocx
         # Convert report markdown to HTML
-        # Resolve /outputs/... image URLs to absolute paths so they embed
-        html = mistune.html(_preprocess_images_for_pdf(text))
+        html = _resolve_docx_images(mistune.html(text))
         # Create a document object
         doc = Document()
         # Convert the html generated from the report to document format
