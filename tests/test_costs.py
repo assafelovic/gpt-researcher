@@ -212,10 +212,11 @@ class TestOpenAICachedInputPricing(unittest.TestCase):
                 expected = (1000 * input_price + 4000 * cached_price) / 1_000_000
                 self.assertAlmostEqual(cost, expected, places=12)
 
-    def test_gpt_6_2_sol_and_gpt_6_3_astra_cost(self):
+    def test_gpt_6_2_and_gpt_6_3_cost(self):
         # (input, cached input, output) in $/MTok, per the OpenAI pricing page.
         cases = {
             "gpt-6.2-sol": (2.0, 0.10, 10.0),
+            "gpt-6.2-astra": (8.0, 0.40, 40.0),
             "gpt-6.3-astra": (8.0, 0.40, 40.0),
         }
         for model, (input_price, cached_price, output_price) in cases.items():
