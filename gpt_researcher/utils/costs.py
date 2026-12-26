@@ -35,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 # (patterns, input $/MTok, output $/MTok) - first match wins, so more
 # specific patterns (e.g. "-mini") must come before their base model.
-# Prices as of November 2026: https://developers.openai.com/api/docs/pricing
+# Prices as of December 2026: https://developers.openai.com/api/docs/pricing
 OPENAI_MODEL_PRICING = (
     (("gpt-6.3-astra", "gpt-6.2-astra"), 8.0, 40.0),
     (("gpt-6.2-sol",), 2.0, 10.0),
@@ -44,7 +44,7 @@ OPENAI_MODEL_PRICING = (
     (("gpt-6-astra",), 10.0, 50.0),
     (("gpt-6-sol",), 2.0, 10.0),
     (("gpt-6-luna",), 0.1, 0.5),
-    (("gpt-5.6-sol",), 4.0, 20.0),
+    (("gpt-5.6-sol",), 5.0, 30.0),
     (("gpt-5.6-terra",), 2.0, 12.0),
     (("gpt-5.6-luna",), 0.2, 1.2),
     (("gpt-5.5-pro",), 30.0, 180.0),
@@ -53,6 +53,10 @@ OPENAI_MODEL_PRICING = (
     (("gpt-5.4-mini",), 0.75, 4.5),
     (("gpt-5.4-nano",), 0.2, 1.25),
     (("gpt-5.4",), 2.5, 15.0),
+    (("gpt-5.3-codex",), 1.75, 14.0),
+    (("gpt-5.2-pro",), 21.0, 168.0),
+    (("gpt-5.2",), 1.75, 14.0),
+    (("gpt-5-pro",), 15.0, 120.0),
     (("gpt-5-mini",), 0.25, 2.0),
     (("gpt-5-nano",), 0.05, 0.4),
     (("gpt-5",), 1.25, 10.0),
@@ -63,6 +67,7 @@ OPENAI_MODEL_PRICING = (
     (("gpt-4o",), 2.5, 10.0),
     (("o4-mini",), 1.1, 4.4),
     (("o3-mini",), 1.1, 4.4),
+    (("o3-pro",), 20.0, 80.0),
     (("o3",), 2.0, 8.0),
 )
 
