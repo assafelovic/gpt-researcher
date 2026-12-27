@@ -253,8 +253,8 @@ def trim_context_to_word_limit(context_list: List[str], max_words: int = MAX_CON
     return trimmed_context
 
 class ResearchProgress:
-    def __init__(self, total_depth: int, total_breadth: int):
-        self.current_depth = 1  # Start from 1 and increment up to total_depth
+    def __init__(self, total_depth: int, total_breadth: int, *, current_depth: int = 1):
+        self.current_depth = current_depth
         self.total_depth = total_depth
         self.current_breadth = 0  # Start from 0 and count up to total_breadth as queries complete
         self.total_breadth = total_breadth
@@ -421,7 +421,9 @@ Return ONLY a JSON object using this exact schema:
             learnings: List[str] = None,
             citations: Dict[str, str] = None,
             visited_urls: Set[str] = None,
-            on_progress=None
+            on_progress=None,
+            *,
+            _total_depth: int | None = None,
     ) -> Dict[str, Any]:
         """Conduct deep iterative research"""
         print(f"\n📊 DEEP RESEARCH: depth={depth}, breadth={breadth}, query={query[:100]}...", flush=True)
@@ -438,7 +440,9 @@ Return ONLY a JSON object using this exact schema:
         all_context = []
         all_sources = []
 
-        progress = ResearchProgress(depth, breadth)
+        # Each branch has its own query counts, but depth is relative to the root call.
+        total_depth = depth if _total_depth is None else _total_depth
+        progress = ResearchProgress(total_depth, breadth, current_depth=total_depth - depth + 1)
 
         if on_progress:
             on_progress(progress)
@@ -623,8 +627,6 @@ Return ONLY a JSON object using this exact schema:
             if depth > 1 and not self._is_budget_exceeded():
                 new_breadth = min(breadth, max(2, breadth // 2))
                 new_depth = depth - 1
-                progress.current_depth += 1
-
                 # Create next query from research goal and follow-up questions
                 next_query = f"""
                 Previous research goal: {result['researchGoal']}
@@ -639,7 +641,8 @@ Return ONLY a JSON object using this exact schema:
                     learnings=all_learnings,
                     citations=all_citations,
                     visited_urls=all_visited_urls,
-                    on_progress=on_progress
+                    on_progress=on_progress,
+                    _total_depth=total_depth,
                 )
 
                 all_learnings = deeper_results['learnings']

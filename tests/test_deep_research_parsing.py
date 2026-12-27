@@ -114,6 +114,39 @@ async def test_report_source_reaches_child_researchers(monkeypatch, source, expe
     assert kwargs["vector_store_filter"] == {"team": "a"}
 
 
+@pytest.mark.asyncio
+async def test_progress_reports_depth_from_the_root_across_sibling_branches(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    skill = make_skill()
+    child = SimpleNamespace(
+        conduct_research=AsyncMock(return_value="evidence"),
+        visited_urls=set(), research_sources=[], _budget_parent=skill.researcher,
+    )
+    monkeypatch.setattr("gpt_researcher.GPTResearcher", lambda **kwargs: child)
+
+    def plan(*queries):
+        return [{"query": q, "researchGoal": q} for q in queries]
+
+    monkeypatch.setattr(skill, "generate_search_queries", AsyncMock(side_effect=[
+        plan("a", "b"), plan("a1"), plan("a2"), plan("b1"), plan("b2"),
+    ]))
+    monkeypatch.setattr(skill, "process_research_results", AsyncMock(return_value={
+        "learnings": [], "citations": {}, "followUpQuestions": [],
+    }))
+    depths = []
+
+    def on_progress(progress):
+        depth = (progress.current_depth, progress.total_depth)
+        if not depths or depths[-1] != depth:
+            depths.append(depth)
+
+    # This call requests three levels even though the configured default is two.
+    await skill.deep_research("topic", breadth=2, depth=3, on_progress=on_progress)
+
+    assert depths == [(1, 3), (2, 3), (3, 3), (2, 3), (3, 3)]
+
+
 def stub_search_results(monkeypatch):
     async def fake_get_search_results(*args, **kwargs):
         return []
