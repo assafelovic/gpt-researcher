@@ -5,11 +5,14 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List
 
+from filelock import AsyncFileLock
+
 
 class ReportStore:
     def __init__(self, path: Path):
         self._path = path
         self._lock = asyncio.Lock()
+        self._file_lock = AsyncFileLock(f"{path}.lock")
 
     async def _ensure_parent_dir(self) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -55,13 +58,15 @@ class ReportStore:
             return data.get(report_id)
 
     async def upsert_report(self, report_id: str, report: Dict[str, Any]) -> None:
-        async with self._lock:
+        await self._ensure_parent_dir()
+        async with self._lock, self._file_lock:
             data = await self._read_all_unlocked()
             data[report_id] = report
             await self._write_all_unlocked(data)
 
     async def delete_report(self, report_id: str) -> bool:
-        async with self._lock:
+        await self._ensure_parent_dir()
+        async with self._lock, self._file_lock:
             data = await self._read_all_unlocked()
             existed = report_id in data
             if existed:
