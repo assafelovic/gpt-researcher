@@ -216,6 +216,16 @@ class ResearchConductor:
                 )
             elif self.researcher.complement_source_urls:
                 self.logger.warning("Cost budget reached; skipping complementary web search")
+            if getattr(self.researcher, "report_source", None) == ReportSource.Hybrid.value:
+                documents = await self._load_hybrid_documents()
+                if documents:
+                    docs_context = await self.researcher.context_manager.get_similar_content_by_query(
+                        self.researcher.query, documents
+                    )
+                    if docs_context:
+                        research_data = self.researcher.prompt_family.join_local_web_documents(
+                            docs_context, research_data or ""
+                        )
         elif self.researcher.report_source == ReportSource.Web.value:
             self.logger.info("Using web search with all configured retrievers")
             research_data = await self._get_context_by_web_search(self.researcher.query, [], self.researcher.query_domains)
@@ -305,6 +315,20 @@ class ResearchConductor:
         self.logger.info(f"Research completed. Context size: {len(str(self.researcher.context))}")
         return self.researcher.context
 
+    async def _load_hybrid_documents(self):
+        researcher = self.researcher
+        if researcher.document_urls:
+            urls = [url for url in dict.fromkeys(researcher.document_urls) if url not in researcher.source_urls]
+            loader = OnlineDocumentLoader(urls)
+        else:
+            loader = DocumentLoader(researcher.cfg.doc_path)
+        documents = await loader.load(allow_empty=True)
+        if getattr(researcher, "documents", None):
+            documents.extend(await LangChainDocumentLoader(researcher.documents).load())
+        if documents and researcher.vector_store:
+            researcher.vector_store.load(documents)
+        return documents
+
     async def _get_context_by_urls(self, urls):
         """Scrapes and compresses the context from the given urls"""
         self.logger.info(f"Getting context from URLs: {urls}")
@@ -312,11 +336,13 @@ class ResearchConductor:
         new_search_urls = await self._get_new_urls(urls)
         self.logger.info(f"New URLs to process: {new_search_urls}")
 
-        # Detailed report sections can already have the parent's raw pages.
-        # Include only requested pages that aren't being fetched in this pass.
+        # Reuse requested pages from a parent report or an earlier hybrid pass.
         scraped_content = []
-        if self.researcher.report_type == ReportType.SubtopicReport.value:
-            visited = set(urls).difference(new_search_urls)
+        visited = set(urls).difference(new_search_urls)
+        if visited and (
+            self.researcher.report_type == ReportType.SubtopicReport.value
+            or getattr(self.researcher, "report_source", None) == ReportSource.Hybrid.value
+        ):
             scraped_content = [
                 page for page in self.researcher.get_research_sources()
                 if page.get("url") in visited and page.get("raw_content")

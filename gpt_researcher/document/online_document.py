@@ -23,7 +23,7 @@ class OnlineDocumentLoader:
     def __init__(self, urls):
         self.urls = urls
 
-    async def load(self) -> list:
+    async def load(self, *, allow_empty: bool = False) -> list:
         docs = []
         for url in self.urls:
             pages = await self._download_and_process(url)
@@ -39,7 +39,7 @@ class OnlineDocumentLoader:
                         "url": source
                     })
 
-        if not docs:
+        if not docs and not allow_empty:
             raise ValueError("🤷 Failed to load any documents!")
 
         return docs
