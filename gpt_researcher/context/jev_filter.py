@@ -51,7 +51,13 @@ _SEMAPHORES: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semap
 def _concurrency() -> asyncio.Semaphore:
     loop = asyncio.get_running_loop()
     if loop not in _SEMAPHORES:
-        _SEMAPHORES[loop] = asyncio.Semaphore(int(os.environ.get("JEV_CONCURRENCY", "64")))
+        try:
+            limit = int(os.environ.get("JEV_CONCURRENCY", "64"))
+        except ValueError as exc:
+            raise JevError("JEV_CONCURRENCY must be a positive integer") from exc
+        if limit <= 0:
+            raise JevError("JEV_CONCURRENCY must be a positive integer")
+        _SEMAPHORES[loop] = asyncio.Semaphore(limit)
     return _SEMAPHORES[loop]
 
 
