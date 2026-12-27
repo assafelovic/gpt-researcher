@@ -42,7 +42,7 @@ Thanks to our community, we have integrated the following web search engines and
 - [Duckduckgo](https://pypi.org/project/duckduckgo-search/) - Env: `RETRIEVER=duckduckgo`
 - [Arxiv](https://info.arxiv.org/help/api/index.html) - Env: `RETRIEVER=arxiv`
 - [OpenAlex](https://docs.openalex.org/) - Env: `RETRIEVER=openalex`; optional `OPENALEX_EMAIL` and `OPENALEX_API_KEY`
-- [Semantic Scholar](https://www.semanticscholar.org/product/api) - Env: `RETRIEVER=semantic_scholar`
+- [Semantic Scholar](https://www.semanticscholar.org/product/api) - Env: `RETRIEVER=semantic_scholar`; optional `SEMANTIC_SCHOLAR_API_KEY`
 - [Exa](https://docs.exa.ai/reference/getting-started) - Env: `RETRIEVER=exa`
 - [fastCRW](https://fastcrw.com/docs/rest-api) - Env: `RETRIEVER=crw`
 - [PubMedCentral](https://www.ncbi.nlm.nih.gov/home/develop/api/) - Env: `RETRIEVER=pubmed_central`
@@ -134,6 +134,17 @@ OPENALEX_API_KEY=your_api_key_here  # Optional; improves rate limits
 ```
 
 OpenAlex works without an API key, but setting an email or free API key can make larger research runs more reliable.
+
+### Semantic Scholar
+
+To use [Semantic Scholar](https://www.semanticscholar.org/product/api) for open-access papers:
+
+```bash
+RETRIEVER=semantic_scholar
+SEMANTIC_SCHOLAR_API_KEY=your_api_key_here  # Optional; strongly recommended
+```
+
+Without a key, requests share one global rate limit and are often rejected with HTTP 429, so a research run can end up with no Semantic Scholar sources. A [free API key](https://www.semanticscholar.org/product/api#api-key-form) gives your requests their own rate limit. Rate-limited requests are retried briefly before the retriever gives up.
 
 ### PubMed Central
 
