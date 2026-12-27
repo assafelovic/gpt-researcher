@@ -89,10 +89,14 @@ class FireCrawl:
             if self.session is not None:
                 try:
                     response_bs = self.session.get(self.link, timeout=4)
+                    # Same rule as BeautifulSoupScraper: response.encoding is only a
+                    # default when the Content-Type header omits a charset.
+                    content_type = response_bs.headers.get("Content-Type", "")
+                    declared_encoding = response_bs.encoding if "charset" in content_type.lower() else None
                     soup = BeautifulSoup(
                         response_bs.content,
                         "lxml",
-                        from_encoding=response_bs.encoding,
+                        from_encoding=declared_encoding,
                     )
                     image_urls = get_relevant_images(soup, self.link)
                 except Exception as img_err:
