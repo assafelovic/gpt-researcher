@@ -524,6 +524,9 @@ Return ONLY a JSON object using this exact schema:
                         mcp_strategy=self.researcher.mcp_strategy,
                         _budget_parent=self.researcher,
                     )
+                    # The web UI sets this on the parent's config after construction. :-)
+                    if limit := getattr(parent.cfg, "max_search_results_per_query", None):
+                        researcher.cfg.max_search_results_per_query = limit
 
                     # Conduct research
                     context = await researcher.conduct_research()
