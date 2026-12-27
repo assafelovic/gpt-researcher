@@ -91,7 +91,7 @@ Each enriched source gains an `image_captions` list and, when
 
 ```text
 [Visual evidence from images in this source: machine-written descriptions, unverified]
-- Bar chart of 12-month mortality by treatment arm. Visible text: Placebo 12% / Treatment 8%
+- [Image description, unverified] Bar chart of 12-month mortality by treatment arm. Visible text: Placebo 12% / Treatment 8%
 ```
 
 ## Notes and limits

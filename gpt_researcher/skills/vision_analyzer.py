@@ -60,6 +60,9 @@ _CAPTION_BLOCK_MAX_CHARS = 1500
 _CAPTION_BLOCK_HEADER = (
     "[Visual evidence from images in this source: machine-written descriptions, unverified]"
 )
+# The context filters split pages into chunks, which can separate a caption from
+# the header above, so every caption also says what it is. :-)
+_CAPTION_LABEL = "[Image description, unverified]"
 _CAPTION_MAX_CHARS = 400
 _TEXT_MAX_CHARS = 1000
 
@@ -432,7 +435,7 @@ class VisionAnalyzer:
         """Render the caption block put at the top of a source's raw content."""
         lines = [_CAPTION_BLOCK_HEADER]
         for caption in captions:
-            line = f"- {caption['caption']}"
+            line = f"- {_CAPTION_LABEL} {caption['caption']}"
             if caption.get("text"):
                 line += f" Visible text: {caption['text']}"
             lines.append(line)

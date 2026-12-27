@@ -687,7 +687,7 @@ async def test_captions_of_a_long_page_reach_the_filtered_context(monkeypatch):
     await analyzer.analyze(pages, "placebo mortality")
     context = await select_context("placebo mortality", pages, analyzer.cfg)
 
-    assert "Bar chart of placebo mortality" in context
+    assert "[Image description, unverified] Bar chart of placebo mortality" in context
 
 
 def test_parse_description_recovers_fenced_json():
