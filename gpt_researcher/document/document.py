@@ -72,7 +72,7 @@ class DocumentLoader:
     def __init__(self, path: Union[str, List[str]]):
         self.path = path
 
-    async def load(self) -> list:
+    async def load(self, *, allow_empty: bool = False) -> list:
         tasks = []
 
         async def load_file(file_path_str: str, directory: str | None = None):
@@ -116,7 +116,7 @@ class DocumentLoader:
         _disambiguate_sources(files)
         docs = [doc for _, _, file_docs in files for doc in file_docs]
 
-        if not docs:
+        if not docs and not allow_empty:
             raise ValueError("🤷 Failed to load any documents!")
 
         return docs
