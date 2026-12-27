@@ -51,3 +51,29 @@ def test_search_normalizes_hits():
         {"href": "https://a.example", "body": "body"},
         {"href": "https://b.example", "body": "sum"},
     ]
+
+
+def _record_search_options(**kwargs):
+    searcher = ExaSearch.__new__(ExaSearch)
+    searcher.query = "q"
+    searcher.query_domains = None
+    calls = []
+
+    class Client:
+        def search(self, query, **options):
+            calls.append(options)
+            return SimpleNamespace(results=[])
+
+    searcher.client = Client()
+    searcher.search(**kwargs)
+    return calls[0]
+
+
+def test_search_omits_use_autoprompt_by_default():
+    # exa_py 2.x has no such argument and raises TypeError, which search() turns
+    # into an empty result list.
+    assert "use_autoprompt" not in _record_search_options()
+
+
+def test_search_still_forwards_use_autoprompt_when_requested():
+    assert _record_search_options(use_autoprompt=True)["use_autoprompt"] is True
