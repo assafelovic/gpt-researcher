@@ -205,6 +205,26 @@ def test_write_failure_is_counted_not_raised(tmp_path):
     assert cache.stats["write_errors"] == 1
 
 
+def test_failed_replacement_preserves_old_entry_and_allows_next_write(tmp_path, monkeypatch):
+    cache = ResearchCache(tmp_path)
+    key = ("R", "q", None, 5)
+    old, new = [{"href": "old"}], [{"href": "new"}]
+    assert cache.set_search_results(*key, old)
+
+    def denied(source, destination):
+        raise PermissionError("cannot replace cache entry")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(os, "replace", denied)
+        assert cache.set_search_results(*key, new) is False
+
+    assert cache.stats["write_errors"] == 1
+    assert not list(tmp_path.rglob("*.tmp"))
+    assert cache.get_search_results(*key) == old
+    assert cache.set_search_results(*key, new)
+    assert cache.get_search_results(*key) == new
+
+
 def test_non_json_values_are_skipped(tmp_path):
     cache = ResearchCache(tmp_path)
 
