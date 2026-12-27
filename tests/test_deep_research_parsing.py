@@ -48,6 +48,25 @@ def make_skill() -> DeepResearchSkill:
 
 
 @pytest.mark.asyncio
+async def test_child_researchers_keep_the_parent_search_result_limit(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    skill = make_skill()
+    child = Mock(research_sources=[], visited_urls=set())
+    child.conduct_research = AsyncMock(return_value="")
+    monkeypatch.setattr("gpt_researcher.GPTResearcher", Mock(return_value=child))
+    monkeypatch.setattr(skill, "generate_search_queries", AsyncMock(return_value=[
+        {"query": "follow-up", "researchGoal": "goal"},
+    ]))
+    # The web UI changes the config after the researcher and skill are built
+    skill.researcher.cfg.max_search_results_per_query = 12
+
+    await skill.deep_research("topic", breadth=1, depth=1)
+
+    assert child.cfg.max_search_results_per_query == 12
+
+
+@pytest.mark.asyncio
 async def test_query_domains_reach_planning_and_child_researchers(monkeypatch):
     from unittest.mock import AsyncMock, Mock
 
