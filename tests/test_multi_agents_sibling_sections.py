@@ -3,6 +3,7 @@ other sections cover. Runs the real editor LangGraph workflow, because a key
 missing from DraftState is silently dropped between nodes."""
 
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -95,3 +96,34 @@ async def test_failed_review_stops_sibling_research_before_returning(monkeypatch
             await report
 
     assert cleaned_up.is_set()
+
+
+@pytest.mark.parametrize(("method", "result"), [
+    ("conduct_research", TimeoutError("search failed")),
+    ("write_report", RuntimeError("writing failed")),
+    ("write_report", None),
+    ("write_report", "   "),
+])
+async def test_failed_section_never_reaches_review(monkeypatch, method, result):
+    async def fail(*args, **kwargs):
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(researcher_mod, "GPTResearcher", FakeGPTResearcher)
+    monkeypatch.setattr(FakeGPTResearcher, method, fail)
+    review = AsyncMock(return_value="None")
+    monkeypatch.setattr(reviewer_mod, "call_model", review)
+    state = {
+        "task": {"query": "Batteries", "follow_guidelines": True},
+        "title": "Batteries",
+        "sections": ["Materials"],
+    }
+
+    with pytest.raises((TimeoutError, RuntimeError)) as error:
+        await editor_mod.EditorAgent().run_parallel_research(state)
+    if isinstance(result, Exception):
+        assert error.value is result
+    else:
+        assert "no usable draft" in str(error.value)
+    review.assert_not_awaited()
