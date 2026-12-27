@@ -9,6 +9,8 @@ embedding failure.
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from gpt_researcher.context.select import select_context
 
 QUERY = "battery cost"
@@ -66,3 +68,32 @@ def test_reducing_limit_never_increases_returned_entries():
     assert _entries(_select(pages, max_results=2)) == 2
     assert _entries(_select(pages, max_results=1)) == 1
     assert _entries(_select(pages)) == 2
+
+
+@pytest.mark.parametrize("limit,expected", [(0, 0), (1, 1), (2, 2), (-1, 0), (10, 3)])
+def test_none_mode_respects_explicit_limits_and_reports_selected_pages(limit, expected):
+    pages = _pages(3, 1)
+    events = []
+    context = _select(pages, mode="none", max_results=limit, on_selected=events.append)
+    assert _entries(context) == expected
+    assert events[0]["selected_chunks"] == expected
+    assert [item["url"] for item in events[0]["selected"]] == [
+        page["url"] for page in pages[:expected]
+    ]
+
+
+def test_none_mode_without_limit_keeps_all_full_pages():
+    pages = _pages(12, 2000)
+    pages[0]["raw_content"] += "END_OF_FIRST_PAGE"
+    context = _select(pages, mode="none")
+    assert _entries(context) == len(pages)
+    assert "END_OF_FIRST_PAGE" in context
+
+
+def test_none_mode_explicit_limit_keeps_selected_page_in_full():
+    pages = _pages(2, 2000)
+    pages[0]["raw_content"] += "END_OF_FIRST_PAGE"
+    context = _select(pages, mode="none", max_results=1)
+    assert _entries(context) == 1
+    assert "END_OF_FIRST_PAGE" in context
+    assert pages[1]["url"] not in context

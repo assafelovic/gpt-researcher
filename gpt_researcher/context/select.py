@@ -144,6 +144,8 @@ async def select_context(
 
     if mode == "none":
         docs = SearchAPIRetriever(pages=pages, cap_content=False).invoke("")
+        if max_results is not None:
+            docs = docs[:max_results]
         return done(prompt_family.pretty_print_docs(docs), "none")
 
     # Little content needs no filtering, whatever the mode.
