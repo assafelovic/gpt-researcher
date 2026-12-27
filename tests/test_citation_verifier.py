@@ -282,6 +282,41 @@ def test_fenced_code_in_a_list_item_is_ignored():
     assert extract_cited_urls(report) == []
 
 
+@pytest.mark.parametrize(
+    "prefix,indent,fence",
+    [
+        ("- ", "  ", "`" * 3),
+        ("12. ", "    ", "~~~"),
+        ("> + ", ">   ", "`" * 4),
+        ("> -\t", "> \t", "~~~"),
+        ("> 1.\t", ">       ", "~~~"),
+        ("1) * ", "     ", "~~~"),
+    ],
+)
+def test_fence_starting_a_list_item_preserves_the_next_citation(prefix, indent, fence):
+    example = f"{prefix}{fence}md\n{indent}[example]({_SITE_A}/code)\n{indent}{fence}"
+    report = f"{example}\n\nSource: [paper]({_SITE_B}/paper)"
+
+    assert extract_cited_urls(report) == [f"{_SITE_B}/paper"]
+    assert annotate_unverified_citations(report, set()) == report + " [unverified]"
+
+
+@pytest.mark.parametrize("next_prefix", ["", "- ", "> "])
+def test_unclosed_fence_ends_with_its_list_item(next_prefix):
+    report = f"- ~~~md\n  [example]({_SITE_A}/code)\n\n{next_prefix}[paper]({_SITE_B}/paper)"
+
+    assert extract_cited_urls(report) == [f"{_SITE_B}/paper"]
+    assert annotate_unverified_citations(report, set()) == report + " [unverified]"
+
+
+def test_list_marker_inside_code_cannot_close_the_fence():
+    fence = "`" * 3
+    report = f"{fence}md\n- {fence}\n[example]({_SITE_A}/code)\n{fence}\n\n{_SITE_B}/paper"
+
+    assert extract_cited_urls(report) == [f"{_SITE_B}/paper"]
+    assert annotate_unverified_citations(report, set()) == report
+
+
 def test_generated_references_with_unusual_urls_are_still_recognised():
     unusual = {f"{_SITE_A}/wiki/A_(b", f"{_SITE_A}/a)b", f"{_SITE_A}/a b", f"{_SITE_A}/x](y", f"{_SITE_A}/ok"}
     report = add_references(f"Claim [x]({_FAKE}).", unusual)
