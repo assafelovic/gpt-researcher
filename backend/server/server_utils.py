@@ -62,6 +62,36 @@ class CustomLogsHandler:
         if self.websocket:
             await self.websocket.send_json(data)
             
+        # Report text is streamed one paragraph at a time, without the table of
+        # contents and references of a detailed report. save_report() stores the
+        # finished report instead.
+        if data.get('type') == 'report':
+            return
+
+        log_data = self._read_log_file()
+
+        # Update appropriate section based on data type
+        if data.get('type') == 'logs':
+            log_data['events'].append({
+                "timestamp": datetime.now().isoformat(),
+                "type": "event",
+                "data": data
+            })
+        else:
+            # Update content section for other types of data
+            log_data['content'].update(data)
+
+        # Save updated log file atomically: a failed serialization or
+        # write must not truncate previously saved events (#2470).
+        self._write_log_file(log_data)
+
+    def save_report(self, report: str) -> None:
+        """Store the finished report in the log"""
+        log_data = self._read_log_file()
+        log_data['content']['report'] = report
+        self._write_log_file(log_data)
+
+    def _read_log_file(self) -> Dict[str, Any]:
         # Read current log file. A file left incomplete by an older
         # non-atomic write must not block every later update, so start
         # from a fresh structure instead of raising JSONDecodeError.
@@ -78,21 +108,7 @@ class CustomLogsHandler:
             log_data = self._empty_log_data()
         log_data.setdefault('events', [])
         log_data.setdefault('content', {})
-            
-        # Update appropriate section based on data type
-        if data.get('type') == 'logs':
-            log_data['events'].append({
-                "timestamp": datetime.now().isoformat(),
-                "type": "event",
-                "data": data
-            })
-        else:
-            # Update content section for other types of data
-            log_data['content'].update(data)
-            
-        # Save updated log file atomically: a failed serialization or
-        # write must not truncate previously saved events (#2470).
-        self._write_log_file(log_data)
+        return log_data
 
     def _empty_log_data(self) -> Dict[str, Any]:
         return {
@@ -147,6 +163,7 @@ class Researcher:
         """Conduct research and return paths to generated files"""
         await self.researcher.conduct_research()
         report = await self.researcher.write_report()
+        self.logs_handler.save_report(report)
         
         # Generate the files
         sanitized_filename = unique_task_filename(self.query)

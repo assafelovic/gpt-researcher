@@ -111,6 +111,9 @@ class WebSocketManagerTests(unittest.IsolatedAsyncioTestCase):
             async def send_json(self, payload):
                 captured.setdefault("sent", []).append(payload)
 
+            def save_report(self, report):
+                pass
+
         async def fake_run_multi_agent_task(*args, **kwargs):
             captured.update(kwargs)
             return {"report": "multi-report"}
@@ -145,6 +148,9 @@ class WebSocketManagerTests(unittest.IsolatedAsyncioTestCase):
                 pass
 
             async def send_json(self, payload):
+                pass
+
+            def save_report(self, report):
                 pass
 
         async def fake_run_multi_agent_task(*args, **kwargs):

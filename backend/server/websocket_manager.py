@@ -180,6 +180,8 @@ async def run_agent(task, report_type, report_source, source_urls, document_urls
         )
         report = await researcher.run()
 
+    logs_handler.save_report(str(report))
+
     if report_type != "multi_agents" and return_researcher:
         return report, researcher.gpt_researcher
     else:
