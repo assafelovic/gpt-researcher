@@ -41,10 +41,31 @@ def test_structured_sources_take_priority_over_text_fallback(key):
     ]
 
 
+def test_direct_text_blocks_keep_source_metadata_and_skip_blank_strings():
+    skill = MCPResearchSkill(cfg=None)
+    block = {"type": "text", "text": "Excerpt", "url": "https://example.org", "title": "Source"}
+
+    assert skill._process_tool_result("search", [" ", block]) == [
+        {"title": "Source", "href": "https://example.org", "body": "Excerpt"}
+    ]
+
+
 def test_text_blocks_without_a_source_still_use_the_tool_uri():
     skill = MCPResearchSkill(cfg=None)
     result = {"content": [{"type": "text", "text": "Summary only"}]}
 
     assert skill._process_tool_result("search", result) == [
         {"title": "Result from search", "href": "mcp://search", "body": "Summary only"}
+    ]
+
+
+@pytest.mark.parametrize("text", ["Summary", {"type": "text", "text": "Summary"}])
+def test_direct_text_results_keep_their_position_between_sources(text):
+    skill = MCPResearchSkill(cfg=None)
+    source = {"title": "Report", "url": "https://example.org", "content": "Data"}
+
+    assert skill._process_tool_result("search", [text, source, "More"]) == [
+        {"title": "Result from search", "href": "mcp://search/0", "body": "Summary"},
+        {"title": "Report", "href": "https://example.org", "body": "Data"},
+        {"title": "Result from search", "href": "mcp://search/2", "body": "More"},
     ]
