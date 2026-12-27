@@ -305,9 +305,15 @@ class MCPResearchSkill:
 
             # 2) If the result is already a list, process each item normally
             if isinstance(result, list):
-                # If the result is already a list, process each item
                 for i, item in enumerate(result):
+                    # Adapters can return text blocks directly, without a content wrapper.
+                    if isinstance(item, str):
+                        if not item.strip():
+                            continue
+                        item = {"type": "text", "text": item}
                     if isinstance(item, dict):
+                        if item.get("type") == "text" and isinstance(item.get("text"), str):
+                            item = {"title": f"Result from {tool_name}", "content": item["text"], **item}
                         # Use the item as is if it has required fields
                         if "title" in item and ("content" in item or "body" in item):
                             search_result = {
