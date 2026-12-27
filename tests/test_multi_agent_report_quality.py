@@ -2,10 +2,14 @@
 
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from langchain_core.documents import Document
 
+from gpt_researcher.prompts import PromptFamily
+from gpt_researcher.skills.researcher import ResearchConductor
 from multi_agents.agents import ChiefEditorAgent, PublisherAgent
 from multi_agents.agents import editor, fact_checker, researcher, visualizer, writer
 from multi_agents.agents.report_policy import (
@@ -109,6 +113,50 @@ async def test_no_unverified_doi_after_revision_cap(workflow):
         await workflow("Write a short brief", {"custom_layout": True},
                        [{"custom_report": "A paper: 10.1234/invented"}], max_fact_check_revisions=0)
     assert not list(Path("outputs").rglob("*.md"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("origin", ["parallel", "complement", "curated"])
+async def test_cited_passage_keeps_its_source_across_research_steps(monkeypatch, origin):
+    before = {"Title": "Intro", "Source": "https://example.org/a", "Content": "x" * 100_100}
+    cited = {"Title": "Trial", "Source": "https://example.org/b", "Content": "Trial measured 11 units."}
+    after = {"Title": "Review", "Source": "https://example.org/c", "Content": "Review measured 22 units."}
+    pages = [before, cited, after]
+
+    def render(rows):
+        return PromptFamily.pretty_print_docs([
+            Document(page_content=r["Content"], metadata={"source": r["Source"], "title": r["Title"]})
+            for r in rows
+        ])
+
+    agent = SimpleNamespace(
+        query="Results", agent="agent", role="role", verbose=False, retrievers=[object],
+        source_urls=[] if origin == "parallel" else [before["Source"]], query_domains=[],
+        complement_source_urls=origin == "complement", report_source="web", report_type="subtopic_report",
+        cfg=SimpleNamespace(curate_sources=origin == "curated"),
+        source_curator=SimpleNamespace(curate_sources=AsyncMock(return_value=pages)),
+    )
+    conductor = ResearchConductor(agent)
+    conductor.json_handler = None
+    conductor._get_context_by_urls = AsyncMock(return_value=render([before]))
+    conductor._get_initial_search_results = AsyncMock(return_value=[])
+    groups = [[row] for row in pages] if origin == "parallel" else [pages[1:]]
+    conductor.plan_research = AsyncMock(return_value=[group[0]["Title"] for group in groups])
+    conductor._process_sub_query = AsyncMock(side_effect=[render(group).strip() for group in groups])
+    evidence = selected_evidence(await conductor.conduct_research())
+    state = {
+        "task": {"query": "Results"}, "title": "Results", "evidence": [evidence],
+        "research_data": [{"Trial": f"See {cited['Source']}"}],
+    }
+
+    monkeypatch.setattr(writer, "call_model", AsyncMock(return_value={}))
+    monkeypatch.setattr(fact_checker, "call_model", AsyncMock(return_value="None"))
+    await writer.WriterAgent().write_sections(state)
+    await fact_checker.FactCheckerAgent().check_facts(state)
+    for model in (writer.call_model, fact_checker.call_model):
+        prompt = model.await_args.args[0][1]["content"]
+        assert render([cited]).strip() in prompt
+        assert after["Content"] not in prompt
 
 
 def test_fact_checker_evidence_starts_with_the_cited_sources():

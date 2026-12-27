@@ -20,6 +20,13 @@ from ..utils.logging_config import get_json_handler
 from ..utils.research_cache import cached_retriever_search
 
 
+def _join_contexts(parts: list[str]) -> str:
+    # The multi-agent writer and fact checker rank passages by their Source:
+    # line. A space would attach that line to the preceding page's content.
+    separator = "\n\n" if any(part.startswith("Source: ") for part in parts) else " "
+    return separator.join(parts)
+
+
 class ResearchConductor:
     """Manages and coordinates the research process.
 
@@ -211,9 +218,7 @@ class ResearchConductor:
             if self.researcher.complement_source_urls and not self._is_budget_exceeded():
                 self.logger.info("Complementing with web search")
                 additional_research = await self._get_context_by_web_search(self.researcher.query, [], self.researcher.query_domains)
-                research_data = " ".join(
-                    part for part in (research_data, additional_research) if part
-                )
+                research_data = _join_contexts([part for part in (research_data, additional_research) if part])
             elif self.researcher.complement_source_urls:
                 self.logger.warning("Cost budget reached; skipping complementary web search")
         elif self.researcher.report_source == ReportSource.Web.value:
@@ -281,7 +286,7 @@ class ResearchConductor:
             # to be a string (e.g. "\n".join, .split(), len()) doesn't crash.
             if isinstance(curated, list):
                 self.researcher.context = "\n\n".join(
-                    "Title: {title}\nContent: {content}\nSource: {source}".format(
+                    "Source: {source}\nTitle: {title}\nContent: {content}".format(
                         title=s.get("Title", ""),
                         content=s.get("Content", ""),
                         source=s.get("Source", ""),
@@ -492,7 +497,7 @@ class ResearchConductor:
             # Filter out empty results and join the context
             context = [c for c in [initial_context, *context] if c]
             if context:
-                combined_context = " ".join(context)
+                combined_context = _join_contexts(context)
                 self.logger.info(f"Combined context size: {len(combined_context)}")
                 return combined_context
             return []
