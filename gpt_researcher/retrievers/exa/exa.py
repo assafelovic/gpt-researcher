@@ -45,7 +45,7 @@ class ExaSearch:
         Searches the query using the Exa API.
         Args:
             max_results: The maximum number of results to return.
-            use_autoprompt: Whether to use autoprompting.
+            use_autoprompt: Whether to use autoprompting. Only exa_py 1.x accepts it.
             search_type: The type of search (e.g., "neural", "keyword").
             **filters: Additional filters (e.g., date range, domains).
         Returns:
@@ -64,11 +64,15 @@ class ExaSearch:
         else:
             include_domains = None
 
+        # exa_py 2.0 removed use_autoprompt and rejects unknown arguments. Off is
+        # the default in 1.x, so only send it when a caller turns it on.
+        if use_autoprompt:
+            filters["use_autoprompt"] = True
+
         try:
             results = self.client.search(
                 self.query,
                 type=search_type,
-                use_autoprompt=use_autoprompt,
                 num_results=max_results,
                 include_domains=include_domains,
                 **filters
