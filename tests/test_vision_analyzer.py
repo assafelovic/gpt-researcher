@@ -661,6 +661,35 @@ async def test_source_urls_are_described_only_when_enabled(monkeypatch, enabled)
         assert model_calls == []
 
 
+@pytest.mark.asyncio
+async def test_captions_of_a_long_page_reach_the_filtered_context(monkeypatch):
+    from gpt_researcher.context.retriever import _MAX_CONTENT_CHARS
+    from gpt_researcher.context.select import select_context
+
+    monkeypatch.setenv("CONTEXT_FILTER", "keyword")
+    analyzer = _make_analyzer(monkeypatch, VISION_ENABLED="true")
+
+    async def fake_download(url):
+        return PNG, "image/png"
+
+    async def fake_vlm(**kwargs):
+        caption = "Bar chart of placebo mortality"
+        return {"url": kwargs["url"], "caption": caption, "text": "", "relevant": True}
+
+    monkeypatch.setattr(
+        "gpt_researcher.skills.vision_analyzer.validate_url", lambda url: url
+    )
+    analyzer.image_downloader = fake_download
+    analyzer.vlm_caller = fake_vlm
+    pages = _scraped_data()[:1]
+    pages[0]["raw_content"] = "The trial enrolled adults. " * (_MAX_CONTENT_CHARS // 20)
+
+    await analyzer.analyze(pages, "placebo mortality")
+    context = await select_context("placebo mortality", pages, analyzer.cfg)
+
+    assert "Bar chart of placebo mortality" in context
+
+
 def test_parse_description_recovers_fenced_json():
     analyzer = VisionAnalyzer(_make_researcher())
     parsed = analyzer._parse_description(

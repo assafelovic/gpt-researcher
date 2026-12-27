@@ -22,8 +22,8 @@ reason about visual evidence too.
    The image is then sent to the VLM through the shared LLM layer, so
    `LLM_TIMEOUT` and cost tracking apply. A failed call is retried once.
 4. The VLM returns a caption, any legible text (OCR) and a relevance verdict,
-   which the analyzer attaches to the source as `image_captions` and appends
-   to the source content as a "Visual evidence" block.
+   which the analyzer attaches to the source as `image_captions` and adds
+   at the top of the source content as a "Visual evidence" block.
 5. That content flows through the normal context compression pipeline, so the
    report writer and the vector store can use it without further changes.
 
@@ -82,7 +82,7 @@ images.
 | `VISION_MAX_IMAGES_PER_SOURCE` | `2` | Images analyzed per scraped page. `0` = analyze none. |
 | `VISION_MAX_IMAGE_BYTES` | `8000000` | Streamed downloads abort once the image exceeds this. |
 | `VISION_TIMEOUT` | `60.0` | Time limit for downloading one image, in seconds. Model calls use `LLM_TIMEOUT`. |
-| `VISION_EMBED_IN_CONTEXT` | `true` | Append captions to the source content; the `image_captions` field is always stored. |
+| `VISION_EMBED_IN_CONTEXT` | `true` | Add captions to the source content; the `image_captions` field is always stored. |
 
 ## What gets injected
 

@@ -55,7 +55,7 @@ Analyze the image and return JSON with exactly these keys:
 - "relevant": true if the image is useful evidence for the query, else false.
 """
 
-# Cap on how much caption text is appended to a single source's raw content.
+# Cap on how much caption text is added to a single source's raw content.
 _CAPTION_BLOCK_MAX_CHARS = 1500
 _CAPTION_BLOCK_HEADER = (
     "[Visual evidence from images in this source: machine-written descriptions, unverified]"
@@ -136,7 +136,7 @@ class VisionAnalyzer:
         """Analyze the most relevant images of a list of scraped sources.
 
         The top images across all sources are described by the VLM, then a
-        short "Visual evidence" block is appended to each source's raw
+        short "Visual evidence" block is put at the top of each source's raw
         content so it flows into the same compression pipeline as the page
         text. A structured image_captions field is also stored on each
         source for downstream consumers. Images the VLM marks as irrelevant
@@ -182,10 +182,12 @@ class VisionAnalyzer:
             source = scraped_data[source_index]
             source["image_captions"] = captions
             if self.embed_in_context and source.get("raw_content"):
+                # The context filters read only the first MAX_CONTENT_CHARS of a
+                # page, so a block at the end of a long page would be lost.
                 source["raw_content"] = (
-                    source["raw_content"].rstrip()
+                    self._format_caption_block(captions)
                     + "\n\n"
-                    + self._format_caption_block(captions)
+                    + source["raw_content"].lstrip()
                 )
 
         if self.researcher.verbose:
@@ -427,7 +429,7 @@ class VisionAnalyzer:
         }
 
     def _format_caption_block(self, captions: list[dict]) -> str:
-        """Render the caption block appended to a source's raw content."""
+        """Render the caption block put at the top of a source's raw content."""
         lines = [_CAPTION_BLOCK_HEADER]
         for caption in captions:
             line = f"- {caption['caption']}"
