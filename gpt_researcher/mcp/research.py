@@ -251,6 +251,19 @@ class MCPResearchSkill:
         search_results = []
         
         try:
+            # Tool execution can fail without raising. Diagnostics are not sources.
+            if isinstance(result, dict):
+                failed = result.get("isError") is True or result.get("is_error") is True
+            else:
+                failed = (
+                    getattr(result, "isError", False) is True
+                    or getattr(result, "is_error", False) is True
+                    or getattr(result, "status", None) == "error"
+                )
+            if failed:
+                logger.warning("Skipping failed MCP result from %s", tool_name)
+                return []
+
             # MCP wire results use structuredContent, while adapters may use snake case.
             if isinstance(result, dict) and (
                 "structured_content" in result or "structuredContent" in result or "content" in result
