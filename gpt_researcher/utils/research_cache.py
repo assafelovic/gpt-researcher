@@ -41,6 +41,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
+from contextlib import AbstractContextManager, nullcontext
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -127,6 +128,18 @@ def retriever_settings(retriever: Any) -> str:
         if name not in ("query", "query_domains")
     }
     return hashlib.sha256(_canonical_json(_describe(state)).encode("utf-8", "surrogatepass")).hexdigest()
+
+
+# On Windows a reader holding a file open can prevent os.replace, and opening
+# a file during replacement can fail too. Workers use separate cache instances,
+# so share a bounded set of locks for the short read and rename operations.
+_ENTRY_LOCKS = tuple(threading.Lock() for _ in range(64)) if os.name == "nt" else ()
+
+
+def _entry_io(path: Path) -> AbstractContextManager[object]:
+    if not _ENTRY_LOCKS:
+        return nullcontext()
+    return _ENTRY_LOCKS[hash(path) % len(_ENTRY_LOCKS)]
 
 
 class ResearchCache:
@@ -243,7 +256,7 @@ class ResearchCache:
 
     @staticmethod
     def _load(path: Path) -> Any:
-        with open(path, "rb") as fh:
+        with _entry_io(path), open(path, "rb") as fh:
             payload = fh.read(MAX_ENTRY_BYTES + 1)
         if len(payload) > MAX_ENTRY_BYTES:
             raise ValueError("entry is too large")
@@ -339,7 +352,8 @@ class ResearchCache:
             ) as fh:
                 tmp_name = fh.name
                 fh.write(payload)
-            os.replace(tmp_name, path)
+            with _entry_io(path):
+                os.replace(tmp_name, path)
             tmp_name = None
         except OSError as exc:
             logger.warning("Could not write research cache entry to %s: %s", path, exc)
