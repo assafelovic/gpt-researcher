@@ -51,7 +51,8 @@ _PROSE_URL_RE = re.compile(
     re.MULTILINE | re.IGNORECASE,
 )
 
-_TRAILING_PUNCT = ".,;:!?'\"`>]"
+# Emphasis can close right after a bare URL; GitHub's autolinks drop its markers too.
+_TRAILING_PUNCT = ".,;:!?'\"`>]*_~"
 
 
 @dataclass(frozen=True)
