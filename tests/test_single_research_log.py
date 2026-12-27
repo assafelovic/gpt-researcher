@@ -18,7 +18,9 @@ class FakeReport:
 
     async def run(self):
         await self.websocket.send_json({"type": "logs", "content": "proof", "output": "ran"})
-        return "done"
+        for paragraph in ("# Title\n", "Body.\n"):
+            await self.websocket.send_json({"type": "report", "output": paragraph})
+        return "# Title\nBody.\n\n## References\n"
 
 
 @pytest.fixture(autouse=True)
@@ -46,6 +48,14 @@ def test_the_delivered_log_has_the_query_and_the_events():
     assert log["content"]["query"] == "one query"
     assert [event["data"]["output"] for event in log["events"]] == ["ran"]
     assert Path(paths["md"]).stem == Path(paths["json"]).stem
+
+
+def test_the_delivered_log_has_the_finished_report():
+    paths = asyncio.run(_submit())
+
+    content = json.loads(Path(paths["json"]).read_text(encoding="utf-8"))["content"]
+    assert content["report"] == "# Title\nBody.\n\n## References\n"
+    assert "output" not in content  # Not the last streamed paragraph on its own.
 
 
 def test_concurrent_identical_queries_keep_separate_logs(monkeypatch):
