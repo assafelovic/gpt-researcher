@@ -24,7 +24,11 @@ def get_relevant_images(soup: BeautifulSoup, url: str) -> list:
         all_images = soup.find_all('img', src=True)
         
         for img in all_images:
-            img_src = urljoin(url, img['src'])
+            try:
+                img_src = urljoin(url, img['src'])
+            except ValueError as exc:
+                logging.debug("Skipping malformed image URL: %s", exc)
+                continue
             if img_src.startswith(('http://', 'https://')):
                 score = 0
                 # Check for relevant classes
