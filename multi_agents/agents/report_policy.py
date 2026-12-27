@@ -76,7 +76,9 @@ def _trim_identifier(value: str) -> str:
         if depth < 0:
             value = value[:index]
             break
-    return value.rstrip(".,;:!?'_")
+    # A bare citation at the end of a section also precedes the closing
+    # quote and brace in the draft passed to the writer and fact checker.
+    return value.rstrip(".,;:!?'_}")
 
 
 def _page_key(url: str) -> str:
