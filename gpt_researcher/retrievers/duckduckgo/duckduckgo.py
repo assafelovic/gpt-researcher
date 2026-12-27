@@ -67,27 +67,20 @@ class Duckduckgo:
         if not search_response:
             return []
 
+        def first_text(*values: object) -> str:
+            return next((value for value in values if isinstance(value, str) and value.strip()), "")
+
         normalized = []
         for result in search_response:
             if not isinstance(result, dict):
                 continue
-            href = (
-                result.get("href")
-                or result.get("link")
-                or result.get("url")
-                or ""
-            )
+            href = first_text(result.get("href"), result.get("link"), result.get("url")).strip()
             if not href:
                 continue
-            body = (
-                result.get("body")
-                or result.get("snippet")
-                or result.get("description")
-                or ""
-            )
+            body = first_text(result.get("body"), result.get("snippet"), result.get("description"))
             item = {"href": href, "body": body[:_MAX_PREFETCHED_LEN]}
             title = result.get("title")
-            if title:
+            if isinstance(title, str) and title:
                 item["title"] = title
             normalized.append(item)
 
