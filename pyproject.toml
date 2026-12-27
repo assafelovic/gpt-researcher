@@ -78,6 +78,7 @@ dependencies = [
     "langchain-classic>=1.0.0",
     "langchain-community>=0.4.0",
     "langchain-core>=1.0.0",
+    "langchain-mcp-adapters>=0.1.0",
     "langchain-ollama>=1.0.0",
     "langchain-openai>=1.0.0",
     "langchain-text-splitters>=1.0.0",
