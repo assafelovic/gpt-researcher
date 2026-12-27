@@ -1,3 +1,9 @@
+import sys
+from pathlib import Path
+
+# Running this file directly puts tests/ on sys.path, not the checkout root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import asyncio
 from dotenv import load_dotenv
 from gpt_researcher.config.config import Config

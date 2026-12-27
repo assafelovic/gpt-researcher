@@ -1,3 +1,9 @@
+import sys
+from pathlib import Path
+
+# Running this file directly puts tests/ on sys.path, not the checkout root.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 from gpt_researcher.config.config import Config
 from gpt_researcher.utils.llm import create_chat_completion
 import asyncio
