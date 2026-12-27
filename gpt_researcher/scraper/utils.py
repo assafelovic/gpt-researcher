@@ -7,7 +7,7 @@ and processing HTML from web pages.
 import hashlib
 import logging
 import re
-from urllib.parse import parse_qs, urljoin, urlparse
+from urllib.parse import urljoin, urlparse
 
 import bs4
 from bs4 import BeautifulSoup
@@ -99,7 +99,10 @@ def extract_title(soup: BeautifulSoup) -> str:
     return title_tag.get_text(strip=True)
 
 def get_image_hash(image_url: str) -> str:
-    """Calculate a simple hash based on the image filename and essential query parameters.
+    """Return a deduplication key for the image URL, excluding its fragment.
+
+    Keep the origin, full path and query: different resources can share a
+    filename, and image endpoints can identify their resource in the query.
 
     Always returns a string. On error, returns an empty string rather than
     None, so callers that use the result as a dict key or in string
@@ -108,15 +111,7 @@ def get_image_hash(image_url: str) -> str:
     try:
         parsed_url = urlparse(image_url)
 
-        # Extract the filename
-        filename = parsed_url.path.split('/')[-1]
-
-        # Extract essential query parameters (e.g., 'url' for CDN-served images)
-        query_params = parse_qs(parsed_url.query)
-        essential_params = query_params.get('url', [])
-
-        # Combine filename and essential parameters
-        image_identifier = filename + ''.join(essential_params)
+        image_identifier = parsed_url._replace(fragment="").geturl()
 
         # Calculate hash
         return hashlib.md5(image_identifier.encode()).hexdigest()

@@ -170,7 +170,7 @@ class BrowserManager:
 
     def select_top_images(self, images: list[dict], k: int = 2) -> list[str]:
         """
-        Select most relevant images and remove duplicates based on image content.
+        Select most relevant images and remove duplicate image URLs.
 
         Args:
             images (list[dict]): list of image dictionaries with 'url' and 'score' keys.
