@@ -23,6 +23,7 @@ Install them in the same Python environment as GPT Researcher.
 | Autom | [`gpt-researcher-autom`](https://pypi.org/project/gpt-researcher-autom/) | [automdev/gpt-researcher-autom](https://github.com/automdev/gpt-researcher-autom) · [Issues](https://github.com/automdev/gpt-researcher-autom/issues) |
 | cloro | [`gpt-researcher-cloro`](https://pypi.org/project/gpt-researcher-cloro/) | [cloro-dev/gpt-researcher-cloro](https://github.com/cloro-dev/gpt-researcher-cloro) · [Issues](https://github.com/cloro-dev/gpt-researcher-cloro/issues) |
 | DeepSeek | [`gpt-researcher-deepseek`](https://github.com/SSStray/gpt-researcher-deepseek/tree/v0.1.0) | [SSStray/gpt-researcher-deepseek](https://github.com/SSStray/gpt-researcher-deepseek) · [Issues](https://github.com/SSStray/gpt-researcher-deepseek/issues) |
+| Gainflow | [`gpt-researcher-gainflow`](https://pypi.org/project/gpt-researcher-gainflow/) | [Documentation](https://docs.gainflow.ai/integrations/gpt-researcher) · [Support](https://docs.gainflow.ai/support) |
 | Helve | [`gpt-researcher-helve`](https://pypi.org/project/gpt-researcher-helve/) | [helve-dev/gpt-researcher-helve](https://github.com/helve-dev/gpt-researcher-helve) · [Issues](https://github.com/helve-dev/gpt-researcher-helve/issues) |
 | Keenable | [`gpt-researcher-keenable`](https://pypi.org/project/gpt-researcher-keenable/) | [PyPI project page](https://pypi.org/project/gpt-researcher-keenable/) |
 | Limecrawl | [`gpt-researcher-limecrawl`](https://pypi.org/project/gpt-researcher-limecrawl/) | [limecrawl/gpt-researcher-limecrawl](https://github.com/limecrawl/gpt-researcher-limecrawl) · [Issues](https://github.com/limecrawl/gpt-researcher-limecrawl/issues) |
@@ -94,6 +95,33 @@ export DEEPSEEK_API_KEY="your-deepseek-api-key"
 ```
 
 DeepSeek accepts up to 128 characters per query, including any `site:` filters supplied through `query_domains`.
+
+### Gainflow
+
+[Gainflow](https://gainflow.ai) is a web data API. The package registers a scraper,
+which reads each page as Markdown (pages built with JavaScript included), and a
+retriever, which searches the web. Use either one or both.
+
+```bash
+pip install gpt-researcher-gainflow
+export GAINFLOW_API_KEY="your-gainflow-api-key"
+export SCRAPER=gainflow      # read pages, needs GPT Researcher 0.18.0+
+export RETRIEVER=gainflow    # search, works with GPT Researcher 0.16.1+
+```
+
+Create an API key at [app.gainflow.ai](https://app.gainflow.ai/api-keys). Optional settings:
+
+- `GAINFLOW_CONCURRENCY`: how many requests run at once (default `4`, the free plan's limit).
+- Combine with a built-in retriever, e.g. `RETRIEVER=gainflow,duckduckgo`.
+
+The retriever returns links with their title and a text passage, and GPT Researcher
+scrapes each page (`requires_scraping=True`). Domains in `query_domains` limit the
+search, up to 20. On a failed request the plugin logs the reason and returns no
+results, so one failing page or search does not stop a research run. A missing key
+raises an error that names the variable to set.
+
+See the [plugin documentation](https://docs.gainflow.ai/integrations/gpt-researcher)
+for details. API access and integration support are provided by Gainflow.
 
 ### Helve
 
@@ -353,7 +381,7 @@ If a plugin fails to import, GPT Researcher logs a warning and falls back to the
 
 ## Scraper plugins
 
-A page scraper can also ship as its own package. Install it, set `SCRAPER` to the name it registers, and GPT Researcher uses it like a built-in scraper (see [Scraping Options](../gptr/scraping.md)). It is registered under the `gpt_researcher.scrapers` entry-point group.
+A page scraper can also ship as its own package. Install it, set `SCRAPER` to the name it registers, and GPT Researcher uses it like a built-in scraper (see [Scraping Options](../gptr/scraping.md)). It is registered under the `gpt_researcher.scrapers` entry-point group. The [Gainflow](#gainflow) package above includes one.
 
 ```python
 # acme_scraper/__init__.py
