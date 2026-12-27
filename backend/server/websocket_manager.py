@@ -140,7 +140,10 @@ async def run_agent(task, report_type, report_source, source_urls, document_urls
             tone=tone, 
             headers=headers,
             mcp_configs=mcp_configs if mcp_enabled else None,
-            mcp_strategy=mcp_strategy if mcp_enabled else None
+            mcp_strategy=mcp_strategy if mcp_enabled else None,
+            task_overrides={"source": report_source, "source_urls": source_urls,
+                            "document_urls": document_urls, "query_domains": query_domains,
+                            "max_search_results": max_search_results},
         )
         report = report.get("report", "")
 
