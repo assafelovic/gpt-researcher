@@ -65,6 +65,28 @@ class ResearchConductorRetrievalTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(prefetched, [])
 
+    async def test_bad_links_do_not_discard_other_retrievers_or_later_hits(self):
+        class MixedRetriever(FakeSnippetRetriever):
+            def search(self, max_results=10):
+                return [
+                    {"href": ["not a URL"]},
+                    None,
+                    {"href": "  ", "url": " https://example.com/three "},
+                    {"url": 42},
+                    {"href": "https://example.com/four"},
+                ]
+
+        researcher = self.make_researcher(FakeSnippetRetriever)
+        researcher.retrievers.append(MixedRetriever)
+        conductor = ResearchConductor(researcher)
+
+        urls, prefetched = await conductor._search_relevant_source_urls("multiple sources")
+
+        expected = {f"https://example.com/{name}" for name in ("one", "two", "three", "four")}
+        self.assertCountEqual(urls, expected)
+        self.assertEqual(researcher.visited_urls, expected)
+        self.assertEqual(prefetched, [])
+
     async def test_raw_content_results_stay_prefetched(self):
         researcher = self.make_researcher(FakeFullContentRetriever)
         conductor = ResearchConductor(researcher)

@@ -9,6 +9,7 @@ import asyncio
 import logging
 import os
 import random
+from collections.abc import Mapping
 
 from ..actions.agent_creator import choose_agent
 from ..actions.query_processing import get_search_results, plan_research_outline
@@ -18,6 +19,16 @@ from ..observability import emit_research_event
 from ..utils.enum import ReportSource, ReportType
 from ..utils.logging_config import get_json_handler
 from ..utils.research_cache import cached_retriever_search
+
+
+def _result_url(result) -> str:
+    """Return the first usable link before results from all retrievers are deduplicated."""
+    if isinstance(result, Mapping):
+        for key in ("href", "url"):
+            value = result.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+    return ""
 
 
 class ResearchConductor:
@@ -1012,11 +1023,10 @@ class ResearchConductor:
 
                 # Separate results that already have content from those needing scraping
                 for rank, result in enumerate(search_results, start=1):
-                    url = result.get("href") or result.get("url")
-                    raw_content = result.get("raw_content")
-
+                    url = _result_url(result)
                     if not url:
                         continue
+                    raw_content = result.get("raw_content")
 
                     await self._emit_research_event(
                         "candidate_discovered",
