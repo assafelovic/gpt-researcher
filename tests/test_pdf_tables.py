@@ -114,6 +114,25 @@ def test_table_without_a_full_header_keeps_plain_text(read):
     assert read(_table(rows)) == read(_table(rows), enabled=False)
 
 
+def test_data_row_is_not_used_as_the_header(read):
+    rows = [
+        ["Encoding", "First", "Every", "Shared"],
+        ["Absent", "0.61", "N/A", "N/A"],
+        ["One axis", "0.64", "0.63", "0.62"],
+        ["Two axes", "0.65", "0.66", "0.67"],
+    ]
+    assert read(_table(rows)) == read(_table(rows), enabled=False)
+
+
+def test_header_can_name_a_year(read):
+    rows = [
+        ["Region", "2023", "Change", "Share"],
+        ["North", "31", "24", "27"],
+        ["South", "33", "26", "28"],
+    ]
+    assert _cells(read(_table(rows))) == rows
+
+
 def test_text_around_a_table_is_kept(read):
     items = [(50, 740, PROSE[0])] + _table(BLANK_CELLS) + [(50, 600, PROSE[1])]
     text = read(items)

@@ -206,7 +206,10 @@ def _to_markdown(lines: list[_Line], first: int, last: int, numeric: list[int]) 
     columns = [_best_column(p, spans) for p in phrases]
     if len(set(columns)) != len(columns) or not set(range(1, len(spans))) <= set(columns):
         return ""
-    if header < numeric[0] and _is_number(phrases[-1].text):
+    # A row with a value in it is data, even when "N/A" ends it.
+    if header < numeric[0] and any(
+        _is_number(p.text) and not _YEAR.fullmatch(p.text) for p in phrases
+    ):
         return ""
 
     rows = []
