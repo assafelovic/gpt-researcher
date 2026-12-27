@@ -5,6 +5,12 @@ class MaxDraftRevisionsExceededError(RuntimeError):
     """Raised when reviewer/reviser rounds exceed the configured draft limit."""
 
 
+def has_usable_draft(draft) -> bool:
+    """The publisher renders either plain text or the values of a section mapping."""
+    sections = draft.values() if isinstance(draft, dict) else (draft,)
+    return bool(draft) and all(isinstance(text, str) and text.strip() for text in sections)
+
+
 def route_draft_review(draft, max_draft_revisions=DEFAULT_MAX_DRAFT_REVISIONS):
     """Return accept | revise for the editor review loop.
 

@@ -1,3 +1,4 @@
+from .draft_review import has_usable_draft
 from .utils.views import print_agent_output
 from .utils.llms import call_model
 import json
@@ -55,7 +56,7 @@ You MUST return nothing but a JSON in the following format:
     async def run(self, draft_state: dict):
         print_agent_output(f"Rewriting draft based on feedback...", agent="REVISOR")
         revision = await self.revise_draft(draft_state)
-        if not isinstance(revision, dict) or not revision.get("draft"):
+        if not isinstance(revision, dict) or not has_usable_draft(revision.get("draft")):
             # call_model returns None on any model error. Keep the researched
             # draft: raising here cancels every parallel section and the report.
             print_agent_output(

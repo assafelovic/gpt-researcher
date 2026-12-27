@@ -1,5 +1,5 @@
 from gpt_researcher import GPTResearcher
-from colorama import Fore, Style
+from .draft_review import has_usable_draft
 from .report_policy import selected_evidence
 from .utils.views import print_agent_output
 
@@ -36,14 +36,17 @@ class ResearchAgent:
             {"subtopic task": section, "note": "covered by another section of this report"}
             for section in (sibling_sections or [])
         ]
-        try:
-            report = await self.research(parent_query=parent_query, query=subtopic,
-                                         research_report="subtopic_report", verbose=verbose, source=source, tone=self.tone, headers=None,
-                                         existing_headers=existing_headers, evidence=evidence)
-        except Exception as e:
-            print(f"{Fore.RED}Error in researching topic {subtopic}: {e}{Style.RESET_ALL}")
-            report = None
-        return {subtopic: report}
+        # Let the editor cancel sibling sections on failure. A missing draft
+        # would otherwise pass review when guidelines are off and print as None.
+        report = await self.research(
+            parent_query=parent_query, query=subtopic, research_report="subtopic_report",
+            verbose=verbose, source=source, tone=self.tone, headers=None,
+            existing_headers=existing_headers, evidence=evidence,
+        )
+        draft = {subtopic: report}
+        if not has_usable_draft(draft):
+            raise RuntimeError("Section writer returned no usable draft.")
+        return draft
 
     async def run_initial_research(self, research_state: dict):
         task = research_state.get("task")
