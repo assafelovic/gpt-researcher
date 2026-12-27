@@ -33,7 +33,13 @@ _TRACKING_QUERY_PARAMS = frozenset(
     }
 )
 
-_FENCE_LINE_RE = re.compile(r"^[ \t>]*(`{3,}|~{3,})([^\n]*)$", re.MULTILINE)
+# Indentation before the first token of each nonblank line, including block quotes.
+_LINE_PREFIX_RE = re.compile(r"^[ \t>]*(?=[^ \t>\r\n])", re.MULTILINE)
+# A list marker can introduce a fence but cannot close one from inside code.
+_FENCE_LINE_RE = re.compile(
+    r"(?:([-+*]|[0-9]{1,9}[.)])[ \t][ \t>]*)*"
+    r"(?P<fence>`{3,}|~{3,})([^\n]*)"
+)
 # Backtick runs and link delimiters, plus the blank lines that no span or link can cross. :-)
 _BACKTICKS_OR_BREAK_RE = re.compile(r"`+|\n[ \t\r]*(?=\n)")
 _DELIMITER_OR_BREAK_RE = re.compile(r"\\.|[\[\]()]|\n[ \t\r]*(?=\n)")
@@ -158,16 +164,34 @@ def _split_generated_references(report: str) -> tuple[str, str]:
 def _blank_code(text: str) -> str:
     """Replace code blocks and code spans with spaces, keeping every offset."""
     spans: list[tuple[int, int]] = []
-    fence, fence_start = "", 0
-    for line in _FENCE_LINE_RE.finditer(text):
-        marker, rest = line.groups()
+    fence, fence_start, list_prefix = "", 0, ""
+    for prefix in _LINE_PREFIX_RE.finditer(text):
+        # An unclosed fence in a list item ends with the item, before the
+        # next paragraph or sibling item. Leave the newline in place.
+        if list_prefix and not prefix[0].expandtabs(4).startswith(list_prefix):
+            spans.append((fence_start, prefix.start() - 1))
+            fence, list_prefix = "", ""
+        line = _FENCE_LINE_RE.match(text, prefix.end())
+        if line is None:
+            continue
+        list_marker, marker, rest = line.groups()
         if not fence:
             # Backticks after a backtick fence make the line a code span instead. :-)
             if marker[0] == "~" or "`" not in rest:
-                fence, fence_start = marker, line.start()
-        elif marker[0] == fence[0] and len(marker) >= len(fence) and not rest.strip():
+                fence, fence_start = marker, prefix.start()
+                if list_marker:
+                    # Continuation lines keep the quote markers and indent
+                    # past the bullets or numbers that opened the item.
+                    opening = text[fence_start : line.start("fence")].expandtabs(4)
+                    list_prefix = re.sub(r"[^ >]", " ", opening)
+        elif (
+            not list_marker
+            and marker[0] == fence[0]
+            and len(marker) >= len(fence)
+            and not rest.strip()
+        ):
             spans.append((fence_start, line.end()))
-            fence = ""
+            fence, list_prefix = "", ""
     if fence:
         spans.append((fence_start, len(text)))
     text = _blank_spans(text, spans)
