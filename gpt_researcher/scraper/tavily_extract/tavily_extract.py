@@ -62,12 +62,18 @@ class TavilyExtract:
             image_urls = []
             title = ""
             if self.session is not None:
-                response_bs = self.session.get(self.link, timeout=4)
-                soup = BeautifulSoup(
-                    response_bs.content, "lxml", from_encoding=response_bs.encoding
-                )
-                image_urls = get_relevant_images(soup, self.link)
-                title = extract_title(soup) or ""
+                # Enrichment only: a failure here (transient network error,
+                # WAF block on the second request, parse error) must not
+                # discard the content Tavily already extracted.
+                try:
+                    response_bs = self.session.get(self.link, timeout=4)
+                    soup = BeautifulSoup(
+                        response_bs.content, "lxml", from_encoding=response_bs.encoding
+                    )
+                    image_urls = get_relevant_images(soup, self.link)
+                    title = extract_title(soup) or ""
+                except Exception as enrich_err:
+                    print(f"TavilyExtract image/title extraction skipped: {enrich_err}")
 
             return content, image_urls, title
 

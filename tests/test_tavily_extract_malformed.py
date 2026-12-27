@@ -100,3 +100,23 @@ def test_missing_raw_content_key_returns_empty():
         {"failed_results": [], "results": [{"url": "https://example.com/a"}]}
     )
     assert inst.scrape() == ("", [], "")
+
+
+class _FailingSession:
+    def get(self, url, timeout=None):
+        raise ConnectionError("transient enrichment failure")
+
+
+def test_enrichment_fetch_failure_keeps_extracted_content():
+    """A failed image/title side-fetch must not discard Tavily content."""
+    inst = _build(
+        {
+            "failed_results": [],
+            "results": [{"raw_content": "real extracted content"}],
+        },
+        session=_FailingSession(),
+    )
+    content, images, title = inst.scrape()
+    assert content == "real extracted content"
+    assert images == []
+    assert title == ""
