@@ -144,6 +144,75 @@ class PlanningSourcesTests(unittest.IsolatedAsyncioTestCase):
                 else:
                     self.assertEqual(context, [])
 
+    def make_mcp_first_conductor(self, hits, *, strategy="fast", mcp_only=False):
+        queries = []
+
+        class MCPRetriever:
+            def __init__(self, query, **kwargs):
+                self.query = query
+
+            def search(self, max_results=5):
+                queries.append(self.query)
+                return hits
+
+        conductor, web_queries = self.make_conductor()
+        researcher = conductor.researcher
+        researcher.retrievers = [MCPRetriever] if mcp_only else [MCPRetriever, *researcher.retrievers]
+        researcher.mcp_strategy = strategy
+        researcher.headers = {}
+        researcher.query_domains = []
+        return conductor, queries, web_queries
+
+    async def test_mcp_only_searches_the_original_question_once(self):
+        hits = [{"title": "Book", "href": "https://example.org/book", "body": "Book evidence"}]
+        for strategy in ("fast", "deep"):
+            with self.subTest(strategy=strategy):
+                conductor, queries, _ = self.make_mcp_first_conductor(hits, strategy=strategy, mcp_only=True)
+                context = await conductor._get_context_by_web_search("original question")
+                self.assertEqual(queries, ["original question"])
+                self.assertEqual(context.count("Book evidence"), 1)
+
+    async def test_duplicate_mcp_entries_share_one_original_search(self):
+        hits = [{"body": "Book evidence"}]
+        conductor, queries, _ = self.make_mcp_first_conductor(hits, mcp_only=True)
+        configured = conductor.researcher.retrievers
+        configured.append(configured[0])
+
+        context = await conductor._get_context_by_web_search("original question")
+
+        self.assertEqual(queries, ["original question"])
+        self.assertEqual(context.count("Book evidence"), 1)
+        self.assertEqual(len(conductor.researcher.retrievers), 2)
+
+    async def test_fast_mcp_prefetch_is_shared_only_within_one_run(self):
+        hits = [{"body": "First answer"}]
+        conductor, queries, _ = self.make_mcp_first_conductor(hits, mcp_only=True)
+        researcher = conductor.researcher
+        researcher.agent = "Agent"
+        researcher.query = "original question"
+        researcher.source_urls = []
+        researcher.report_source = "web"
+        researcher.cfg.curate_sources = False
+        self.assertIn("First answer", await conductor.conduct_research())
+        hits[0] = {"body": "Updated answer"}
+        self.assertIn("Updated answer", await conductor.conduct_research())
+        self.assertEqual(queries, ["original question", "original question"])
+
+    async def test_fast_mcp_first_reuses_the_tool_answer_for_planning(self):
+        hit = {"title": "Book", "href": "https://example.org/book", "body": "Book evidence"}
+        link = {"title": "Catalogue", "href": "https://example.org/index", "body": ""}
+        for hits in ([hit, link], []):
+            with self.subTest(hits=hits):
+                conductor, queries, web_queries = self.make_mcp_first_conductor(hits)
+                planner = AsyncMock(return_value=["follow-up"])
+                with patch("gpt_researcher.skills.researcher.plan_research_outline", planner):
+                    context = await conductor._get_context_by_web_search("original question")
+                self.assertEqual(queries, ["original question"])
+                self.assertEqual(planner.await_args.kwargs["search_results"], hits)
+                self.assertIn("follow-up", web_queries)
+                self.assertIn("Verified award winner: Example.", context)
+                self.assertEqual("Book evidence" in context, bool(hits))
+
 
 if __name__ == "__main__":
     unittest.main()
