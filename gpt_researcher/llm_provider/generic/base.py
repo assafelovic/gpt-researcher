@@ -1,5 +1,6 @@
 import aiofiles
 import asyncio
+import functools
 import importlib
 import json
 import math
@@ -111,6 +112,19 @@ NO_SUPPORT_TEMPERATURE_MODEL_PREFIXES = (
     "gpt-6-",
     "gpt-6.",
 )
+
+
+@functools.lru_cache(maxsize=None)
+def _openrouter_rate_limiter(requests_per_second: float):
+    # Every completion builds its own provider, so the limiter has to outlive
+    # them for the limit to cover concurrent requests.
+    from langchain_core.rate_limiters import InMemoryRateLimiter
+
+    return InMemoryRateLimiter(
+        requests_per_second=requests_per_second,
+        check_every_n_seconds=0.1,
+        max_bucket_size=10,
+    )
 
 
 def _message_text(message) -> str:
@@ -355,20 +369,13 @@ class GenericLLMProvider:
         elif provider == "openrouter":
             _check_pkg("langchain_openai")
             from langchain_openai import ChatOpenAI
-            from langchain_core.rate_limiters import InMemoryRateLimiter
 
             rps = float(os.environ["OPENROUTER_LIMIT_RPS"]) if "OPENROUTER_LIMIT_RPS" in os.environ else 1.0
-
-            rate_limiter = InMemoryRateLimiter(
-                requests_per_second=rps,
-                check_every_n_seconds=0.1,
-                max_bucket_size=10,
-            )
 
             llm = ChatOpenAI(openai_api_base='https://openrouter.ai/api/v1',
                      request_timeout=180,
                      openai_api_key=os.environ["OPENROUTER_API_KEY"],
-                     rate_limiter=rate_limiter,
+                     rate_limiter=_openrouter_rate_limiter(rps),
                      **kwargs
                 )
         elif provider == "vllm_openai":
