@@ -67,9 +67,10 @@ def open_task():
     return task
 
 async def run_research_task(query, websocket=None, stream_output=None, tone=Tone.Objective, headers=None,
-                            mcp_configs=None, mcp_strategy=None):
+                            mcp_configs=None, mcp_strategy=None, task_overrides=None):
     task = open_task()
     task["query"] = query
+    task.update({key: value for key, value in (task_overrides or {}).items() if value is not None})
     if mcp_configs is not None:
         task["mcp_configs"] = mcp_configs
     if mcp_strategy is not None:
