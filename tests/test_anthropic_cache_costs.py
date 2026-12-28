@@ -104,6 +104,36 @@ def test_anthropic_stream_cache_cost(details, total_input, expected):
     assert cost == pytest.approx(expected)
 
 
+@pytest.mark.parametrize("five_min, one_hour", [(0, 1000), (600, 400)])
+def test_anthropic_cache_write_lifetimes(five_min, one_hour):
+    costs = _load_costs()
+    model = "claude-sonnet-4-5"
+    writes = {
+        "ephemeral_5m_input_tokens": five_min,
+        "ephemeral_1h_input_tokens": one_hour,
+    }
+    native = {
+        "input_tokens": 50,
+        "output_tokens": 300,
+        "cache_read_input_tokens": 2000,
+        "cache_creation_input_tokens": 1000,
+        "cache_creation": writes,
+    }
+    streamed = {
+        "input_tokens": 3050,
+        "output_tokens": 300,
+        "input_token_details": {"cache_read": 2000, **writes},
+    }
+    expected = (50 * 3 + 300 * 15 + 2000 * 0.30 + five_min * 3.75 + one_hour * 6) / 1_000_000
+
+    assert costs.calculate_anthropic_cost(
+        model, response_metadata={"usage": native}
+    ) == pytest.approx(expected)
+    assert costs.calculate_anthropic_cost(
+        model, usage_metadata=streamed
+    ) == pytest.approx(expected)
+
+
 def test_anthropic_flat_cache_counts_are_already_separate():
     costs = _load_costs()
     usage = {"input_tokens": 50, "output_tokens": 300, "cache_read_input_tokens": 4000}
