@@ -251,6 +251,9 @@ def _iter_inline_links(text: str) -> list[tuple[int, int, str, bool]]:
             continue
         is_image = text[bracket - 1 : bracket] == "!"
         url = (destination["angle"] or destination["plain"]).strip()
+        # Match the frontend's readLink after finding the original Markdown boundaries.
+        if destination["plain"] and "\\" in url:
+            url = re.sub(r"\\([\\()])", r"\1", url)
         matches.append((bracket - is_image, close + 1, url, is_image))
         position = close + 1
     return matches

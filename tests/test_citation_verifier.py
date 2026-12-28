@@ -115,6 +115,17 @@ def test_extract_cited_urls_ignores_code_blocks_inline_code_and_images():
     assert extract_cited_urls(report) == [f"{_SITE_B}/paper/101"]
 
 
+def test_escaped_parentheses_in_inline_links_match_visited_urls():
+    report = rf"([A]({_SITE_A}/a\)b), [B]({_SITE_B}/a\(b))"
+    visited = {f"{_SITE_A}/a)b", f"{_SITE_B}/a(b"}
+
+    audit = verify_report_citations(report, visited)
+
+    assert audit.verified_urls == [f"{_SITE_A}/a)b", f"{_SITE_B}/a(b"]
+    assert audit.uncited_sources == []
+    assert annotate_unverified_citations(report, visited) == report
+
+
 def test_normalize_citation_url_equivalence_and_distinction():
     trk1 = "utm_" + "source=search"
     trk2 = "gcl" + "id=123"
