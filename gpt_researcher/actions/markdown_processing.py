@@ -17,6 +17,8 @@ def extract_headers(markdown_text: str) -> List[Dict]:
         return []
     headers = []
     parsed_md = markdown.markdown(markdown_text, extensions=["fenced_code"])
+    # Headings inside HTML comments are not visible in the report.
+    parsed_md = re.sub(r"<!--.*?-->", "", parsed_md, flags=re.DOTALL)
 
     stack = []
     for match in re.finditer(r"<h([1-6])\b[^>]*>(.*?)</h\1>", parsed_md, re.DOTALL):

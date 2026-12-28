@@ -79,3 +79,22 @@ def test_invalid_heading_levels_are_ignored():
     report = "<h0>Zero</h0>\n<h7>Seven</h7>\n<h2>Valid</h2>\n"
 
     assert mod.extract_headers(report) == [{"level": 2, "text": "Valid"}]
+
+
+def test_headings_in_html_comments_are_ignored():
+    mod = _load_markdown_processing()
+    report = (
+        "# Overview\n\n"
+        "<!-- <h2>Draft</h2> -->\n\n"
+        "<!--\n<h2>Old\ndraft</h2>\n-->\n\n"
+        "Text <!-- <h3>Note</h3> --> goes on.\n\n"
+        "## Use of `<!--` and `-->`\n"
+    )
+
+    assert mod.extract_headers(report) == [
+        {
+            "level": 1,
+            "text": "Overview",
+            "children": [{"level": 2, "text": "Use of <!-- and -->"}],
+        }
+    ]
