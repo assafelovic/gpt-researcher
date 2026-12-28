@@ -1,10 +1,12 @@
-"""Regression and unit tests for SearxSearch query_domains and max_results guards."""
+"""Regression tests for SearxSearch requests and result handling."""
 
 import importlib.util
 import json
 import os
 import pathlib
 from unittest.mock import patch
+
+import pytest
 
 # Import the module directly to avoid loading heavy optional dependencies
 _SEARX_PATH = (
@@ -70,6 +72,41 @@ def test_searx_max_results_non_positive_returns_empty_without_request():
     assert out_zero == []
     assert out_neg == []
     assert not mock_get.called
+
+
+@patch.dict(os.environ, {"SEARX_URL": "https://searx.example/"})
+def test_searx_retries_a_timeout_without_logging_the_query(caplog):
+    response = _FakeResp({"results": [{"url": "https://example.com/article"}]})
+    timeout = _searx.requests.exceptions.ReadTimeout("read timed out: private-query")
+    with patch.object(_searx.requests, "get", side_effect=[timeout, response]) as get:
+        results = SearxSearch("private-query", query_domains=["example.com"]).search()
+
+    assert results == [{"href": "https://example.com/article", "body": ""}]
+    first, second = get.call_args_list
+    assert first == second
+    assert first.kwargs["timeout"] == 20
+    assert "SearxNG" in caplog.text
+    assert "retrying" in caplog.text.lower()
+    assert "private-query" not in caplog.text
+
+
+@patch.dict(os.environ, {"SEARX_URL": "https://searx.example/"})
+def test_searx_stops_after_two_timeouts():
+    timeout = _searx.requests.exceptions.ConnectTimeout("connection timed out")
+    with patch.object(_searx.requests, "get", side_effect=[timeout, timeout]) as get:
+        with pytest.raises(_searx.requests.exceptions.Timeout, match="SearxNG.*timed out after 2 attempts"):
+            SearxSearch("test").search()
+    assert get.call_count == 2
+
+
+@patch.dict(os.environ, {"SEARX_URL": "https://searx.example/"})
+def test_searx_does_not_retry_http_errors():
+    response = _searx.requests.Response()
+    response.status_code = 403
+    with patch.object(_searx.requests, "get", return_value=response) as get:
+        with pytest.raises(Exception, match="Error querying SearxNG: .*403"):
+            SearxSearch("test").search()
+    get.assert_called_once()
 
 
 @patch.dict(os.environ, {"SEARX_URL": "https://searx.example/"})
