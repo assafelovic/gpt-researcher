@@ -129,6 +129,19 @@ def test_normalize_citation_url_equivalence_and_distinction():
     assert normalize_citation_url(f"{_SITE_A}.:443/path/") == f"{_SITE_A}/path"
 
 
+def test_verify_citations_preserves_order_of_repeated_query_parameters():
+    visited = f"{_SITE_A}/route?point=Berlin&point=Paris&mode=rail"
+    same_route = f"{_SITE_A}/route?mode=rail&point=Berlin&point=Paris"
+    reverse_route = f"{_SITE_A}/route?mode=rail&point=Paris&point=Berlin"
+
+    report = f"[Outbound]({same_route}) and [return]({reverse_route})"
+    audit = verify_report_citations(report, [visited])
+
+    assert audit.verified_urls == [same_route]
+    assert audit.unverified_urls == [reverse_route]
+    assert audit.verification_rate == 0.5
+
+
 def test_verify_report_citations_identifies_verified_unverified_and_uncited():
     trk = "utm_" + "campaign=q4"
     cited_doc = f"{_SITE_A.upper()}/docs/?{trk}#intro"
