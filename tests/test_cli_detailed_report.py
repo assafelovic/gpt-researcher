@@ -80,3 +80,12 @@ async def test_detailed_report_researches_with_cli_source_and_tone(
     ]
     documents = LOCAL_DOCUMENTS if report_source == "local" else []
     assert [docs for _, docs in offline_cli] == [documents, documents]
+
+
+@pytest.mark.parametrize("tone", list(Tone))
+def test_cli_accepts_every_tone(tone):
+    args = cli.cli.parse_args(
+        ["AI and jobs", "--report_type", "research_report", "--tone", tone.name.lower()]
+    )
+
+    assert cli.TONES[args.tone] is tone

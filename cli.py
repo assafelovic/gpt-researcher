@@ -75,13 +75,14 @@ cli.add_argument(
 # Arg: Tone
 # =====================================
 
+# Taken from the enum, so a new tone is available here too.
+TONES = {tone.name.lower(): tone for tone in Tone}
+
 cli.add_argument(
     "--tone",
     type=str,
     help="The tone of the report (optional).",
-    choices=["objective", "formal", "analytical", "persuasive", "informative",
-            "explanatory", "descriptive", "critical", "comparative", "speculative",
-            "reflective", "narrative", "humorous", "optimistic", "pessimistic"],
+    choices=list(TONES),
     default="objective"
 )
 
@@ -287,25 +288,6 @@ async def main(args):
     """
     query_domains = args.query_domains.split(",") if args.query_domains else []
 
-    # Convert the simple keyword to the full Tone enum value
-    tone_map = {
-        "objective": Tone.Objective,
-        "formal": Tone.Formal,
-        "analytical": Tone.Analytical,
-        "persuasive": Tone.Persuasive,
-        "informative": Tone.Informative,
-        "explanatory": Tone.Explanatory,
-        "descriptive": Tone.Descriptive,
-        "critical": Tone.Critical,
-        "comparative": Tone.Comparative,
-        "speculative": Tone.Speculative,
-        "reflective": Tone.Reflective,
-        "narrative": Tone.Narrative,
-        "humorous": Tone.Humorous,
-        "optimistic": Tone.Optimistic,
-        "pessimistic": Tone.Pessimistic
-    }
-
     researcher: GPTResearcher | None = None
 
     if args.report_type == 'detailed_report':
@@ -314,7 +296,7 @@ async def main(args):
             query_domains=query_domains,
             report_type="research_report",
             report_source=args.report_source,
-            tone=tone_map[args.tone],
+            tone=TONES[args.tone],
         )
 
         report = await detailed_report.run()
@@ -327,7 +309,7 @@ async def main(args):
             query_domains=query_domains,
             report_type=args.report_type,
             report_source=args.report_source,
-            tone=tone_map[args.tone],
+            tone=TONES[args.tone],
             encoding=args.encoding
         )
 
