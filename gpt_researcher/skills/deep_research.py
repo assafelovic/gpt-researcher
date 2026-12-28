@@ -4,6 +4,7 @@ import logging
 import re
 import time
 from datetime import datetime, timedelta
+from itertools import islice
 
 import json_repair
 
@@ -16,6 +17,14 @@ logger = logging.getLogger(__name__)
 
 # Maximum words allowed in context (25k words for safety margin)
 MAX_CONTEXT_WORDS = 25000
+
+# Chinese and Japanese are written without spaces, so each Han character (with 々〆〇)
+# and each kana counts as a word. Korean separates words with spaces.
+_HAN_OR_KANA = (
+    "\u3005-\u3007\u3040-\u30ff\u31f0-\u31ff\u3400-\u4dbf\u4e00-\u9fff"
+    "\uf900-\ufaff\uff66-\uff9f\U00020000-\U000323af"
+)
+_WORD_PATTERN = re.compile(f"[{_HAN_OR_KANA}]|[^\\s{_HAN_OR_KANA}]+")
 
 JSON_BLOCK_PATTERNS = [
     re.compile(
@@ -227,7 +236,15 @@ def count_words(text) -> int:
     """Count words in a text string. Handles both strings and lists."""
     if isinstance(text, list):
         text = " ".join(str(item) for item in text)
-    return len(str(text).split())
+    return sum(1 for _ in _WORD_PATTERN.finditer(str(text)))
+
+
+def _first_words(text: str, max_words: int) -> str:
+    """Return the first ``max_words`` words of ``text``, as ``count_words`` counts them."""
+    text = " ".join(text.split())
+    last_word = next(islice(_WORD_PATTERN.finditer(text), max_words - 1, None), None)
+    return text[:last_word.end()] if last_word else text
+
 
 def trim_context_to_word_limit(context_list: List[str], max_words: int = MAX_CONTEXT_WORDS) -> List[str]:
     """Trim context list to stay within word limit while preserving most recent/relevant items"""
@@ -242,7 +259,7 @@ def trim_context_to_word_limit(context_list: List[str], max_words: int = MAX_CON
             trimmed_context.insert(0, item)  # Insert at start to maintain original order
             total_words += words
         elif not trimmed_context:
-            trimmed_context.insert(0, " ".join(text.split()[:max_words]))
+            trimmed_context.insert(0, _first_words(text, max_words))
             break
         else:
             break

@@ -7,6 +7,7 @@ import gpt_researcher.skills.deep_research as deep_research_module
 from gpt_researcher.skills.deep_research import (
     DeepResearchSkill,
     MAX_CONTEXT_WORDS,
+    count_words,
     parse_follow_up_questions_response,
     parse_research_results_response,
     parse_search_queries_response,
@@ -538,6 +539,29 @@ def test_trim_context_to_word_limit_preserves_recent_context_and_keeps_one_overs
     result = trim_context_to_word_limit([earlier, oversized_latest], max_words=MAX_CONTEXT_WORDS)
 
     assert result == [" ".join(oversized_latest.split()[:MAX_CONTEXT_WORDS])]
+
+
+@pytest.mark.parametrize("text, words", [
+    ("deep research  report\n", 3),
+    ("https://example.com/a-b?c=1 v2.0", 2),
+    ("인공지능은 빠르게 발전한다", 3),
+    ("人工智能发展", 6),
+    ("ディープラーニング", 9),
+    ("使用 GPT-5 模型", 5),
+    (["one two", "人工"], 4),
+    ("", 0),
+])
+def test_count_words_counts_unspaced_scripts_by_character(text, words):
+    assert count_words(text) == words
+
+
+@pytest.mark.parametrize("sentence", ["人工智能正在快速发展。", "人工知能は急速に発展している。"])
+def test_trim_context_to_word_limit_limits_unspaced_text(sentence):
+    chunks = [sentence * 10] * 20
+    limit = count_words(chunks[0]) * 3
+
+    assert trim_context_to_word_limit(chunks, max_words=limit) == chunks[:3]
+    assert trim_context_to_word_limit([sentence * 10], max_words=5) == [sentence[:5]]
 
 
 @pytest.mark.parametrize("field", ["followUpQuestions", "questions"])
