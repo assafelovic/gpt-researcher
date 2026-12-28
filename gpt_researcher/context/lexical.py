@@ -40,14 +40,19 @@ yours yourself yourselves
 
 def _stem(token: str) -> str:
     """Light plural stripping so "batteries" matches "battery" and "costs" matches "cost"."""
-    if len(token) <= 4 or token.endswith("ss"):
-        return token
-    if token.endswith("ies"):
-        return token[:-3] + "y"
-    if token.endswith(("sses", "xes", "zes", "ches", "shes")):
-        return token[:-2]
-    if token.endswith("s"):
+    if len(token) > 4 and token.endswith("s") and not token.endswith("ss"):
+        if token.endswith("ies"):
+            return token[:-3] + "y"
+        if token.endswith(("sses", "xes", "zes", "ches", "shes")):
+            return token[:-2]
         return token[:-1]
+    # A plural doesn't tell "batteries" from "movies" or "boxes" from "sizes", so
+    # these singulars take the same form: "movie" -> "movy", "size" -> "siz".
+    if len(token) > 3:
+        if token.endswith("ie"):
+            return token[:-2] + "y"
+        if token.endswith(("xe", "ze", "che", "she")):
+            return token[:-1]
     return token
 
 
