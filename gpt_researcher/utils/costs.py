@@ -161,7 +161,7 @@ def _extract_anthropic_usage(
 
     Anthropic Messages usage may include:
     - input_tokens / output_tokens
-    - cache_creation_input_tokens (billed ~1.25x input)
+    - cache_creation_input_tokens (5m by default, with a 1h subset in cache_creation)
     - cache_read_input_tokens (billed ~0.1x input)
     """
     metadata = _mapping_to_dict(response_metadata)
@@ -172,8 +172,12 @@ def _extract_anthropic_usage(
         output_tokens = usage_dict.get("output_tokens")
         if input_tokens is None or output_tokens is None:
             return None
+        creation = _mapping_to_dict(usage_dict.get("cache_creation"))
         return {
             "input_tokens": int(input_tokens),
+            "ephemeral_1h_input_tokens": _coerce_token_count(
+                creation.get("ephemeral_1h_input_tokens")
+            ),
             "output_tokens": int(output_tokens),
             "cache_creation_input_tokens": _coerce_token_count(
                 usage_dict.get("cache_creation_input_tokens")
@@ -215,6 +219,7 @@ def _extract_anthropic_usage(
         parsed["input_tokens"] -= read + created
         parsed["cache_read_input_tokens"] = read
         parsed["cache_creation_input_tokens"] = created
+        parsed["ephemeral_1h_input_tokens"] = one_hour
     return parsed
 
 
@@ -264,13 +269,18 @@ def calculate_anthropic_cost(
 
     input_price_per_mtok, output_price_per_mtok = pricing
     multiplier = _get_anthropic_pricing_multiplier(model_name, request_options=request_options)
-    # Anthropic prompt caching: cache writes ~1.25x input, cache reads ~0.1x input.
-    # input_tokens is non-cache input only; cache fields are billed separately.
-    cache_write_price_per_mtok = input_price_per_mtok * 1.25
+    # One-hour writes are included in the creation total. Without a breakdown,
+    # keep the default five-minute rate for all writes.
+    created = usage["cache_creation_input_tokens"]
+    one_hour = usage["ephemeral_1h_input_tokens"]
+    if not 0 <= one_hour <= created:
+        one_hour = 0
     cache_read_price_per_mtok = input_price_per_mtok * 0.1
     input_cost = usage["input_tokens"] * input_price_per_mtok / 1_000_000
     cache_write_cost = (
-        usage.get("cache_creation_input_tokens", 0) * cache_write_price_per_mtok / 1_000_000
+        ((created - one_hour) * 1.25 + one_hour * 2.0)
+        * input_price_per_mtok
+        / 1_000_000
     )
     cache_read_cost = (
         usage.get("cache_read_input_tokens", 0) * cache_read_price_per_mtok / 1_000_000
