@@ -42,17 +42,19 @@ RELEVANCE_LEVELS = [
     "Directly answers the question with specific facts",
 ]
 
-# One shared limit per event loop: sub-queries run concurrently, and each
-# compressor would otherwise open its own full-width pool. Keyed by loop
-# because an asyncio.Semaphore is bound to the first loop that waits on it.
-_SEMAPHORES: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore]" = weakref.WeakKeyDictionary()
+# Concurrent sub-queries share one limit per loop. A contended semaphore
+# holds its loop, so keep only a weak reference to the semaphore itself.
+# The callers waiting for or holding a slot keep it alive while in use.
+_SEMAPHORES: weakref.WeakValueDictionary[asyncio.AbstractEventLoop, asyncio.Semaphore] = weakref.WeakValueDictionary()
 
 
 def _concurrency() -> asyncio.Semaphore:
     loop = asyncio.get_running_loop()
-    if loop not in _SEMAPHORES:
-        _SEMAPHORES[loop] = asyncio.Semaphore(int(os.environ.get("JEV_CONCURRENCY", "64")))
-    return _SEMAPHORES[loop]
+    semaphore = _SEMAPHORES.get(loop)
+    if semaphore is None:
+        semaphore = asyncio.Semaphore(int(os.environ.get("JEV_CONCURRENCY", "64")))
+        _SEMAPHORES[loop] = semaphore
+    return semaphore
 
 
 def _user_agent() -> str:
