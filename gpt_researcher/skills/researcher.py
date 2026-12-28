@@ -235,12 +235,7 @@ class ResearchConductor:
                 document_data = await DocumentLoader(self.researcher.cfg.doc_path).load()
             if self.researcher.vector_store:
                 self.researcher.vector_store.load(document_data)
-            # The local-docs pass and the web pass are independent, so run
-            # them concurrently; visited_urls still dedupes across both.
-            docs_context, web_context = await asyncio.gather(
-                self._get_context_by_web_search(self.researcher.query, document_data, self.researcher.query_domains),
-                self._get_context_by_web_search(self.researcher.query, [], self.researcher.query_domains),
-            )
+            docs_context, web_context = await self._run_hybrid_passes(document_data)
             # A pass that finds nothing returns [] rather than a string. Joining
             # that would put "[]" in the prompt (or raise for the Granite
             # families), and a context made only of labels would defeat the
@@ -304,6 +299,30 @@ class ResearchConductor:
 
         self.logger.info(f"Research completed. Context size: {len(str(self.researcher.context))}")
         return self.researcher.context
+
+    async def _run_hybrid_passes(self, document_data):
+        """Run both passes concurrently and return local context before web context."""
+        tasks = [
+            asyncio.create_task(
+                self._get_context_by_web_search(self.researcher.query, data, self.researcher.query_domains)
+            )
+            for data in (document_data, [])
+        ]
+        try:
+            return await asyncio.gather(*tasks)
+        except BaseException:
+            # gather propagates the first failure while the other pass can still
+            # start new searches. A disconnect may already have cancelled it.
+            for task in tasks:
+                if not task.done() and not task.cancelling():
+                    task.cancel()
+            cleanup = asyncio.gather(*tasks, return_exceptions=True)
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                await cleanup
+                raise
+            raise
 
     async def _get_context_by_urls(self, urls):
         """Scrapes and compresses the context from the given urls"""
