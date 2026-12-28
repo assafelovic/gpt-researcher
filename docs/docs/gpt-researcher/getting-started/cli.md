@@ -52,6 +52,8 @@ python cli.py "<query>" --report_type <report_type> [--tone <tone>]
   - `humorous`: Light-hearted and engaging
   - `optimistic`: Highlighting positive aspects
   - `pessimistic`: Focusing on challenges
+  - `simple`: Basic vocabulary for young readers
+  - `casual`: Conversational and relaxed
 
 ## Examples
 
