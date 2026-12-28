@@ -47,8 +47,16 @@ _PILLOW_FORMATS = ("PNG", "JPEG", "GIF", "BMP", "WEBP")
 # Formats python-docx can embed as they are. :-)
 _DOCX_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "GIF": ".gif", "BMP": ".bmp"}
 
+
+class _ReportHTMLRenderer(mistune.HTMLRenderer):
+    def softbreak(self) -> str:
+        # htmldocx trims newlines at text node boundaries, joining words
+        # across inline tags. CommonMark allows a space for a soft break.
+        return " "
+
+
 _render_markdown = mistune.create_markdown(
-    escape=False,
+    renderer=_ReportHTMLRenderer(escape=False),
     plugins=["table", "strikethrough", "url", "footnotes", "task_lists"],
 )
 
