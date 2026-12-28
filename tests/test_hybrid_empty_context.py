@@ -1,5 +1,6 @@
-"""Hybrid research must not join an empty pass's [] into the report context."""
+"""Hybrid research coordinates the local and web passes and joins their context."""
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -47,6 +48,73 @@ def _conductor(monkeypatch, prompt_family, docs_context, web_context):
 
     conductor._get_context_by_web_search = search
     return conductor
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("error", [TimeoutError("search failed"), asyncio.CancelledError()])
+async def test_hybrid_failure_waits_for_the_other_pass(monkeypatch, error):
+    conductor = _conductor(monkeypatch, PromptFamily, "", "")
+    started = asyncio.Event()
+    release = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def search(query, scraped_data, query_domains):
+        if not scraped_data:
+            await started.wait()
+            raise error
+        started.set()
+        try:
+            await release.wait()
+        finally:
+            await asyncio.sleep(0)
+            stopped.set()
+
+    conductor._get_context_by_web_search = search
+    try:
+        with pytest.raises(type(error)) as exc:
+            await conductor.conduct_research()
+        assert stopped.is_set()
+        if isinstance(error, TimeoutError):
+            assert exc.value is error
+    finally:
+        release.set()
+
+
+@pytest.mark.asyncio
+async def test_disconnect_during_hybrid_cleanup_preserves_cancellation(monkeypatch):
+    conductor = _conductor(monkeypatch, PromptFamily, "", "")
+    started = asyncio.Event()
+    cleaning = asyncio.Event()
+    release = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def search(query, scraped_data, query_domains):
+        if scraped_data:
+            await started.wait()
+            raise TimeoutError("local search failed")
+        started.set()
+        try:
+            await release.wait()
+        finally:
+            cleaning.set()
+            await release.wait()
+            stopped.set()
+
+    conductor._get_context_by_web_search = search
+    task = asyncio.create_task(conductor.conduct_research())
+    cleanup_started = asyncio.create_task(cleaning.wait())
+    try:
+        await asyncio.wait([task, cleanup_started], return_when=asyncio.FIRST_COMPLETED)
+        assert cleaning.is_set()
+        task.cancel()
+        await asyncio.sleep(0)
+    finally:
+        release.set()
+        cleanup_started.cancel()
+        await asyncio.gather(task, cleanup_started, return_exceptions=True)
+
+    assert task.cancelled()
+    assert stopped.is_set()
 
 
 @pytest.mark.asyncio
