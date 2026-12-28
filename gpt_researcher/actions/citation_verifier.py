@@ -119,7 +119,8 @@ def _canonical_url(raw: str) -> str:
         for k, v in parse_qsl(parsed.query, keep_blank_values=True)
         if not k.lower().startswith("utm_") and k.lower() not in _TRACKING_QUERY_PARAMS
     ]
-    filtered_query.sort()
+    # Different keys may move, but repeated keys can encode an ordered list of waypoints.
+    filtered_query.sort(key=lambda pair: pair[0])
 
     return urlunsplit((scheme, netloc, parsed.path.rstrip("/"), urlencode(filtered_query), ""))
 
