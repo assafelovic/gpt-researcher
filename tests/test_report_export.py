@@ -190,6 +190,15 @@ def test_pdf_embeds_generated_images_and_keeps_code_literal(outputs):
     assert "![x](/outputs/images/chart.png)" in text
 
 
+def test_docx_keeps_spaces_at_soft_breaks_next_to_inline_markup(outputs):
+    render_docx(
+        "See [source](https://example.org)\nfor the\n**2025** forecast.  \nNext line.",
+        "outputs/r.docx",
+    )
+    document = Document("outputs/r.docx")
+    assert document.paragraphs[0].text == "See source for the 2025 forecast.\nNext line."
+
+
 def test_docx_embeds_generated_images_within_the_page(outputs):
     (outputs / "outputs/images/wide.png").write_bytes(image_bytes(size=(4000, 1000)))
     render_docx("![wide](/outputs/images/wide.png)\n\nBody", "outputs/r.docx")
