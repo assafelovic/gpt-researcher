@@ -20,6 +20,18 @@ def test_tokenize_drops_stopwords_and_matches_plurals():
     assert tokenize("The costs of the batteries") == ["cost", "battery"]
 
 
+def test_plurals_of_words_ending_in_e_match_their_singular():
+    singular = tokenize("movie cookie calorie cache size prize headache")
+    assert tokenize("movies cookies calories caches sizes prizes headaches") == singular
+    # The other plurals keep matching.
+    assert tokenize("batteries boxes batches houses costs") == tokenize("battery box batch house cost")
+
+
+def test_chunk_with_the_singular_is_found_for_a_plural_query():
+    scores = bm25_scores("browser caches", ["The browser stores pages.", "How a cache decides what to evict."])
+    assert scores[1] > 0
+
+
 def test_tokenize_keeps_non_english_words():
     assert "батареи" in tokenize("Стоимость батареи")
 
