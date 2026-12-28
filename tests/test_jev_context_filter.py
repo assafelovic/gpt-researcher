@@ -2,7 +2,9 @@
 
 import asyncio
 import contextlib
+import gc
 import json
+import weakref
 from types import SimpleNamespace
 
 import httpx
@@ -93,6 +95,33 @@ def _transport(responses):
 
 
 OK = {"answers": {"usefulness": {"type": "score", "score": 2.5}}, "usage": {"input_tokens": 42}}
+
+
+def test_concurrent_scoring_releases_the_closed_event_loop(monkeypatch):
+    monkeypatch.setenv("JEV_CONCURRENCY", "1")
+    active = peak = 0
+
+    async def handler(request):
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0)  # Let the other client queue for the same slot.
+        active -= 1
+        return httpx.Response(200, json=OK)
+
+    async def score():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            scores = await asyncio.gather(
+                JevClient(api_key="test").score_relevance(http, "q", "first"),
+                JevClient(api_key="test").score_relevance(http, "q", "second"),
+            )
+            assert scores == [2.5, 2.5]
+        return weakref.ref(asyncio.get_running_loop())
+
+    loop_ref = asyncio.run(score())
+    assert peak == 1
+    gc.collect()
+    assert loop_ref() is None
 
 
 @pytest.mark.parametrize("failure", ["http", "cancelled_chunk", "cancel_during_cleanup"])
