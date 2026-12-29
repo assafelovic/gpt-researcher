@@ -202,6 +202,22 @@ def _to_markdown(lines: list[_Line], first: int, last: int, numeric: list[int]) 
         header -= 1
         if header < first:
             return ""
+    elif header > first and not any(c.isdigit() for c in lines[header - 1].text):
+        # Start and end years can be data. Keep consecutive year headings,
+        # and check every rendered row, including rows ending in N/A.
+        labels = _phrases(lines[header - 1].words, gap)
+        years = [int(w.text) for w in lines[header].words[1:]]
+        if (
+            [_best_column(p, spans) for p in labels] == list(range(len(spans)))
+            and any(abs(a - b) != 1 for a, b in zip(years, years[1:]))
+            and all(
+                _YEAR.fullmatch(w.text)
+                for i in range(header + 1, last + 1)
+                for w in lines[i].words
+                if _best_column(w, spans) != 0
+            )
+        ):
+            header -= 1
     phrases = _phrases(lines[header].words, gap)
     columns = [_best_column(p, spans) for p in phrases]
     if len(set(columns)) != len(columns) or not set(range(1, len(spans))) <= set(columns):

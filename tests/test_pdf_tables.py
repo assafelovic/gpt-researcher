@@ -124,6 +124,66 @@ def test_data_row_is_not_used_as_the_header(read):
     assert read(_table(rows)) == read(_table(rows), enabled=False)
 
 
+def test_year_values_are_not_used_as_the_header(read):
+    rows = [
+        ["Project", "Start year", "End year"],
+        ["Alpha", "2018", "2020"],
+        ["Beta", "2019", "2021"],
+        ["Gamma", "2022", ""],
+    ]
+    assert _cells(read(_table(rows))) == rows
+
+
+def test_grouped_year_headers_keep_empty_cells(read):
+    rows = [
+        ["Group", "Actual", "Actual", "Forecast"],
+        ["Office", "2021", "2022", "2023"],
+        ["North", "", "15", "23"],
+        ["South", "17", "19", ""],
+    ]
+    assert _cells(read(_table(rows))) == rows[1:]
+
+
+@pytest.mark.parametrize("page", ["11", "Page 11"])
+def test_page_number_stays_above_year_columns(read, page):
+    rows = [
+        ["Region", "2020", "2023"],
+        ["North", "1987", "2021"],
+        ["South", "", "2012"],
+    ]
+    text = read(_table([["Annual report", "Sales", page]] + rows))
+    assert _cells(text) == rows
+    assert page in text.split("|", 1)[0]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [["North", "1987", "2021"], ["South", "", "342"]],
+        [["North", "N/A", "2021"]],
+        [["North", "345", "N/A"], ["South Zone", "2010", "2020"]],
+    ],
+)
+def test_year_columns_with_other_values_under_a_group_label(read, values):
+    rows = [["Region", "2020", "2023"], *values]
+    assert _cells(read(_table([["Group", "Actual", "Forecast"]] + rows))) == rows
+
+
+def test_consecutive_year_columns_under_a_group_label(read):
+    rows = [["Region", "2022", "2023"], ["North", "1987", "2021"]]
+    assert _cells(read(_table([["Group", "Actual", "Forecast"]] + rows))) == rows
+
+
+def test_year_header_below_a_title(read):
+    rows = [
+        ["Region", "2022", "2023"],
+        ["North", "31", "24"],
+        ["South", "33", "26"],
+    ]
+    items = [(50, 714, "Annual totals")] + _table(rows)
+    assert _cells(read(items)) == rows
+
+
 def test_header_can_name_a_year(read):
     rows = [
         ["Region", "2023", "Change", "Share"],
