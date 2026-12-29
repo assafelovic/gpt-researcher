@@ -7,6 +7,52 @@ const unmatchedOpening = 'https://example.org/(scan';
 const unmatchedClosing = 'https://example.org/scan)';
 const outOfOrder = 'https://example.org/scan)(12';
 
+test('source discovery skips embedded images but keeps article links in order', () => {
+  const image = 'https://example.org/figure.png';
+  const article = 'https://example.org/article';
+  const report = `![Figure](${image}) See ([Study](${article})). ![Map](<${unmatchedClosing}>)`;
+
+  assert.deepEqual(citedUrls(report), [article]);
+  assert.deepEqual(citedUrls(`![Figure](${image}) [Source](${image})`), [image]);
+});
+
+test('a linked thumbnail cites the article, not the embedded image', () => {
+  const page = 'https://example.org/page';
+  const report = `[![Chart](<${unmatchedClosing}>)](${page})`;
+  assert.deepEqual(citedUrls(report), [page]);
+  assert.deepEqual(citedUrls(`[![](${balanced})](${page})`), [page]);
+});
+
+test('a literal image opener cannot hide a later article', () => {
+  const report = 'Write `![` to start an image.\n\nSee ([Study](' + balanced + ')).';
+  assert.deepEqual(citedUrls(report), [balanced]);
+  const paragraphs = 'An unfinished ![ label.\n\nSee [Study](' + balanced + '). End with ](path).';
+  assert.deepEqual(citedUrls(paragraphs), [balanced]);
+});
+
+test('a link in image alt text is not a source, but a link around a local chart is', () => {
+  const chart = '![Chart [credit](https://example.org/credit)](https://example.org/chart.png)';
+  const thumbnail = `[![Result](/outputs/images/result.png)](${balanced})`;
+  assert.deepEqual(citedUrls(`${chart} ${thumbnail}`), [balanced]);
+});
+
+test('image syntax in code leaves the surrounding article link intact', () => {
+  const report = '([What does `![` mean?](' + balanced + ')).';
+  assert.deepEqual(citedUrls(report), [balanced]);
+  const example = 'Start with `![`. See ' + report + ' Then enter `](path)`.';
+  assert.deepEqual(citedUrls(example), [balanced]);
+});
+
+test('a link inside a bracketed sentence keeps its own destination', () => {
+  const report = `[Compare ([Study](${balanced})).](https://example.org/collection)`;
+  assert.deepEqual(citedUrls(report), [balanced]);
+});
+
+test('an escaped exclamation mark before a link is literal text', () => {
+  assert.deepEqual(citedUrls(String.raw`\![Study](${balanced})`), [balanced]);
+  assert.deepEqual(citedUrls(String.raw`\\![Figure](${balanced})`), []);
+});
+
 test('source discovery keeps balanced and angle-bracketed destinations in order', () => {
   const report = [
     `[Mercury](${balanced})`,
