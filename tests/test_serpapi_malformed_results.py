@@ -55,3 +55,39 @@ def test_serpapi_non_list_organic_returns_empty():
     resp.json.return_value = {"organic_results": {"oops": True}}
     with patch.object(_mod.requests, "get", return_value=resp):
         assert SerpApiSearch("q").search() == []
+
+
+@patch.dict(os.environ, {"SERPAPI_API_KEY": "test-key"})
+def test_serpapi_filters_youtube_by_host_before_counting_results():
+    article = "https://example.com/news/youtube.com"
+    similar = "https://notyoutube.com/article"
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {
+        "organic_results": [
+            {"link": "https://www.YouTube.com.:443/watch?v=test"},
+            {"link": article},
+            {"link": similar},
+            {"link": "https://other.example/report"},
+        ]
+    }
+    with patch.object(_mod.requests, "get", return_value=resp):
+        out = SerpApiSearch("q").search(max_results=2)
+
+    assert [hit["href"] for hit in out] == [article, similar]
+
+
+@patch.dict(os.environ, {"SERPAPI_API_KEY": "test-key"})
+def test_serpapi_skips_malformed_links_without_losing_other_results():
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {
+        "organic_results": [
+            {"link": "https://a.example"},
+            {"link": "https://[::1/article"},
+            {"link": 123},
+            {"link": "https://b.example"},
+        ]
+    }
+    with patch.object(_mod.requests, "get", return_value=resp):
+        out = SerpApiSearch("q").search(max_results=3)
+
+    assert [hit["href"] for hit in out] == ["https://a.example", "https://b.example"]
