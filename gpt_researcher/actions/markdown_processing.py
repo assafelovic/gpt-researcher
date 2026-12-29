@@ -62,6 +62,13 @@ def extract_sections(markdown_text: str) -> List[Dict[str, str]]:
     matches = re.findall(pattern, parsed_md, re.DOTALL)
     
     for title, content in matches:
+        # A <br> is a line break in the rendered text, not markup to drop:
+        # stripping it would join the surrounding words ("First<br>Second"
+        # became "FirstSecond"). Python-Markdown emits a newline after the
+        # <br /> of a Markdown hard break, so consume one following newline
+        # to keep that a single break. Literal tags in code spans are
+        # escaped (&lt;br&gt;) in the HTML and do not match here.
+        content = re.sub(r"<br\b[^>]*>\n?", "\n", content, flags=re.IGNORECASE)
         # Decode after stripping tags so escaped code such as &lt;tag&gt;
         # remains visible text rather than being mistaken for HTML markup.
         clean_content = unescape(re.sub(r'<.*?>', '', content)).strip()

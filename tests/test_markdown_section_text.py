@@ -30,3 +30,14 @@ def test_adjacent_html_blocks_keep_word_boundaries():
     assert sections[0]["written_content"].split() == [
         "First", "block.", "Second", "block."
     ]
+
+
+@pytest.mark.parametrize("separator", ["<br>", "<br/>", "<BR />", "  \n"])
+def test_section_content_keeps_line_breaks(separator):
+    sections = extract_sections(f"## Results\n\nFirst{separator}Second")
+    assert sections[0]["written_content"] == "First\nSecond"
+
+
+def test_literal_br_in_code_span_stays_visible():
+    sections = extract_sections("## Results\n\nUse `<br>` for a break.")
+    assert sections[0]["written_content"] == "Use <br> for a break."
