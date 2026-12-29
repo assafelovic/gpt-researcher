@@ -4,6 +4,7 @@ from typing import Dict, List, Optional
 
 from langgraph.graph import StateGraph, END
 
+from .utils.parallel import gather_sections
 from .utils.views import print_agent_output
 from .utils.llms import call_model
 from .report_policy import PLAN_OUTPUT, output_constraints
@@ -81,22 +82,7 @@ class EditorAgent:
                 research_state, query, title, queries), config={"tags": ["gpt-researcher"]})
             for query in queries
         ]
-        tasks = [asyncio.create_task(draft) for draft in final_drafts]
-        try:
-            results = await asyncio.gather(*tasks)
-        except BaseException:
-            # A failed review aborts the report, but gather leaves the other
-            # sections running. Don't interrupt cleanup already started by a disconnect.
-            for task in tasks:
-                if not task.done() and not task.cancelling():
-                    task.cancel()
-            cleanup = asyncio.gather(*tasks, return_exceptions=True)
-            try:
-                await asyncio.shield(cleanup)
-            except asyncio.CancelledError:
-                await cleanup
-                raise
-            raise
+        results = await gather_sections(final_drafts)
         evidence = list(research_state.get("evidence", []))
         for result in results:
             evidence.extend(result.get("evidence", []))

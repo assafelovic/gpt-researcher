@@ -1,4 +1,3 @@
-import asyncio
 import datetime
 import os
 import time
@@ -7,6 +6,7 @@ from typing import Any, Dict, List, Optional
 from autogen import ConversableAgent, GroupChat, GroupChatManager, UserProxyAgent
 
 from gpt_researcher.config import Config
+from multi_agents.agents.utils.parallel import gather_sections
 from multi_agents.agents.utils.views import print_agent_output
 from multi_agents.agents.utils.utils import sanitize_filename
 from .editor import EditorAgent
@@ -170,7 +170,7 @@ class ChiefEditorAgent:
         self, agents: Dict[str, Any], sections: List[str], title: str
     ) -> List[Any]:
         tasks = [self._run_section(agents, topic, title) for topic in sections]
-        return await asyncio.gather(*tasks)
+        return await gather_sections(tasks)
 
     async def run_research_task(self, task_id: Optional[str] = None) -> Dict[str, Any]:
         agents = self._initialize_agents()
