@@ -124,6 +124,36 @@ def test_data_row_is_not_used_as_the_header(read):
     assert read(_table(rows)) == read(_table(rows), enabled=False)
 
 
+def test_year_values_are_not_used_as_the_header(read):
+    rows = [
+        ["Project", "Start year", "End year"],
+        ["Alpha", "2018", "2020"],
+        ["Beta", "2019", "2021"],
+        ["Gamma", "2022", ""],
+    ]
+    assert _cells(read(_table(rows))) == rows
+
+
+def test_grouped_year_headers_keep_empty_cells(read):
+    rows = [
+        ["Group", "Actual", "Actual", "Forecast"],
+        ["Office", "2021", "2022", "2023"],
+        ["North", "", "15", "23"],
+        ["South", "17", "19", ""],
+    ]
+    assert _cells(read(_table(rows))) == rows[1:]
+
+
+def test_year_header_below_a_title(read):
+    rows = [
+        ["Region", "2022", "2023"],
+        ["North", "31", "24"],
+        ["South", "33", "26"],
+    ]
+    items = [(50, 714, "Annual totals")] + _table(rows)
+    assert _cells(read(items)) == rows
+
+
 def test_header_can_name_a_year(read):
     rows = [
         ["Region", "2023", "Change", "Share"],

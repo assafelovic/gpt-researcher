@@ -202,6 +202,12 @@ def _to_markdown(lines: list[_Line], first: int, last: int, numeric: list[int]) 
         header -= 1
         if header < first:
             return ""
+    elif header > first and all(_YEAR.fullmatch(w.text) for w in lines[numeric[1]].words[1:]):
+        # Repeated rows of years can be data, e.g. project start and end
+        # dates. Prefer the row above only if it labels every column.
+        labels = _phrases(lines[header - 1].words, gap)
+        if [_best_column(p, spans) for p in labels] == list(range(len(spans))):
+            header -= 1
     phrases = _phrases(lines[header].words, gap)
     columns = [_best_column(p, spans) for p in phrases]
     if len(set(columns)) != len(columns) or not set(range(1, len(spans))) <= set(columns):
