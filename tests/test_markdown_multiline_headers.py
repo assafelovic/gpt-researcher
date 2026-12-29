@@ -98,3 +98,14 @@ def test_headings_in_html_comments_are_ignored():
             "children": [{"level": 2, "text": "Use of <!-- and -->"}],
         }
     ]
+
+
+def test_headings_in_script_and_style_are_ignored():
+    mod = _load_markdown_processing()
+    report = (
+        '<script>const s = "<h2>Draft</h2>";</script>\n\n'
+        '<style type="text/css">\n.note::before { content: "<h3>Note</h3>"; }\n</style>\n\n'
+        "## Visible\n"
+    )
+
+    assert mod.extract_headers(report) == [{"level": 2, "text": "Visible"}]
