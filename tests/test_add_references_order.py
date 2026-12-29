@@ -12,6 +12,7 @@ import mistune
 import pytest
 
 from gpt_researcher.actions.markdown_processing import add_references
+from gpt_researcher.utils.report_export import markdown_to_html
 
 
 def test_add_references_renders_in_sorted_order():
@@ -64,3 +65,26 @@ def test_add_references_preserves_parentheses_in_links(render, url, angle_bracke
     assert link.get("href") == url
     assert link.text == url
     assert not link.tail
+
+
+@pytest.mark.parametrize(
+    "render",
+    [markdown.markdown, mistune.html, markdown_to_html],
+    ids=["markdown", "mistune", "report-export"],
+)
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.org/search?q=*research*",
+        "https://example.org/_report_/results",
+    ],
+)
+def test_add_references_displays_literal_url(render, url):
+    report = add_references("# Report", {url})
+    document = ElementTree.fromstring(f"<article>{render(report)}</article>")
+    link = document.find(".//a")
+
+    assert link is not None
+    assert link.get("href") == url
+    assert "".join(link.itertext()) == url
+    assert len(link) == 0

@@ -290,6 +290,19 @@ def test_generated_references_with_unusual_urls_are_still_recognised():
     assert audit.uncited_sources == sorted(unusual)
 
 
+@pytest.mark.parametrize("url", [f"{_SITE_A}/search?q=*research*", f"{_SITE_A}/_report_/results"])
+@pytest.mark.parametrize("escaped", [False, True])
+def test_reference_labels_remain_outside_the_citation_audit(url, escaped):
+    body = f"Claim [x]({_FAKE})."
+    appendix = f"\n\n\n## References\n\n- [{url}]({url})\n"
+    report = add_references(body, {url}) if escaped else body + appendix
+
+    assert extract_cited_urls(report) == [_FAKE]
+    annotated_body = f"{body[:-1]} [unverified]."
+    expected = add_references(annotated_body, {url}) if escaped else annotated_body + appendix
+    assert annotate_unverified_citations(report, set()) == expected
+
+
 def test_delimited_urls_keep_their_final_punctuation():
     url = f"{_SITE_A}/wiki/Yahoo!"
     assert extract_cited_urls(f"<{url}>") == [url]

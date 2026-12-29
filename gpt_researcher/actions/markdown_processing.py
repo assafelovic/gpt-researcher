@@ -132,6 +132,12 @@ def _reference_destination(url: str) -> str:
     return f"<{url}>" if depth else url
 
 
+def _reference_label(url: str) -> str:
+    label = re.sub(r"[\\`*_\[\]]", lambda match: f"&#{ord(match[0])};", escape(url, quote=False))
+    # Avoid the report export's URL plugin bypassing inline entity parsing.
+    return label.replace("://", "&#58;//", 1) if label != url else label
+
+
 def add_references(report_markdown: str, visited_urls: set) -> str:
     """
     Add references to the markdown report.
@@ -156,7 +162,8 @@ def add_references(report_markdown: str, visited_urls: set) -> str:
         reference_links = []
         for url in sorted(visited_urls):
             destination = _reference_destination(url)
-            reference_links.append(f"- [{url}]({destination})\n")
+            label = _reference_label(url)
+            reference_links.append(f"- [{label}]({destination})\n")
         url_markdown += "".join(reference_links)
         updated_markdown_report = report_markdown + url_markdown
         return updated_markdown_report
