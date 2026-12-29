@@ -409,6 +409,36 @@ async def test_process_research_results_prompt_requires_json(monkeypatch):
     assert '"learnings": [{"insight": "<insight>", "sourceUrl": "<url or empty string>"}]' in user_prompt
 
 
+# json_repair collects every bracketed fragment of a response into one list, so a
+# citation such as "[1]" next to the answer hides the answer inside that list.
+@pytest.mark.parametrize(
+    "template",
+    [
+        "Based on sources [1] and [2]:\n{answer}",
+        "Based on source [1]:\n```json\n{answer}\n```",
+        "{answer}\nThese build on source [1].",
+    ],
+)
+def test_json_answer_survives_brackets_in_surrounding_text(template):
+    queries = [{"query": "q1", "researchGoal": "g1"}, {"query": "q2", "researchGoal": "g2"}]
+    questions = ["What changed?", "What is next?"]
+    results = {
+        "learnings": [{"insight": "Costs fell", "sourceUrl": "https://example.org/a"}],
+        "followUpQuestions": ["Why?"],
+    }
+
+    def reply(answer):
+        return template.replace("{answer}", json.dumps(answer))
+
+    assert parse_search_queries_response(reply(queries), 3) == queries
+    assert parse_follow_up_questions_response(reply({"questions": questions}), 3) == questions
+    assert parse_research_results_response(reply(results), 3) == {
+        "learnings": ["Costs fell"],
+        "followUpQuestions": ["Why?"],
+        "citations": {"Costs fell": "https://example.org/a"},
+    }
+
+
 def test_parse_responses_return_empty_values_for_blank_input():
     expected_research_results = {
         "learnings": [],
