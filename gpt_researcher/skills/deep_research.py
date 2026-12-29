@@ -74,6 +74,19 @@ def _load_repaired_json(response: str) -> Any:
     return None
 
 
+def _find_object(parsed: Any, keys: tuple[str, ...]) -> Any:
+    """Return the object that holds one of ``keys``, or ``parsed`` when there is none.
+
+    Text such as "[1]" next to the answer makes json_repair return a list of
+    every bracketed fragment, with the answer as one of its items.
+    """
+    if isinstance(parsed, list):
+        for item in parsed:
+            if isinstance(item, dict) and any(item.get(key) for key in keys):
+                return item
+    return parsed
+
+
 def _unique_search_queries(
     queries: list[dict[str, str]], limit: int
 ) -> list[dict[str, str]]:
@@ -84,14 +97,21 @@ def _unique_search_queries(
 
 
 def parse_search_queries_response(response: str, num_queries: int) -> List[Dict[str, str]]:
-    parsed = _load_repaired_json(response)
+    keys = ("queries", "searchQueries", "items")
+    parsed = _find_object(_load_repaired_json(response), keys)
     candidate_queries = parsed
     if isinstance(parsed, dict):
-        candidate_queries = parsed.get("queries") or parsed.get("searchQueries") or parsed.get("items")
+        candidate_queries = next((parsed[key] for key in keys if parsed.get(key)), None)
 
     if isinstance(candidate_queries, list):
         queries = []
-        for item in candidate_queries:
+        # The array can itself be one of the fragments, see _find_object().
+        flattened = [
+            item
+            for value in candidate_queries
+            for item in (value if isinstance(value, list) else [value])
+        ]
+        for item in flattened:
             if not isinstance(item, dict):
                 continue
             query = item.get("query")
@@ -139,10 +159,11 @@ def _question_strings(value: Any) -> List[str]:
 
 
 def parse_follow_up_questions_response(response: str, num_questions: int) -> List[str]:
-    parsed = _load_repaired_json(response)
+    keys = ("questions", "followUpQuestions", "items")
+    parsed = _find_object(_load_repaired_json(response), keys)
     candidate_questions = parsed
     if isinstance(parsed, dict):
-        candidate_questions = parsed.get("questions") or parsed.get("followUpQuestions") or parsed.get("items")
+        candidate_questions = next((parsed[key] for key in keys if parsed.get(key)), None)
 
     if isinstance(candidate_questions, list):
         questions = _question_strings(candidate_questions)
@@ -175,7 +196,9 @@ def _limit_research_results(
 
 
 def parse_research_results_response(response: str, num_learnings: int) -> Dict[str, Any]:
-    parsed = _load_repaired_json(response)
+    parsed = _find_object(
+        _load_repaired_json(response), ("learnings", "followUpQuestions", "questions")
+    )
     learnings: List[Tuple[str, str]] = []
     questions: List[str] = []
 
