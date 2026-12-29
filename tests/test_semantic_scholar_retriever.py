@@ -79,3 +79,46 @@ def test_malformed_json_returns_empty():
 
     with patch("requests.get", return_value=response):
         assert SemanticScholarSearch("q").search() == []
+
+
+def test_query_domains_filter_results_and_widen_page():
+    payload = {
+        "data": [
+            {
+                "title": "Off domain",
+                "isOpenAccess": True,
+                "openAccessPdf": {"url": "https://example.com/a.pdf"},
+                "url": "https://www.semanticscholar.org/paper/a",
+                "abstract": "a",
+            },
+            {
+                "title": "On domain PDF",
+                "isOpenAccess": True,
+                "openAccessPdf": {"url": "https://www.nature.com/b.pdf"},
+                "abstract": "b",
+            },
+            {
+                "title": "On domain landing page",
+                "isOpenAccess": True,
+                "openAccessPdf": {"url": "https://mirror.example.org/c.pdf"},
+                "url": "https://media.nature.com/articles/c",
+                "abstract": "c",
+            },
+            {
+                "title": "Lookalike domain",
+                "isOpenAccess": True,
+                "openAccessPdf": {"url": "https://nature.com.evil.com/d.pdf"},
+                "abstract": "d",
+            },
+        ]
+    }
+    with patch("requests.get", return_value=_resp(payload)) as mock_get:
+        out = SemanticScholarSearch(
+            "q", query_domains=["https://www.Nature.com/articles"]
+        ).search(max_results=10)
+
+    assert [result["href"] for result in out] == [
+        "https://www.nature.com/b.pdf",
+        "https://media.nature.com/articles/c",
+    ]
+    assert mock_get.call_args.kwargs["params"]["limit"] == 100
