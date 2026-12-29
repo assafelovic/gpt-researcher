@@ -64,7 +64,7 @@ class LangChainDocumentLoader:
                 meta = {}
 
             page_content = getattr(document, "page_content", None)
-            if not page_content:
+            if not page_content or (isinstance(page_content, str) and page_content.isspace()):
                 continue
 
             # Standard LangChain loaders/retrievers populate

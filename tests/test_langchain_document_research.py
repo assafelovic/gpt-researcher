@@ -19,7 +19,11 @@ def _researcher(documents):
     )
 
 
-@pytest.mark.parametrize("documents", [[], [None, Document(page_content="")]])
+@pytest.mark.parametrize(
+    "documents",
+    [[], [None, Document(page_content="")], [Document(page_content=" \t\n\u3000")]],
+    ids=["empty", "filtered", "whitespace-only"],
+)
 async def test_no_usable_documents_leave_the_writer_without_sources(documents):
     researcher = _researcher(documents)
     researcher.vector_store = Mock()
@@ -38,8 +42,9 @@ async def test_no_usable_documents_leave_the_writer_without_sources(documents):
 
 
 async def test_usable_documents_still_reach_the_store_and_context():
-    doc = Document(page_content="local text", metadata={"source": "notes.txt"})
-    researcher = _researcher([None, doc])
+    doc = Document(page_content="    local text\n", metadata={"source": "notes.txt"})
+    researcher = _researcher([None, Document(page_content="\n"), doc])
+    researcher.cfg.curate_sources = False
     researcher.vector_store = Mock()
     researcher.retrievers = []
     researcher.research_conductor.plan_research = AsyncMock(return_value=[])
@@ -49,5 +54,5 @@ async def test_usable_documents_still_reach_the_store_and_context():
 
     assert await researcher.conduct_research() == "local text"
     researcher.vector_store.load.assert_called_once_with(
-        [{"raw_content": "local text", "url": "notes.txt"}]
+        [{"raw_content": "    local text\n", "url": "notes.txt"}]
     )
