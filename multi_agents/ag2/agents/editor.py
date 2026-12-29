@@ -3,7 +3,7 @@ from typing import Dict, Optional, List
 
 from multi_agents.agents.utils.views import print_agent_output
 from multi_agents.agents.utils.llms import call_model
-from multi_agents.agents.report_policy import PLAN_OUTPUT, output_constraints
+from multi_agents.agents.report_policy import PLAN_OUTPUT, output_constraints, research_sections
 
 
 class EditorAgent:
@@ -46,7 +46,7 @@ class EditorAgent:
             "output_constraints": output_constraints(plan, task.get("query") or ""),
             "title": plan.get("title"),
             "date": plan.get("date"),
-            "sections": plan.get("sections"),
+            "sections": research_sections(plan, max_sections),
         }
 
     def _create_planning_prompt(
