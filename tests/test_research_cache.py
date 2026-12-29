@@ -313,6 +313,22 @@ def _reset_counting_retriever():
     CountingRetriever.calls = []
 
 
+async def test_single_use_domains_do_not_populate_unfiltered_search(tmp_path):
+    cache = ResearchCache(tmp_path)
+
+    async def search(domains):
+        return await cached_retriever_search(
+            CountingRetriever("q"), CountingRetriever, "q", domains, 5, cache
+        )
+
+    await search(iter(["example.org"]))
+    await search(None)
+    assert len(CountingRetriever.calls) == 2
+
+    await search(["example.org"])
+    assert len(CountingRetriever.calls) == 2
+
+
 async def test_get_search_results_uses_cache(tmp_path):
     researcher = SimpleNamespace(research_cache=ResearchCache(tmp_path))
 
