@@ -20,6 +20,7 @@ Install them in the same Python environment as GPT Researcher.
 
 | Retriever | Package | Maintainer and support |
 | --- | --- | --- |
+| AnySearch | [`gpt-researcher-anysearch`](https://github.com/fengke930712-oss/gpt-researcher-anysearch) | [fengke930712-oss/gpt-researcher-anysearch](https://github.com/fengke930712-oss/gpt-researcher-anysearch) · [Issues](https://github.com/fengke930712-oss/gpt-researcher-anysearch/issues) |
 | Autom | [`gpt-researcher-autom`](https://pypi.org/project/gpt-researcher-autom/) | [automdev/gpt-researcher-autom](https://github.com/automdev/gpt-researcher-autom) · [Issues](https://github.com/automdev/gpt-researcher-autom/issues) |
 | cloro | [`gpt-researcher-cloro`](https://pypi.org/project/gpt-researcher-cloro/) | [cloro-dev/gpt-researcher-cloro](https://github.com/cloro-dev/gpt-researcher-cloro) · [Issues](https://github.com/cloro-dev/gpt-researcher-cloro/issues) |
 | DeepSeek | [`gpt-researcher-deepseek`](https://github.com/SSStray/gpt-researcher-deepseek/tree/v0.1.0) | [SSStray/gpt-researcher-deepseek](https://github.com/SSStray/gpt-researcher-deepseek) · [Issues](https://github.com/SSStray/gpt-researcher-deepseek/issues) |
@@ -31,6 +32,44 @@ Install them in the same Python environment as GPT Researcher.
 | SpecStream | [`gpt-researcher-specstream`](https://pypi.org/project/gpt-researcher-specstream/) | [specstream-tools](https://github.com/specstream/specstream-tools) · [Issues](https://github.com/specstream/specstream-tools/issues) |
 | TinyFish | [`gpt-researcher-tinyfish`](https://github.com/KeithZhai/gpt-researcher-tinyfish/tree/v0.1.0) | [KeithZhai/gpt-researcher-tinyfish](https://github.com/KeithZhai/gpt-researcher-tinyfish) · [Issues](https://github.com/KeithZhai/gpt-researcher-tinyfish/issues) |
 | WebRouter | [`gpt-researcher-webrouter`](https://pypi.org/project/gpt-researcher-webrouter/) | [yogev-nimble/gpt-researcher-webrouter](https://github.com/yogev-nimble/gpt-researcher-webrouter) · [Issues](https://github.com/yogev-nimble/gpt-researcher-webrouter/issues) |
+
+### AnySearch
+
+[AnySearch](https://anysearch.com) is a unified real-time search service for AI agents: general web
+search, vertical-domain search (finance, academic, cybersecurity, legal, code, ...) and public URL
+extraction, all behind one API.
+
+```bash
+python -m pip install "gpt-researcher-anysearch @ git+https://github.com/fengke930712-oss/gpt-researcher-anysearch.git"
+export RETRIEVER=anysearch
+```
+
+The package registers two entry points under the same name:
+
+- `anysearch` as a **retriever**: it searches through AnySearch's `/v1/search` endpoint.
+- `anysearch` as a **scraper**: it reads a page through AnySearch's `/v1/extract` endpoint. Set
+  `SCRAPER=anysearch` to route GPT Researcher's page reading through AnySearch as well.
+
+It works without an API key: the public endpoint answers anonymously, rate-limited per client IP
+and counted against a daily free quota. Optional settings:
+
+- `ANYSEARCH_API_KEY`: raises the rate limit and the daily quota.
+- `ANYSEARCH_TAG`: a vertical domain, e.g. `finance.quote`.
+- `ANYSEARCH_PARAMS`: parameters for that domain, either a JSON object (`{"type": "stock"}`) or the
+  flat `key=value,key=value` form.
+- `ANYSEARCH_ZONE`: region hint, `cn` or `intl`.
+- `ANYSEARCH_LANGUAGE`: language hint for the query.
+- `ANYSEARCH_FORMAT`: result format, `markdown` (default) or `json`.
+- `ANYSEARCH_TIMEOUT`: request timeout in seconds (default 30).
+
+The retriever returns links with their title and preview, and GPT Researcher reads the pages it
+selects (`requires_scraping=True`). Domains in `query_domains` are ignored because AnySearch
+exposes no site-restriction parameter. On a failed request it logs a warning and returns no
+results, so one failing provider does not stop a research run.
+
+See the [plugin documentation](https://github.com/fengke930712-oss/gpt-researcher-anysearch#readme)
+for details, and the [AnySearch API documentation](https://www.anysearch.com/docs/api-endpoints)
+for the endpoints themselves. Support is provided by the plugin maintainer.
 
 ### Autom
 
