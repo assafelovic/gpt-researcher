@@ -572,7 +572,10 @@ async def cached_retriever_search(
 
     if use_cache:
         provider = f"{getattr(retriever_class, '__module__', '')}.{retriever_name}"
-        key = (provider, query, query_domains, max_results)
+        # A cache miss uses the domains twice. Snapshot one-shot iterables
+        # so the write cannot fall back to the unrestricted search key.
+        domains = tuple(query_domains) if query_domains is not None else None
+        key = (provider, query, domains, max_results)
         settings = retriever_settings(retriever_instance)
         cached = await asyncio.to_thread(cache.get_search_results, *key, settings)
         if cached is not None:
