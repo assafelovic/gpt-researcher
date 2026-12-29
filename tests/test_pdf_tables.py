@@ -144,6 +144,36 @@ def test_grouped_year_headers_keep_empty_cells(read):
     assert _cells(read(_table(rows))) == rows[1:]
 
 
+@pytest.mark.parametrize("page", ["11", "Page 11"])
+def test_page_number_stays_above_year_columns(read, page):
+    rows = [
+        ["Region", "2020", "2023"],
+        ["North", "1987", "2021"],
+        ["South", "", "2012"],
+    ]
+    text = read(_table([["Annual report", "Sales", page]] + rows))
+    assert _cells(text) == rows
+    assert page in text.split("|", 1)[0]
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [["North", "1987", "2021"], ["South", "", "342"]],
+        [["North", "N/A", "2021"]],
+        [["North", "345", "N/A"], ["South Zone", "2010", "2020"]],
+    ],
+)
+def test_year_columns_with_other_values_under_a_group_label(read, values):
+    rows = [["Region", "2020", "2023"], *values]
+    assert _cells(read(_table([["Group", "Actual", "Forecast"]] + rows))) == rows
+
+
+def test_consecutive_year_columns_under_a_group_label(read):
+    rows = [["Region", "2022", "2023"], ["North", "1987", "2021"]]
+    assert _cells(read(_table([["Group", "Actual", "Forecast"]] + rows))) == rows
+
+
 def test_year_header_below_a_title(read):
     rows = [
         ["Region", "2022", "2023"],
