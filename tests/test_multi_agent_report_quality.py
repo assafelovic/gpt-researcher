@@ -9,7 +9,8 @@ import pytest
 from multi_agents.agents import ChiefEditorAgent, PublisherAgent
 from multi_agents.agents import editor, fact_checker, researcher, visualizer, writer
 from multi_agents.agents.report_policy import (
-    layout_errors, output_constraints, publication_errors, relevant_evidence, selected_evidence, supported_references,
+    layout_errors, output_constraints, publication_errors, relevant_evidence, research_sections,
+    selected_evidence, supported_references,
 )
 
 
@@ -19,7 +20,7 @@ def workflow(tmp_path, monkeypatch):
     monkeypatch.setenv("LANGSMITH_TRACING", "false")
     monkeypatch.setenv("LANGCHAIN_TRACING_V2", "false")
 
-    async def run(query, output, copies, verdicts=(), context=None, **options):
+    async def run(query, output, copies, verdicts=(), context=None, planned_sections=None, **options):
         class OfflineResearcher:
             def __init__(self, query, **kwargs):
                 self.query = query
@@ -34,7 +35,8 @@ def workflow(tmp_path, monkeypatch):
 
         monkeypatch.setattr(researcher, "GPTResearcher", OfflineResearcher)
         monkeypatch.setattr(editor, "call_model", AsyncMock(return_value={
-            "title": "Generated title", "date": "today", "sections": ["Alpha", "Beta"], "output": output,
+            "title": "Generated title", "date": "today", "output": output,
+            "sections": ["Alpha", "Beta"] if planned_sections is None else planned_sections,
         }))
         monkeypatch.setattr(writer, "call_model", AsyncMock(side_effect=copies))
         monkeypatch.setattr(fact_checker, "call_model", AsyncMock(side_effect=verdicts))
@@ -46,6 +48,34 @@ def workflow(tmp_path, monkeypatch):
         return result
 
     return run
+
+
+def test_section_limit_distinguishes_an_omitted_cap_from_zero():
+    plan = {"sections": ["One", None, "Two"]}
+    assert research_sections(plan, None) == ["One", "Two"]
+    assert research_sections(plan, 0) == []
+    with pytest.raises(ValueError, match="max_sections"):
+        research_sections(plan, -1)
+
+
+@pytest.mark.asyncio
+async def test_only_distinct_topics_within_the_section_limit_reach_the_report(workflow):
+    state = await workflow(
+        "Compare options", {}, [{"introduction": "Intro", "conclusion": "End"}], ["None"],
+        planned_sections=["Alpha", "  ", " Alpha ", "Beta", "Extra"],
+    )
+    assert state["sections"] == ["Alpha", "Beta"]
+    assert state["research_data"] == [{"Alpha": "Draft for Alpha"}, {"Beta": "Draft for Beta"}]
+    assert "Draft for Extra" not in state["report"]
+
+
+@pytest.mark.asyncio
+async def test_a_string_outline_does_not_launch_one_researcher_per_character(workflow):
+    with pytest.raises(ValueError, match="sections"):
+        await workflow(
+            "Compare options", {}, [{"introduction": "Intro", "conclusion": "End"}], ["None"],
+            planned_sections="Alpha",
+        )
 
 
 @pytest.mark.asyncio

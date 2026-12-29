@@ -6,7 +6,7 @@ from langgraph.graph import StateGraph, END
 
 from .utils.views import print_agent_output
 from .utils.llms import call_model
-from .report_policy import PLAN_OUTPUT, output_constraints
+from .report_policy import PLAN_OUTPUT, output_constraints, research_sections
 from ..memory.draft import DraftState
 from . import ResearchAgent, ReviewerAgent, ReviserAgent
 from .draft_review import (
@@ -58,7 +58,7 @@ class EditorAgent:
             "output_constraints": output_constraints(plan, task.get("query") or ""),
             "title": plan.get("title"),
             "date": plan.get("date") or datetime.now().strftime('%d/%m/%Y'),
-            "sections": plan.get("sections"),
+            "sections": research_sections(plan, max_sections),
         }
 
     async def run_parallel_research(self, research_state: dict) -> dict:

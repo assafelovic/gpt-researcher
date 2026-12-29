@@ -14,6 +14,19 @@ of the final sentence). Copy a requested literal no-evidence response as no_data
 Research topics are for gathering evidence, not extra headings in the answer."""
 
 
+def research_sections(plan: dict, max_sections: int | None) -> list[str]:
+    """Limit distinct research tasks before the plan reaches reviewers and workers."""
+    sections = plan.get("sections")
+    if not isinstance(sections, list):
+        raise ValueError("The research plan must contain a list of sections.")
+    if max_sections is not None and (type(max_sections) is not int or max_sections < 0):
+        raise ValueError("max_sections must be a non-negative integer.")
+    topics = dict.fromkeys(
+        section.strip() for section in sections if isinstance(section, str) and section.strip()
+    )
+    return list(topics)[:max_sections]
+
+
 def output_constraints(plan: dict, query: str) -> dict:
     """Keep only typed limits and verbatim strings from the request."""
     raw = plan.get("output")

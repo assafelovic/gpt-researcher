@@ -28,6 +28,23 @@ def ag2(monkeypatch, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_ag2_limits_research_to_the_first_distinct_planned_topics(ag2):
+    main, _ = ag2
+    task = {**main.open_task(), "max_sections": 2}
+    provider = MagicMock()
+    provider.get_chat_response = AsyncMock(side_effect=[
+        '{"title": "Plan", "sections": ["A", "A", "B", "C"]}',
+        '{"introduction": "Intro", "conclusion": "End"}',
+    ])
+    with patch.object(llm, "get_llm", return_value=provider):
+        result = await main.ChiefEditorAgent(task).run_research_task()
+
+    assert result["sections"] == ["A", "B"]
+    queries = [call.kwargs["query"] for call in ResearchAgent.research.await_args_list]
+    assert queries == [task["query"], "A", "B"]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("missing_model", [False, True])
 async def test_ag2_default_and_fallback_reach_editor_and_writer(ag2, monkeypatch, missing_model):
     main, transport = ag2
