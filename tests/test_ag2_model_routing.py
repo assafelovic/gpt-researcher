@@ -1,4 +1,5 @@
 """Exercise the AG2 workflow offline, up to the provider boundary."""
+import asyncio
 import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -96,3 +97,35 @@ async def test_ag2_editor_explains_failed_plan(ag2):
     with patch.object(llm, "get_llm", side_effect=ValueError("provider unavailable")):
         with pytest.raises(RuntimeError, match="editor model returned no research plan"):
             await main.ChiefEditorAgent(main.open_task()).run_research_task()
+
+
+@pytest.mark.asyncio
+async def test_failed_ag2_review_waits_for_sibling_research_to_stop(ag2):
+    main, _ = ag2
+    task = {**main.open_task(), "follow_guidelines": True}
+    plan = {"title": "Batteries", "sections": ["Materials", "Manufacturing"]}
+    started = asyncio.Event()
+    cleaned_up = asyncio.Event()
+
+    async def research(query, **kwargs):
+        if query == "Materials":
+            started.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                await asyncio.sleep(0)
+                cleaned_up.set()
+        return "findings"
+
+    async def failed_review(*args, **kwargs):
+        await asyncio.wait_for(started.wait(), timeout=5)
+        return None
+
+    ResearchAgent.research.side_effect = research
+    with patch("multi_agents.ag2.agents.editor.call_model", return_value=plan), \
+         patch("multi_agents.agents.reviewer.call_model", side_effect=failed_review):
+        with pytest.raises(RuntimeError, match="no usable review"):
+            await main.ChiefEditorAgent(task).run_research_task()
+
+    assert cleaned_up.is_set()
+    PublisherAgent.run.assert_not_awaited()
