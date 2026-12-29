@@ -75,8 +75,34 @@ export function sourceKey(url: string): string {
   }
 }
 
+// For source discovery only, mask the label of each inline image. This
+// leaves a linked thumbnail's outer [label](article) intact. Pair brackets
+// first so that an unfinished image cannot hide the next real link.
+function maskImageLabels(markdown: string): string {
+  if (!markdown.includes('![')) return markdown;
+  const chars = markdown.split('');
+  const starts: number[] = [];
+  // Skip escaped punctuation and code spans while looking for image labels.
+  const tokens = /\\.|(`+)[^`]*\1|\r?\n[ \t]*\r?\n|!\[|\[|\]/g;
+  let match;
+  while ((match = tokens.exec(markdown))) {
+    const token = match[0];
+    if (token[0] === '\r' || token[0] === '\n') starts.length = 0;
+    else if (token === '![') starts.push(match.index);
+    else if (token === '[') starts.push(-1);
+    else if (token === ']') {
+      const start = starts.pop();
+      if (start !== undefined && start >= 0 && markdown[tokens.lastIndex] === '(') {
+        chars.fill(' ', start, tokens.lastIndex);
+      }
+    }
+  }
+  return chars.join('');
+}
+
 /** URLs the report cites, in the order they first appear. */
 export function citedUrls(markdown: string): string[] {
+  markdown = maskImageLabels(markdown);
   const seen = new Map<string, string>();
   for (let i = 0; i < markdown.length; i++) {
     if (markdown[i] !== '[') continue;
