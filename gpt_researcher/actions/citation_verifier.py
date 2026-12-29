@@ -37,8 +37,15 @@ _FENCE_LINE_RE = re.compile(r"^[ \t>]*(`{3,}|~{3,})([^\n]*)$", re.MULTILINE)
 # Backtick runs and link delimiters, plus the blank lines that no span or link can cross. :-)
 _BACKTICKS_OR_BREAK_RE = re.compile(r"`+|\n[ \t\r]*(?=\n)")
 _DELIMITER_OR_BREAK_RE = re.compile(r"\\.|[\[\]()]|\n[ \t\r]*(?=\n)")
+_ANGLE_URL = r"https?://[^<>\n]*"
+_LINK_SPACE = r"[ \t]*(?:\r?\n[ \t]*)?"
+_LINK_TITLE = r"""(?:"[^"\n]*"|'[^'\n]*'|\([^()\n]*\))"""
+_ANGLE_DESTINATION_RE = re.compile(
+    rf"\({_LINK_SPACE}<{_ANGLE_URL}>{_LINK_SPACE}(?P<title>{_LINK_TITLE}{_LINK_SPACE})?\)",
+    re.IGNORECASE,
+)
 _LINK_DESTINATION_RE = re.compile(
-    r"\s*(?:<(?P<angle>https?://[^<>\n]*)>|(?P<plain>https?://\S*))\s*", re.IGNORECASE
+    rf"\s*(?:<(?P<angle>{_ANGLE_URL})>|(?P<plain>https?://\S*))\s*", re.IGNORECASE
 )
 _TITLE_QUOTES = {'"': '"', "'": "'", "(": ")"}
 _MAX_TITLE_LENGTH = 1000
@@ -210,14 +217,22 @@ def _match_brackets(text: str) -> dict[int, int]:
     partners: dict[int, int] = {}
     brackets: list[int] = []
     parens: list[int] = []
-    for match in _DELIMITER_OR_BREAK_RE.finditer(text):
+    position = 0
+    while match := _DELIMITER_OR_BREAK_RE.search(text, position):
         char, at = match[0][0], match.start()
+        position = match.end()
         if char in "[(":
             (brackets if char == "[" else parens).append(at)
-        elif char in "])":
-            opened = brackets if char == "]" else parens
-            if opened:
-                partners[opened.pop()] = at
+        elif char == "]" and brackets:
+            partners[brackets.pop()] = at
+            # Parentheses inside <...> are literal. Only skip a complete
+            # destination after a label so broken markup cannot hide later links.
+            angle = _ANGLE_DESTINATION_RE.match(text, position)
+            if angle and (not angle["title"] or _is_title(text, *angle.span("title"))):
+                partners[position] = angle.end() - 1
+                position = angle.end()
+        elif char == ")" and parens:
+            partners[parens.pop()] = at
         elif char == "\n":
             brackets.clear()
             parens.clear()

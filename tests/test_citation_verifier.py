@@ -44,6 +44,37 @@ def test_extract_cited_urls_handles_inline_reference_autolink_and_bare():
     ]
 
 
+@pytest.mark.parametrize(
+    "path, title",
+    [("scan-12)", ' "Report"'), ("(scan-12", " 'Report'"), ("scan)(12", " (Report)")],
+)
+def test_parentheses_in_angle_destinations_are_part_of_the_url(path, title):
+    url = f"{_SITE_A}/{path}"
+    link = f"[Scan](<{url}>{title})"
+    image = f"![Chart](<{_SITE_B}/{path}>)"
+    report = f"{image} See {link}."
+
+    assert extract_cited_urls(report) == [url]
+    assert annotate_unverified_citations(report, set()) == f"{image} See {link} [unverified]."
+    assert annotate_unverified_citations(report, {url}) == report
+
+
+def test_escaped_label_leaves_the_image_and_citation_in_prose():
+    url = f"{_SITE_A}/good"
+    image = f"![Chart]({_SITE_B}/chart)"
+    link = f"[Study]({_SITE_B}/study)"
+    report = rf'\[A](<{url}> "See {image} {link}")'
+
+    assert extract_cited_urls(report) == [url, f"{_SITE_B}/study"]
+    assert annotate_unverified_citations(report, {url}) == report.replace(link, f"{link} [unverified]")
+
+
+def test_overlong_title_does_not_turn_an_image_into_a_citation():
+    url = f"{_SITE_A}/good"
+    report = f'[A](<{url}> "{"x" * 1000} ![Chart]({_SITE_B}/chart)")'
+    assert extract_cited_urls(report) == [url]
+
+
 def test_extract_cited_urls_preserves_first_appearance_across_link_formats():
     first = f"{_SITE_B}/first"
     second = f"{_SITE_B}/second"
@@ -231,6 +262,7 @@ _LINK = f"[a]({_SITE_A}/x"
     [
         ("[", ""), ("![", ""), ("[a](", ""), (f"{_LINK} ", ""), (f"{_LINK}) ", ""), (f'{_LINK} "', '")' * 9),
         (f"[a](<{_SITE_A}", ""), ("`", ""), ("``` ~~~\n", ""), (")", ""), ("\\", ""), ("\n", ""), ("\n\t", ""),
+        (f"[a](<{_SITE_A}> (", ""),
         ("[", "]" * 100_000), (_LINK, " junk" + ")" * 10_000), ("\n\n\n## References\n\n- [", "]("),
     ],
     ids=repr,
@@ -264,6 +296,9 @@ def test_random_markup_never_raises_or_changes_the_report():
     [
         f"A stray ` here.\n\nClaim [x]({_FAKE}).\n\nAnother ` there.",
         f"[a]({_SITE_A}/good and then [x]({_FAKE}) in the same sentence)",
+        f"[a](<{_SITE_A}/good) and then [x]({_FAKE})",
+        f"[a](<{_SITE_A}/good) and then [x]({_FAKE}) > 3",
+        f"[a](<{_SITE_A}/good) and then [x]({_FAKE}) > (other text)",
         f"[a]({_SITE_A}/good\n\nClaim [x]({_FAKE}).\n\nClosing )",
         f"An open [ bracket.\n\nClaim [x]({_FAKE}).\n\n](https://example.com/good)",
         f"[`run()`]({_FAKE})",
