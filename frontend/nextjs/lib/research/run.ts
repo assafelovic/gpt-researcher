@@ -325,8 +325,10 @@ export function reduceRun(query: string, events: ResearchEvent[], { now, stopped
             break;
           }
           case 'research_step_finalized': {
-            const spent = Number(text.match(/\$([\d.]+)/)?.[1]) || undefined;
-            cost = detailed && spent ? (cost ?? 0) + spent : spent;
+            const spent = Number(text.match(/\$(\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)$/)?.[1]);
+            if (Number.isFinite(spent)) {
+              cost = detailed ? (cost ?? 0) + spent : spent;
+            }
             say(t, 'done', `Research done: ${plural(sources.length, 'source')}, ${plural(pagesScraped, 'page')}`);
             break;
           }
