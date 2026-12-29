@@ -3,7 +3,7 @@
 export interface McpServer {
   name: string;
   command?: string;
-  args?: string[];
+  args?: string[] | string;
   env?: Record<string, string>;
   connection_url?: string;
 }
@@ -55,12 +55,16 @@ export function checkMcp(text: string): McpCheck {
   const names = new Set<unknown>();
   const problems = parsed.flatMap((server: Record<string, unknown> | null, i) => {
     const name = server?.name;
+    const args = server?.args;
+    const validArgs = args === undefined || typeof args === 'string' ||
+      (Array.isArray(args) && args.every((arg) => typeof arg === 'string'));
     const duplicate = !!name && names.has(name);
     if (name) names.add(name);
     return [
       ...(name ? [] : [`server ${i + 1} has no name`]),
       ...(duplicate ? [`server ${i + 1} reuses the name ${JSON.stringify(name)}`] : []),
       ...(server?.command || server?.connection_url ? [] : [`server ${i + 1} needs a command or a connection_url`]),
+      ...(validArgs ? [] : [`server ${i + 1} args must be a string or a list of strings`]),
     ];
   });
   if (problems.length) return { state: 'invalid', servers: [], message: `${problems.join(', ')}.`.replace(/^./, (c) => c.toUpperCase()) };
@@ -78,7 +82,9 @@ export function mcpPlaceholders(servers: McpServer[]): string[] {
     ...Object.entries(s.env ?? {})
       .filter(([, v]) => typeof v === 'string' && PLACEHOLDER.test(v))
       .map(([k]) => `${s.name}: ${k}`),
-    ...(s.args ?? []).filter((a) => typeof a === 'string' && PLACEHOLDER.test(a)).map((a) => `${s.name}: ${a}`),
+    // The backend also accepts args as a whitespace-separated string.
+    ...(typeof s.args === 'string' ? s.args.split(/\s+/) : s.args ?? [])
+      .filter((a) => typeof a === 'string' && PLACEHOLDER.test(a)).map((a) => `${s.name}: ${a}`),
   ]);
 }
 
