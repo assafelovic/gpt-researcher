@@ -2,6 +2,7 @@ import os
 from typing import Dict, List, Optional
 
 import requests
+from urllib.parse import urlparse
 
 
 class OpenAlexSearch:
@@ -54,9 +55,10 @@ class OpenAlexSearch:
         if max_results <= 0:
             return []
 
+        domains = self._clean_domains(self.query_domains)
         params = {
             "search": self.query,
-            "per_page": min(max_results, 25),
+            "per_page": 25 if domains else min(max_results, 25),
             "sort": self.sort,
         }
         if self.email:
@@ -83,7 +85,7 @@ class OpenAlexSearch:
             if not isinstance(result, dict):
                 continue
             title = result.get("title") or "No Title"
-            href = self._pick_href(result)
+            href = self._pick_href(result, domains)
             body = self._reconstruct_abstract(result.get("abstract_inverted_index"))
 
             if href:
@@ -98,7 +100,29 @@ class OpenAlexSearch:
         return search_result[:max_results]
 
     @staticmethod
-    def _pick_href(result: dict) -> Optional[str]:
+    def _clean_domains(query_domains) -> List[str]:
+        domains = []
+        for raw in query_domains or []:
+            if not isinstance(raw, str):
+                continue
+            value = raw.strip().lower()
+            if not value:
+                continue
+            if "://" not in value:
+                value = f"//{value}"
+            host = urlparse(value).hostname or ""
+            host = host.removeprefix("*.").removeprefix("www.").rstrip(".")
+            if host and host not in domains:
+                domains.append(host)
+        return domains
+
+    @staticmethod
+    def _href_matches_domains(href: str, domains: List[str]) -> bool:
+        host = (urlparse(href).hostname or "").lower().rstrip(".")
+        return any(host == domain or host.endswith(f".{domain}") for domain in domains)
+
+    @staticmethod
+    def _pick_href(result: dict, domains: List[str]) -> Optional[str]:
         """
         Prefer the open-access PDF URL, then the landing page URL from
         primary_location, then the OpenAlex work URL as fallback.
@@ -113,9 +137,11 @@ class OpenAlexSearch:
         for href in (
             oa_location.get("pdf_url"),
             primary.get("landing_page_url"),
+            oa_location.get("landing_page_url"),
+            primary.get("pdf_url"),
             result.get("id"),
         ):
-            if isinstance(href, str) and href.strip():
+            if isinstance(href, str) and href.strip() and (not domains or OpenAlexSearch._href_matches_domains(href.strip(), domains)):
                 return href
         return None
 
