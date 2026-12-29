@@ -62,6 +62,8 @@ def extract_sections(markdown_text: str) -> List[Dict[str, str]]:
     matches = re.findall(pattern, parsed_md, re.DOTALL)
     
     for title, content in matches:
+        # Markdown hard breaks already include a newline after the <br />.
+        content = re.sub(r'<br\s*/?>\n?', '\n', content, flags=re.IGNORECASE)
         # Decode after stripping tags so escaped code such as &lt;tag&gt;
         # remains visible text rather than being mistaken for HTML markup.
         clean_content = unescape(re.sub(r'<.*?>', '', content)).strip()

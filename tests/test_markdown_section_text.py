@@ -12,6 +12,11 @@ from gpt_researcher.actions.markdown_processing import extract_sections
         ("Use `a < b` and `x > y`.", "Use a < b and x > y."),
         ("An escaped `'<tag>'` stays visible.", "An escaped '<tag>' stays visible."),
         ("**GPT**-4 improves *text*.", "GPT-4 improves text."),
+        ("First<br>Second", "First\nSecond"),
+        ("First<br/>Second", "First\nSecond"),
+        ("First<BR />Second", "First\nSecond"),
+        ("First  \nSecond", "First\nSecond"),
+        ("Use `<br>` here.", "Use <br> here."),
         ("A &#8804; B &amp; C.", "A ≤ B & C."),
     ],
 )
