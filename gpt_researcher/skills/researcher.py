@@ -263,17 +263,20 @@ class ResearchConductor:
             langchain_documents_data = await LangChainDocumentLoader(
                 self.researcher.documents
             ).load()
-            if self.researcher.vector_store:
-                self.researcher.vector_store.load(langchain_documents_data)
-            research_data = await self._get_context_by_web_search(
-                self.researcher.query, langchain_documents_data, self.researcher.query_domains
-            )
+            # An empty list requests a web search in _get_context_by_web_search.
+            # A LangChain retriever with no matches should leave the context empty.
+            if langchain_documents_data:
+                if self.researcher.vector_store:
+                    self.researcher.vector_store.load(langchain_documents_data)
+                research_data = await self._get_context_by_web_search(
+                    self.researcher.query, langchain_documents_data, self.researcher.query_domains
+                )
         elif self.researcher.report_source == ReportSource.LangChainVectorStore.value:
             research_data = await self._get_context_by_vectorstore(self.researcher.query, self.researcher.vector_store_filter)
 
         # Rank and curate the sources
         self.researcher.context = research_data
-        if self.researcher.cfg.curate_sources and not self._is_budget_exceeded():
+        if research_data and self.researcher.cfg.curate_sources and not self._is_budget_exceeded():
             self.logger.info("Curating sources")
             curated = await self.researcher.source_curator.curate_sources(research_data)
             # curate_sources() returns List[dict] with Title/Content/Source keys.
