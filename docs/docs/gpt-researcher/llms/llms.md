@@ -64,6 +64,15 @@ SMART_LLM=openai:minimax/minimax-m3.1-flash
 STRATEGIC_LLM=openai:minimax/minimax-m3.1-flash
 ```
 
+If your endpoint only serves chat, keep the chat settings above. Both the default `openai` embedding provider and `custom` use `OPENAI_BASE_URL` unless overridden. For local [keyword ranking](../gptr/context-filter.md#modes) of scraped pages, set `CONTEXT_FILTER=keyword`. Detailed reports can still use embeddings to rank earlier sections.
+
+To run embeddings separately, start [Ollama](#ollama), run `ollama pull nomic-embed-text`, and add these settings to your chat configuration:
+
+```env
+EMBEDDING=ollama:nomic-embed-text
+CONTEXT_FILTER=embeddings
+```
+
 For custom embedding, set "custom:&#123;your-embedding&#125;"
 ```env
 # set the custom OpenAI API url
