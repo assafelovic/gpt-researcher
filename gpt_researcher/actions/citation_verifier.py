@@ -16,7 +16,7 @@ import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from .markdown_processing import _reference_destination
+from .markdown_processing import _reference_destination, _reference_label
 
 # Common analytics/tracking query parameters that do not identify a distinct source.
 _TRACKING_QUERY_PARAMS = frozenset(
@@ -139,6 +139,14 @@ def _trim_bare_url(url: str) -> str:
 
 def _is_generated_reference(line: str) -> bool:
     """Whether ``line`` is exactly what add_references() writes for some URL."""
+    match = re.fullmatch(r"- \[([^\]]*)\]\((.*)\)", line)
+    if match:
+        label, destination = match.groups()
+        url = destination[1:-1] if destination.startswith("<") and destination.endswith(">") else destination
+        if url and label == _reference_label(url) and destination == _reference_destination(url):
+            return True
+
+    # Recognize reports saved before reference labels were escaped, too.
     # The URL appears twice, plus "- [](" and ")", and "<>" around some destinations. :-)
     for extra in (len("- []()"), len("- [](<>)")):
         url = line[3 : 3 + (len(line) - extra) // 2]
