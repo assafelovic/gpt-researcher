@@ -80,13 +80,16 @@ class SerpApiSearch():
                             break
                         if not isinstance(result, dict):
                             continue
-                        link = result.get("link") or ""
-                        # A result without a link is unusable; skip it rather
-                        # than emitting an entry with href=None.
-                        if not link:
+                        link = result.get("link")
+                        if not isinstance(link, str) or not link:
                             continue
-                        # skip youtube results
-                        if "youtube.com" in link:
+                        try:
+                            hostname = (urllib.parse.urlparse(link).hostname or "").removesuffix(".")
+                        except ValueError:
+                            # A malformed link should not discard the other hits.
+                            continue
+                        # Articles can mention youtube.com in their path or query.
+                        if hostname == "youtube.com" or hostname.endswith(".youtube.com"):
                             continue
                         search_result = {
                             "title": result.get("title") or "",
