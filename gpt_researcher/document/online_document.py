@@ -16,6 +16,7 @@ from langchain_community.document_loaders import (
 )
 
 MAX_CONTENT_BYTES = 50 * 1024 * 1024  # Same cap as the PDF scraper. :-)
+_SUPPORTED_EXTENSIONS = {".pdf", ".txt", ".doc", ".docx", ".pptx", ".csv", ".xls", ".xlsx", ".md"}
 
 
 class OnlineDocumentLoader:
@@ -81,8 +82,19 @@ class OnlineDocumentLoader:
                         extension = self._get_extension(current_url)
                         # A redirect to a download handler (e.g. download.php)
                         # can still serve the original document type.
-                        if extension not in {".pdf", ".txt", ".doc", ".docx", ".pptx", ".csv", ".xls", ".xlsx", ".md"}:
+                        if extension not in _SUPPORTED_EXTENSIONS:
                             extension = self._get_extension(url)
+                        # Download endpoints may advertise the filename only in
+                        # Content-Disposition, including RFC 5987 filename*.
+                        # Use only a known suffix, never the remote filename
+                        # itself as a local path.
+                        if extension not in _SUPPORTED_EXTENSIONS:
+                            disposition = getattr(response, "content_disposition", None)
+                            filename = disposition.filename if disposition else None
+                            if filename:
+                                advertised_extension = os.path.splitext(filename)[1].lower()
+                                if advertised_extension in _SUPPORTED_EXTENSIONS:
+                                    extension = advertised_extension
                         # Some PDF links have no suffix (arxiv.org/pdf/<id>,
                         # ".../download"), so go by the file signature.
                         if content.startswith(b"%PDF-"):
