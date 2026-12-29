@@ -27,6 +27,20 @@ test('inline citation groups use the same destinations for counting and numberin
   assert.ok(numbered.endsWith(`- [Reference](<${unmatchedClosing}>)`));
 });
 
+test('source numbers and counts distinguish non-default ports', () => {
+  const first = 'https://example.org/report';
+  const second = 'https://example.org:8443/report';
+  const report = `([A](${first}); [B](${second})) and ([A](https://example.org:443/report#notes))`;
+  const urls = citedUrls(report);
+  assert.deepEqual(urls, [first, second]);
+  const counts = citationCounts(report);
+  assert.equal(counts.get(sourceKey(first)), 2);
+  assert.equal(counts.get(sourceKey(second)), 1);
+  const numbers = new Map(urls.map((url, i) => [sourceKey(url), i + 1]));
+  const html = numberCitations(report, (url) => numbers.get(sourceKey(url)));
+  assert.deepEqual([...html.matchAll(/data-cite="(\d+)"/g)].map((m) => m[1]), ['1', '2', '1']);
+});
+
 test('an incomplete angle-bracketed link does not hide the next valid link', () => {
   const report = `[Incomplete](<https://example.org/missing>\n[Mercury](${balanced})`;
   assert.deepEqual(citedUrls(report), [balanced]);

@@ -68,7 +68,7 @@ function* citationGroups(markdown: string) {
 export function sourceKey(url: string): string {
   try {
     const u = new URL(url);
-    const host = u.hostname.replace(/^www\./, '').toLowerCase();
+    const host = u.host.replace(/^www\./, '').toLowerCase();
     return `${host}${u.pathname.replace(/\/+$/, '')}${u.search}`;
   } catch {
     return url;
