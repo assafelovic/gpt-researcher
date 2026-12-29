@@ -115,6 +115,9 @@ def test_tavily_mixed_site_operators_preserve_query_domains():
         ('"site:a.com" cats', ["a.com"], None),
         ("cats,site:a.com", ["a.com"], None),
         ("(-site:x.com) cats", None, ["x.com"]),
+        ("site:https://example.org/reports cats", ["example.org"], None),
+        ("cats -site:HTTP://News.Example.org:8080?q=1", None, ["news.example.org"]),
+        ("site:https://[broken cats site:b.com", ["b.com"], None),
     ],
 )
 def test_tavily_site_operators_next_to_punctuation(query, include, exclude):
