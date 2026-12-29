@@ -3,8 +3,10 @@ import runpy
 import sys
 import types
 from pathlib import Path
+from unittest.mock import patch
 
 
+@patch.dict(os.environ)
 def test_multi_agents_loads_env_before_tracing_checks(monkeypatch):
     calls = []
 
@@ -31,6 +33,12 @@ def test_multi_agents_loads_env_before_tracing_checks(monkeypatch):
     agents_module.ChiefEditorAgent = object
     monkeypatch.setitem(sys.modules, "multi_agents.agents", agents_module)
 
+    # Importing the real config package here would load GPTResearcher
+    # against the partial enum stub when this test runs on its own.
+    config_module = types.ModuleType("gpt_researcher.config")
+    config_module.Config = object
+    monkeypatch.setitem(sys.modules, "gpt_researcher.config", config_module)
+
     enum_module = types.ModuleType("gpt_researcher.utils.enum")
 
     class Tone:
@@ -39,13 +47,15 @@ def test_multi_agents_loads_env_before_tracing_checks(monkeypatch):
     enum_module.Tone = Tone
     monkeypatch.setitem(sys.modules, "gpt_researcher.utils.enum", enum_module)
 
+    monkeypatch.setattr(sys, "path", list(sys.path))
     for name in (
         "MONOCLE_TRACING",
         "MONOCLE_EXPORTERS",
         "LANGCHAIN_API_KEY",
         "LANGCHAIN_TRACING_V2",
+        "LANGSMITH_TRACING",
     ):
-        monkeypatch.delenv(name, raising=False)
+        os.environ.pop(name, None)
 
     script = Path(__file__).resolve().parents[1] / "multi_agents" / "main.py"
     runpy.run_path(str(script), run_name="_gptr_multi_agents_env_order_test")
