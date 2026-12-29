@@ -211,24 +211,33 @@ class Config:
         return retrievers
 
     @staticmethod
+    def _parse_provider_model(value, supported, kind, hint):
+        if value is None:
+            return None, None
+        if not isinstance(value, str) or ":" not in value:
+            raise ValueError(hint)
+        provider, model = (part.strip() for part in value.split(":", 1))
+        if not provider or not model:
+            raise ValueError(hint)
+        if provider not in supported:
+            raise ValueError(
+                f"Unsupported {provider}.\nSupported {kind} providers are: "
+                + ", ".join(supported)
+            )
+        return provider, model
+
+    @staticmethod
     def parse_llm(llm_str: str | None) -> tuple[str | None, str | None]:
         """Parse llm string into (llm_provider, llm_model)."""
         from gpt_researcher.llm_provider.generic.base import _SUPPORTED_PROVIDERS
 
-        if llm_str is None:
-            return None, None
-        try:
-            llm_provider, llm_model = llm_str.split(":", 1)
-            assert llm_provider in _SUPPORTED_PROVIDERS, (
-                f"Unsupported {llm_provider}.\nSupported llm providers are: "
-                + ", ".join(_SUPPORTED_PROVIDERS)
-            )
-            return llm_provider, llm_model
-        except ValueError:
-            raise ValueError(
-                "Set SMART_LLM or FAST_LLM = '<llm_provider>:<llm_model>' "
-                "Eg 'openai:gpt-4o-mini'"
-            )
+        return Config._parse_provider_model(
+            llm_str,
+            _SUPPORTED_PROVIDERS,
+            "llm",
+            "Set SMART_LLM or FAST_LLM = '<llm_provider>:<llm_model>' "
+            "Eg 'openai:gpt-4o-mini'",
+        )
 
     @staticmethod
     def parse_reasoning_effort(reasoning_effort_str: str | None) -> str | None:
@@ -244,20 +253,13 @@ class Config:
         """Parse embedding string into (embedding_provider, embedding_model)."""
         from gpt_researcher.memory.embeddings import _SUPPORTED_PROVIDERS
 
-        if embedding_str is None:
-            return None, None
-        try:
-            embedding_provider, embedding_model = embedding_str.split(":", 1)
-            assert embedding_provider in _SUPPORTED_PROVIDERS, (
-                f"Unsupported {embedding_provider}.\nSupported embedding providers are: "
-                + ", ".join(_SUPPORTED_PROVIDERS)
-            )
-            return embedding_provider, embedding_model
-        except ValueError:
-            raise ValueError(
-                "Set EMBEDDING = '<embedding_provider>:<embedding_model>' "
-                "Eg 'openai:text-embedding-3-large'"
-            )
+        return Config._parse_provider_model(
+            embedding_str,
+            _SUPPORTED_PROVIDERS,
+            "embedding",
+            "Set EMBEDDING = '<embedding_provider>:<embedding_model>' "
+            "Eg 'openai:text-embedding-3-large'",
+        )
 
     def validate_doc_path(self):
         """Ensure that the folder exists at the doc path"""
