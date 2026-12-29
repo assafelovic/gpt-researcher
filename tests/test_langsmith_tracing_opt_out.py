@@ -23,9 +23,9 @@ ENTRY_POINTS = ["multi_agents/main.py", "deep_agents/main.py"]
 def tracing_after_start(request, monkeypatch):
     """Run an entry point with stubbed agents; return LANGCHAIN_TRACING_V2 as it left it."""
     stub = types.ModuleType("stub")
-    stub.ChiefEditorAgent = stub.build_agent = object
+    stub.ChiefEditorAgent = stub.build_agent = stub.Config = object
     stub.Tone = types.SimpleNamespace(Objective="objective")
-    for name in ("multi_agents.agents", "deep_agents.agent", "gpt_researcher.utils.enum"):
+    for name in ("multi_agents.agents", "deep_agents.agent", "gpt_researcher.config", "gpt_researcher.utils.enum"):
         monkeypatch.setitem(sys.modules, name, stub)
     monkeypatch.setattr(sys, "path", list(sys.path))
     monkeypatch.setattr("dotenv.load_dotenv", lambda: False)
