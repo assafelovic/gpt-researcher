@@ -352,7 +352,7 @@ class ResearchConductor:
             self.logger.warning("Cost budget reached; skipping vectorstore sub-queries")
             sub_queries = [query]
         # If this is not part of a sub researcher, add original query to research for better results
-        elif self.researcher.report_type != "subtopic_report":
+        elif self.researcher.report_type != "subtopic_report" and query.strip() not in {planned.strip() for planned in sub_queries}:
             sub_queries.append(query)
 
         if self.researcher.verbose:
@@ -456,7 +456,7 @@ class ResearchConductor:
         self.logger.info(f"Generated sub-queries: {sub_queries}")
         
         # If this is not part of a sub researcher, add original query to research for better results
-        if self.researcher.report_type != "subtopic_report":
+        if self.researcher.report_type != "subtopic_report" and query.strip() not in {planned.strip() for planned in sub_queries}:
             sub_queries.append(query)
 
         if self.researcher.verbose and not self._is_budget_exceeded():
