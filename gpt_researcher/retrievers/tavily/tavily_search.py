@@ -8,6 +8,7 @@ import json
 import os
 import re
 from typing import Literal, Optional, Sequence
+from urllib.parse import urlsplit
 
 import requests
 
@@ -124,7 +125,14 @@ class TavilySearch:
             if operators:
                 query = _SITE_OPERATOR_PATTERN.sub("", query).strip()
                 for negative, site in operators:
-                    domain = site.strip(",()\"'").split("/", 1)[0]
+                    target = site.strip(",()\"'")
+                    if target.lower().startswith(("https://", "http://")):
+                        try:
+                            domain = urlsplit(target).hostname
+                        except ValueError:
+                            continue  # A malformed URL shouldn't discard the other filters.
+                    else:
+                        domain = target.split("/", 1)[0]
                     if domain:
                         domains = exclude_domains if negative else include_domains
                         domains.append(domain)
