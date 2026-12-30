@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import type { RunState } from '@/lib/research/run';
+import { reportHeading } from '@/lib/research/reports';
 import { ChatComposer, ChatThread, useChat, type Chat, type ChatMessage } from './Chat';
 import { copyText } from './clipboard';
 import { FaviconStack, domainsBySources } from './Favicon';
@@ -101,7 +102,7 @@ function useTabTitle(run: RunState) {
     };
   }, []);
 
-  const title = run.report.match(/^#\s+(.+)$/m)?.[1]?.trim();
+  const title = reportHeading(run.report);
   useEffect(() => {
     document.title = run.status === 'done' && title ? `${title} · GPT Researcher` : `${statusWord[run.status]} · ${run.query}`;
   }, [run.status, run.query, title]);

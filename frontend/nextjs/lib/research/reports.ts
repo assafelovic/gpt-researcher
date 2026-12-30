@@ -49,7 +49,25 @@ export const storedEvents = (orderedData: unknown[] = []): ResearchEvent[] =>
 export const storedRun = (report: StoredReport): RunState =>
   reduceRun(report.question ?? '', storedEvents(report.orderedData), { saved: { report: report.answer ?? '' } });
 
-export const reportTitle = (run: RunState) => run.report.match(/^#\s+(.+)$/m)?.[1]?.trim() || run.query;
+/** The first report H1 outside fenced code examples, if any. */
+export function reportHeading(markdown: string): string | undefined {
+  let fence: string | undefined;
+  for (const line of markdown.split(/\r\n?|\n/)) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fence) {
+      if (marker && marker[1][0] === fence[0] && marker[1].length >= fence.length && !marker[2].trim()) fence = undefined;
+      continue;
+    }
+    if (marker && (marker[1][0] === '~' || !marker[2].includes('`'))) {
+      fence = marker[1];
+      continue;
+    }
+    const heading = line.match(/^#[ \t]+(.+)$/)?.[1]?.trim();
+    if (heading) return heading;
+  }
+}
+
+export const reportTitle = (run: RunState) => reportHeading(run.report) || run.query;
 
 export const domainsByCitations = (sources: Source[]) => {
   const weight = new Map<string, number>();
