@@ -109,8 +109,8 @@ Multi-agent and Deep Agents runs start several researchers. Each one gets its ow
 
 ## How costs are calculated
 
-- **From real token usage.** Each LLM call's cost comes from the token counts the provider returns, multiplied by that model's price. Prices for OpenAI and Anthropic models live in [`gpt_researcher/utils/costs.py`](https://github.com/assafelovic/gpt-researcher/blob/main/gpt_researcher/utils/costs.py) and are current as of November 2026.
-- **Prompt caching is discounted.** Cached OpenAI input tokens are billed at half price. Anthropic cache reads are billed at 0.1× the input price and cache writes at 1.25×.
+- **From real token usage.** Each LLM call's cost comes from the token counts the provider returns, multiplied by that model's price. Prices for OpenAI and Anthropic models live in [`gpt_researcher/utils/costs.py`](https://github.com/assafelovic/gpt-researcher/blob/main/gpt_researcher/utils/costs.py) and are current as of December 2026.
+- **Prompt caching is discounted.** Cached OpenAI input tokens are billed at half price. Anthropic cache reads are billed at 0.025× to 0.1× the input price, depending on the model, and cache writes at 1.25×.
 - **Other models are estimated.** For models not in the price table, including Gemini, OpenRouter and local models, GPT Researcher assumes \$5 per million input tokens and \$15 per million output tokens. Treat `get_costs()` as a rough estimate for those, and as zero for local models.
 - **Embeddings** are estimated at \$0.02 per million tokens, the price of `text-embedding-3-small`. They're only billed when `CONTEXT_FILTER=embeddings`.
 - **Not included:** search API credits, paid scraping services, and the images themselves when [image generation](/docs/gpt-researcher/gptr/image_generation) is on (the LLM call that plans them is included).

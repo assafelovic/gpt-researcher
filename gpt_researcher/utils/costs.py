@@ -71,7 +71,15 @@ OPENAI_MODEL_PRICING = (
     (("o3",), 2.0, 8.0),
 )
 
+# Prices as of December 2026: https://platform.claude.com/docs/en/about-claude/pricing
 ANTHROPIC_MODEL_PRICING = (
+    (("claude-fable-5-2", "claude-mythos-5-2"), 8.0, 40.0),
+    (("claude-fable-5", "claude-mythos-5"), 10.0, 50.0),
+    (("claude-opus-5-6", "claude-opus-5-5"), 4.0, 20.0),
+    (("claude-opus-5",), 5.0, 25.0),
+    (("claude-sonnet-5",), 2.0, 10.0),
+    (("claude-haiku-5-5",), 0.1, 0.5),
+    (("claude-opus-4-8",), 5.0, 25.0),
     (("claude-opus-4-7",), 5.0, 25.0),
     (("claude-opus-4-6",), 5.0, 25.0),
     (("claude-opus-4-5", "claude-4-opus"), 5.0, 25.0),
@@ -84,7 +92,26 @@ ANTHROPIC_MODEL_PRICING = (
     (("claude-3-5-haiku",), 0.8, 4.0),
 )
 
+# Claude Haiku 5.5 costs more when the whole prompt, cache tokens included,
+# is over this many tokens.
+HAIKU_5_5_LONG_PROMPT_TOKENS = 100_000
+HAIKU_5_5_LONG_PROMPT_PRICING = (0.5, 2.5)
+
+# (patterns, cache read / input price) - first match wins. Other models use
+# ANTHROPIC_CACHE_READ_RATIO.
+ANTHROPIC_CACHE_READ_RATIO = 0.1
+ANTHROPIC_CACHE_READ_RATIOS = (
+    (("claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-1", "claude-mythos-5-1"), 0.025),
+    (("claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5"), 0.05),
+)
+
 ANTHROPIC_US_INFERENCE_GEO_MODELS = (
+    "claude-fable-5",
+    "claude-mythos-5",
+    "claude-opus-5",
+    "claude-sonnet-5",
+    "claude-haiku-5",
+    "claude-opus-4-8",
     "claude-opus-4-7",
     "claude-opus-4-6",
     "claude-sonnet-4-6",
@@ -218,12 +245,21 @@ def _extract_anthropic_usage(
     return parsed
 
 
-def _get_anthropic_pricing(model_name: str) -> tuple[float, float] | None:
+def _get_anthropic_pricing(model_name: str, prompt_tokens: int = 0) -> tuple[float, float] | None:
     normalized_model_name = model_name.lower()
+    if "claude-haiku-5-5" in normalized_model_name and prompt_tokens > HAIKU_5_5_LONG_PROMPT_TOKENS:
+        return HAIKU_5_5_LONG_PROMPT_PRICING
     for patterns, input_price_per_mtok, output_price_per_mtok in ANTHROPIC_MODEL_PRICING:
         if any(pattern in normalized_model_name for pattern in patterns):
             return input_price_per_mtok, output_price_per_mtok
     return None
+
+
+def _get_anthropic_cache_read_ratio(model_name: str) -> float:
+    for patterns, ratio in ANTHROPIC_CACHE_READ_RATIOS:
+        if any(pattern in model_name for pattern in patterns):
+            return ratio
+    return ANTHROPIC_CACHE_READ_RATIO
 
 
 def _get_anthropic_pricing_multiplier(
@@ -254,7 +290,12 @@ def calculate_anthropic_cost(
         return None
 
     model_name = _resolve_anthropic_model_name(model=model, response_metadata=response_metadata)
-    pricing = _get_anthropic_pricing(model_name)
+    prompt_tokens = (
+        usage["input_tokens"]
+        + usage["cache_creation_input_tokens"]
+        + usage["cache_read_input_tokens"]
+    )
+    pricing = _get_anthropic_pricing(model_name, prompt_tokens)
     if pricing is None:
         logger.warning(
             "Missing Anthropic pricing rule for model '%s'; falling back to token estimator.",
@@ -264,10 +305,10 @@ def calculate_anthropic_cost(
 
     input_price_per_mtok, output_price_per_mtok = pricing
     multiplier = _get_anthropic_pricing_multiplier(model_name, request_options=request_options)
-    # Anthropic prompt caching: cache writes ~1.25x input, cache reads ~0.1x input.
+    # Anthropic prompt caching: cache writes ~1.25x input, cache reads 0.025x to 0.1x input.
     # input_tokens is non-cache input only; cache fields are billed separately.
     cache_write_price_per_mtok = input_price_per_mtok * 1.25
-    cache_read_price_per_mtok = input_price_per_mtok * 0.1
+    cache_read_price_per_mtok = input_price_per_mtok * _get_anthropic_cache_read_ratio(model_name)
     input_cost = usage["input_tokens"] * input_price_per_mtok / 1_000_000
     cache_write_cost = (
         usage.get("cache_creation_input_tokens", 0) * cache_write_price_per_mtok / 1_000_000
