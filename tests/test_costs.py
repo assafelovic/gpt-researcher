@@ -64,6 +64,61 @@ class TestCosts(unittest.TestCase):
 
         self.assertAlmostEqual(cost, 0.00175)
 
+    def test_current_anthropic_models_use_their_own_prices(self):
+        # (model, input $/MTok, output $/MTok, cache read $/MTok)
+        prices = [
+            ("claude-fable-5-2", 8, 40, 0.2),
+            ("claude-fable-5-1", 10, 50, 0.25),
+            ("claude-fable-5", 10, 50, 1),
+            ("claude-opus-5-6", 4, 20, 0.2),
+            ("claude-opus-5-5", 4, 20, 0.2),
+            ("claude-opus-5", 5, 25, 0.5),
+            ("claude-opus-4-8", 5, 25, 0.5),
+            ("claude-sonnet-5-6", 2, 10, 0.1),
+            ("claude-sonnet-5-5", 2, 10, 0.1),
+            ("claude-sonnet-5", 2, 10, 0.2),
+            ("claude-haiku-5-5", 0.1, 0.5, 0.01),
+        ]
+        for model, input_price, output_price, cache_read_price in prices:
+            usage = {
+                "input_tokens": 10_000,
+                "cache_read_input_tokens": 20_000,
+                "output_tokens": 1_000,
+            }
+            expected = (
+                10_000 * input_price + 20_000 * cache_read_price + 1_000 * output_price
+            ) / 1_000_000
+            for geo, multiplier in (("global", 1), ("us", 1.1)):
+                with self.subTest(model=model, geo=geo):
+                    cost = calculate_llm_cost(
+                        llm_provider="anthropic",
+                        model=model,
+                        input_content="ignored",
+                        output_content="ignored",
+                        response_metadata={"usage": usage},
+                        request_options={"inference_geo": geo},
+                    )
+                    self.assertAlmostEqual(cost, expected * multiplier)
+
+    def test_haiku_5_5_long_prompts_cost_more(self):
+        # The threshold counts the whole prompt, including cache reads.
+        for cached_tokens, expected in ((90_000, 0.0024), (90_001, 0.012)):
+            with self.subTest(cached_tokens=cached_tokens):
+                cost = calculate_llm_cost(
+                    llm_provider="anthropic",
+                    model="claude-haiku-5-5",
+                    input_content="ignored",
+                    output_content="ignored",
+                    response_metadata={
+                        "usage": {
+                            "input_tokens": 10_000,
+                            "cache_read_input_tokens": cached_tokens,
+                            "output_tokens": 1_000,
+                        },
+                    },
+                )
+                self.assertAlmostEqual(cost, expected, places=6)
+
     def test_calculate_llm_cost_falls_back_without_usage(self):
         fallback_cost = calculate_llm_cost(
             llm_provider="anthropic",
