@@ -1,10 +1,11 @@
-"""Regression and unit tests for SearxSearch query_domains and max_results guards."""
+"""SearxSearch query, result and request failure handling."""
 
 import importlib.util
-import json
 import os
 import pathlib
 from unittest.mock import patch
+
+import pytest
 
 # Import the module directly to avoid loading heavy optional dependencies
 _SEARX_PATH = (
@@ -100,3 +101,47 @@ def test_searx_preserves_title_when_present():
         "href": "https://example.com/notitle",
         "body": "No title snippet"
     }
+
+
+def _response(status, body):
+    response = _searx.requests.Response()
+    response.status_code = status
+    response._content = body
+    return response
+
+
+@patch.dict(os.environ, {"SEARX_URL": "https://searx.example/"})
+def test_timeout_replays_the_same_search_once(caplog):
+    search = SearxSearch("private topic", query_domains=["example.org"])
+    timeout = _searx.requests.ReadTimeout("private topic")
+    success = _response(200, b'{"results": [{"url": "https://example.org/"}]}')
+
+    with patch.object(_searx.requests, "get", side_effect=[timeout, success]) as get:
+        assert search.search() == [{"href": "https://example.org/", "body": ""}]
+
+    first, retry = get.call_args_list
+    assert first == retry
+    assert first.kwargs["timeout"] == 20
+    assert "retry" in caplog.text.lower()
+    assert "private topic" not in caplog.text
+
+
+@patch.dict(os.environ, {"SEARX_URL": "https://searx.example/"})
+def test_repeated_timeout_is_bounded():
+    with patch.object(_searx.requests, "get", side_effect=_searx.requests.ConnectTimeout) as get:
+        with pytest.raises(_searx.requests.Timeout, match="SearxNG"):
+            SearxSearch("weather").search()
+    assert get.call_count == 2
+
+
+@pytest.mark.parametrize(
+    "status, message",
+    [(200, "Error parsing SearxNG response"), (503, "Error querying SearxNG: .*503")],
+)
+@patch.dict(os.environ, {"SEARX_URL": "https://searx.example/"})
+def test_non_json_response_is_classified_by_status_without_retry(status, message):
+    response = _response(status, b"<html>Service unavailable</html>")
+    with patch.object(_searx.requests, "get", return_value=response) as get:
+        with pytest.raises(Exception, match=message):
+            SearxSearch("weather").search()
+    get.assert_called_once()

@@ -1,5 +1,5 @@
+import logging
 import os
-import json
 import requests
 from typing import List, Dict
 from urllib.parse import urljoin
@@ -91,19 +91,28 @@ class SearxSearch():
             'format': 'json'
         }
 
+        for attempt in range(2):
+            try:
+                response = requests.get(
+                    search_url,
+                    params=params,
+                    headers={'Accept': 'application/json'},
+                    timeout=20,
+                )
+                response.raise_for_status()
+                break
+            except requests.exceptions.Timeout as exc:
+                if attempt:
+                    raise requests.exceptions.Timeout("SearxNG timed out after two attempts") from exc
+                logging.getLogger(__name__).warning("SearxNG timed out, retrying the search once")
+            except requests.exceptions.RequestException as exc:
+                raise Exception(f"Error querying SearxNG: {exc}") from exc
+
+        # Requests' JSONDecodeError is also a RequestException. Decode outside the retry loop.
         try:
-            response = requests.get(
-                search_url,
-                params=params,
-                headers={'Accept': 'application/json'},
-                timeout=20,
-            )
-            response.raise_for_status()
             results = response.json()
-        except requests.exceptions.RequestException as e:
-            raise Exception(f"Error querying SearxNG: {str(e)}")
-        except json.JSONDecodeError:
-            raise Exception("Error parsing SearxNG response")
+        except ValueError as exc:
+            raise Exception("Error parsing SearxNG response") from exc
 
         if not isinstance(results, dict):
             return []
