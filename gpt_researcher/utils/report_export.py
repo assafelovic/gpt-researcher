@@ -158,6 +158,26 @@ def _save_docx_image(src: str, directory: str, index: int, outputs_dir: str | Pa
     return path
 
 
+def _add_numbered_list(document, start: str) -> int:
+    """Define a numbered list in ``document`` and return its ``numId``."""
+    from docx.oxml import parse_xml
+    from docx.oxml.ns import nsdecls, qn
+
+    # Word counts per abstractNum, so a nested list needs its own to leave the
+    # numbers of the outer one alone. All of them must precede the w:num elements.
+    numbering = document.part.numbering_part.element
+    existing = numbering.findall(qn("w:abstractNum"))
+    list_id = max((int(item.get(qn("w:abstractNumId"))) for item in existing), default=-1) + 1
+    numbering.insert(len(existing), parse_xml(
+        f'<w:abstractNum {nsdecls("w")} w:abstractNumId="{list_id}">'
+        '<w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0">'
+        f'<w:start w:val="{int(start) if start.isdecimal() else 1}"/>'
+        '<w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/>'
+        '<w:pPr><w:ind w:left="360" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>'
+    ))
+    return numbering.add_num(list_id).numId
+
+
 def render_docx(
     text: str,
     file_path: str | Path,
@@ -170,6 +190,28 @@ def render_docx(
 
     soup = BeautifulSoup(markdown_to_html(text), "html.parser")
     document = Document()
+    list_ids = []
+
+    class ReportToDocx(HtmlToDocx):
+        # htmldocx puts all numbered items in one Word list, so the references
+        # would continue from the last number of the lists before them.
+        def handle_starttag(self, tag, attrs):
+            if tag == "ol":
+                list_ids.append(_add_numbered_list(document, dict(attrs).get("start") or ""))
+            super().handle_starttag(tag, attrs)
+
+        def handle_endtag(self, tag):
+            if tag == "ol":
+                list_ids.pop()
+            super().handle_endtag(tag)
+
+        def handle_li(self):
+            super().handle_li()
+            if self.tags["list"][-1:] == ["ol"]:
+                properties = self.paragraph._p.get_or_add_pPr().get_or_add_numPr()
+                properties.get_or_add_ilvl().val = 0  # some viewers need it to show a number
+                properties.get_or_add_numId().val = list_ids[-1]
+
     with tempfile.TemporaryDirectory() as directory:
         # htmldocx opens any path or URL in <img src>, so give it only local copies
         # of images that passed the loader. :-)
@@ -181,7 +223,7 @@ def render_docx(
             except Exception as exc:  # noqa: BLE001 - one bad image must not lose the report
                 logger.warning("Leaving an image out of the DOCX report: %s", exc)
                 image.replace_with(f"[image: {image.get('alt') or 'unavailable'}]")
-        HtmlToDocx().add_html_to_document(str(soup), document)
+        ReportToDocx().add_html_to_document(str(soup), document)
 
     section = document.sections[0]
     max_width = section.page_width - section.left_margin - section.right_margin
