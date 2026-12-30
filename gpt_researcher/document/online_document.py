@@ -4,11 +4,13 @@ import tempfile
 from urllib.parse import urljoin, urlsplit
 
 from gpt_researcher.document.document import detect_utf8
+from gpt_researcher.document.html_loader import HTMLLoader
 from gpt_researcher.document.pdf_loader import PDFLoader
 from gpt_researcher.utils.url_security import UnsafeURLError, validate_url
 from langchain_community.document_loaders import (
     TextLoader,
     UnstructuredCSVLoader,
+    UnstructuredEPubLoader,
     UnstructuredExcelLoader,
     UnstructuredMarkdownLoader,
     UnstructuredPowerPointLoader,
@@ -81,7 +83,7 @@ class OnlineDocumentLoader:
                         extension = self._get_extension(current_url)
                         # A redirect to a download handler (e.g. download.php)
                         # can still serve the original document type.
-                        if extension not in {".pdf", ".txt", ".doc", ".docx", ".pptx", ".csv", ".xls", ".xlsx", ".md"}:
+                        if extension not in {".pdf", ".txt", ".doc", ".docx", ".pptx", ".csv", ".xls", ".xlsx", ".md", ".html", ".htm", ".epub"}:
                             extension = self._get_extension(url)
                         # Some PDF links have no suffix (arxiv.org/pdf/<id>,
                         # ".../download"), so go by the file signature.
@@ -112,7 +114,7 @@ class OnlineDocumentLoader:
     async def _load_document(self, file_path: str, file_extension: str) -> list:
         ret_data = []
         try:
-            encoding = detect_utf8(file_path) if file_extension == "txt" else None
+            encoding = detect_utf8(file_path) if file_extension in ("txt", "html", "htm") else None
             loader_dict = {
                 "pdf": PDFLoader(file_path),
                 "txt": TextLoader(file_path, encoding=encoding),
@@ -122,7 +124,10 @@ class OnlineDocumentLoader:
                 "csv": UnstructuredCSVLoader(file_path, mode="elements"),
                 "xls": UnstructuredExcelLoader(file_path, mode="elements"),
                 "xlsx": UnstructuredExcelLoader(file_path, mode="elements"),
-                "md": UnstructuredMarkdownLoader(file_path)
+                "md": UnstructuredMarkdownLoader(file_path),
+                "epub": UnstructuredEPubLoader(file_path),
+                "html": HTMLLoader(file_path, open_encoding=encoding),
+                "htm": HTMLLoader(file_path, open_encoding=encoding)
             }
 
             loader = loader_dict.get(file_extension, None)
