@@ -9,6 +9,7 @@ import asyncio
 import logging
 import os
 import random
+import tempfile
 
 from ..actions.agent_creator import choose_agent
 from ..actions.query_processing import get_search_results, plan_research_outline
@@ -255,8 +256,13 @@ class ResearchConductor:
                 container_name=os.getenv("AZURE_CONTAINER_NAME"),
                 connection_string=os.getenv("AZURE_CONNECTION_STRING")
             )
-            azure_files = await azure_loader.load()
-            document_data = await DocumentLoader(azure_files).load()  # Reuse existing loader
+            # Own the download directory so the downloaded blobs are removed once
+            # DocumentLoader has read them into memory, including on failures
+            # and cancellation. Cleanup is best-effort: a file still held open
+            # by a loader must not replace the research result.
+            with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp_dir:
+                azure_files = await azure_loader.load(temp_dir)
+                document_data = await DocumentLoader(azure_files).load()  # Reuse existing loader
             research_data = await self._get_context_by_web_search(self.researcher.query, document_data)
             
         elif self.researcher.report_source == ReportSource.LangChainDocuments.value:
