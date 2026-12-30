@@ -200,6 +200,64 @@ def test_docx_embeds_generated_images_within_the_page(outputs):
     assert abs(shape.width / shape.height - 4) < 0.01
 
 
+def numbered_items(path):
+    """Return the numbered paragraphs with their numbers, counted per list definition."""
+    document = Document(path)
+    numbering = document.part.numbering_part.element
+    counts, items = {}, []
+    for paragraph in document.paragraphs:
+        if paragraph.style.name != "List Number":
+            continue
+        properties = paragraph._p.pPr.numPr
+        if properties is None:
+            properties = paragraph.style.element.pPr.numPr
+        list_id = numbering.num_having_numId(properties.numId.val).abstractNumId.val
+        start = numbering.xpath(f'w:abstractNum[@w:abstractNumId="{list_id}"]/w:lvl/w:start/@w:val')[0]
+        counts[list_id] = counts.get(list_id, int(start) - 1) + 1
+        items.append(f"{counts[list_id]}. {paragraph.text}")
+    return items
+
+
+def test_docx_numbers_each_list_like_the_report(outputs):
+    items = [
+        "1. Cheaper cells [2]", "2. Overcapacity [1]",
+        "1. Compare", "1. price", "2. warranty", "3. size", "2. Sign",
+        "7. Seventh",
+        "1. BloombergNEF. Battery price survey.", "2. USGS. Lithium.",
+    ]
+    report = """## Drivers
+
+{}
+{}
+
+## Steps
+
+{}
+   {}
+   {}
+   {}
+{}
+
+## Ranking
+
+{}
+
+## References
+
+{}
+{}
+"""
+    render_docx(report.format(*items), "outputs/r.docx")
+    assert numbered_items("outputs/r.docx") == items
+    levels = Document("outputs/r.docx").element.body.xpath(".//w:numPr/w:ilvl/@w:val")
+    assert levels == ["0"] * len(items)
+
+
+def test_docx_accepts_an_invalid_list_start(outputs):
+    render_docx('<ol start="one"><li>First</li></ol>', "outputs/r.docx")
+    assert numbered_items("outputs/r.docx") == ["1. First"]
+
+
 def test_docx_converts_webp(outputs):
     uri = "data:image/webp;base64," + base64.b64encode(image_bytes("WEBP")).decode()
     render_docx(f"![w]({uri})", "outputs/r.docx")
