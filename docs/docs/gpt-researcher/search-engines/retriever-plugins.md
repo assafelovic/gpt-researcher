@@ -21,6 +21,7 @@ Install them in the same Python environment as GPT Researcher.
 | Retriever | Package | Maintainer and support |
 | --- | --- | --- |
 | Autom | [`gpt-researcher-autom`](https://pypi.org/project/gpt-researcher-autom/) | [automdev/gpt-researcher-autom](https://github.com/automdev/gpt-researcher-autom) · [Issues](https://github.com/automdev/gpt-researcher-autom/issues) |
+| Automatio | [`gpt-researcher-automatio`](https://pypi.org/project/gpt-researcher-automatio/) | [automatio-co/gpt-researcher-automatio](https://github.com/automatio-co/gpt-researcher-automatio) · [Issues](https://github.com/automatio-co/gpt-researcher-automatio/issues) |
 | cloro | [`gpt-researcher-cloro`](https://pypi.org/project/gpt-researcher-cloro/) | [cloro-dev/gpt-researcher-cloro](https://github.com/cloro-dev/gpt-researcher-cloro) · [Issues](https://github.com/cloro-dev/gpt-researcher-cloro/issues) |
 | DeepSeek | [`gpt-researcher-deepseek`](https://github.com/SSStray/gpt-researcher-deepseek/tree/v0.1.0) | [SSStray/gpt-researcher-deepseek](https://github.com/SSStray/gpt-researcher-deepseek) · [Issues](https://github.com/SSStray/gpt-researcher-deepseek/issues) |
 | Helve | [`gpt-researcher-helve`](https://pypi.org/project/gpt-researcher-helve/) | [helve-dev/gpt-researcher-helve](https://github.com/helve-dev/gpt-researcher-helve) · [Issues](https://github.com/helve-dev/gpt-researcher-helve/issues) |
@@ -57,6 +58,26 @@ research run.
 
 See the [plugin documentation](https://github.com/automdev/gpt-researcher-autom#readme)
 for details. API access and integration support are provided by Autom.
+
+### Automatio
+
+[Automatio](https://automatio.ai) is an AI agent whose API offers web search and
+page reading, so one key covers both the retriever and the scraper.
+
+```bash
+pip install gpt-researcher-automatio
+export AUTOMATIO_API_KEY="your-automatio-api-key"
+export RETRIEVER=automatio
+export SCRAPER=automatio   # optional
+```
+
+Create an API key at [automatio.ai](https://automatio.ai/integrations?tab=api-keys).
+Each search and each page read uses credits on your Automatio account. The retriever
+returns links with their title and snippet (`requires_scraping=True`), and domains in
+`query_domains` are added to the query as `site:` filters. On a missing key or a failed
+request it logs a warning and returns no results. See the
+[plugin README](https://github.com/automatio-co/gpt-researcher-automatio#readme).
+Support is provided by Automatio.
 
 ### cloro
 
