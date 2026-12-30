@@ -20,6 +20,7 @@ Install them in the same Python environment as GPT Researcher.
 
 | Retriever | Package | Maintainer and support |
 | --- | --- | --- |
+| AnySearch | [`gpt-researcher-anysearch`](https://pypi.org/project/gpt-researcher-anysearch/) | [anysearch-team/anysearch-gptr](https://github.com/anysearch-team/anysearch-gptr) · [Issues](https://github.com/anysearch-team/anysearch-gptr/issues) |
 | Autom | [`gpt-researcher-autom`](https://pypi.org/project/gpt-researcher-autom/) | [automdev/gpt-researcher-autom](https://github.com/automdev/gpt-researcher-autom) · [Issues](https://github.com/automdev/gpt-researcher-autom/issues) |
 | cloro | [`gpt-researcher-cloro`](https://pypi.org/project/gpt-researcher-cloro/) | [cloro-dev/gpt-researcher-cloro](https://github.com/cloro-dev/gpt-researcher-cloro) · [Issues](https://github.com/cloro-dev/gpt-researcher-cloro/issues) |
 | DeepSeek | [`gpt-researcher-deepseek`](https://github.com/SSStray/gpt-researcher-deepseek/tree/v0.1.0) | [SSStray/gpt-researcher-deepseek](https://github.com/SSStray/gpt-researcher-deepseek) · [Issues](https://github.com/SSStray/gpt-researcher-deepseek/issues) |
@@ -31,6 +32,48 @@ Install them in the same Python environment as GPT Researcher.
 | SpecStream | [`gpt-researcher-specstream`](https://pypi.org/project/gpt-researcher-specstream/) | [specstream-tools](https://github.com/specstream/specstream-tools) · [Issues](https://github.com/specstream/specstream-tools/issues) |
 | TinyFish | [`gpt-researcher-tinyfish`](https://github.com/KeithZhai/gpt-researcher-tinyfish/tree/v0.1.0) | [KeithZhai/gpt-researcher-tinyfish](https://github.com/KeithZhai/gpt-researcher-tinyfish) · [Issues](https://github.com/KeithZhai/gpt-researcher-tinyfish/issues) |
 | WebRouter | [`gpt-researcher-webrouter`](https://pypi.org/project/gpt-researcher-webrouter/) | [yogev-nimble/gpt-researcher-webrouter](https://github.com/yogev-nimble/gpt-researcher-webrouter) · [Issues](https://github.com/yogev-nimble/gpt-researcher-webrouter/issues) |
+
+### AnySearch
+
+[AnySearch](https://www.anysearch.com) is a web search, vertical-domain search (finance, academic,
+cybersecurity, legal, code, and more), and URL content extraction API for AI agents.
+
+```bash
+pip install gpt-researcher-anysearch
+export RETRIEVER=anysearch
+export ANYSEARCH_API_KEY="as_sk_your_key"   # optional for quick trials
+```
+
+Create an API key at [anysearch.com/console/api-keys](https://www.anysearch.com/console/api-keys)
+to raise rate limits and quotas (Free, Pro, and Enterprise tiers). Optional settings:
+
+- `ANYSEARCH_TAG`: vertical-domain tag, such as `finance.quote` or `code.doc`.
+- `ANYSEARCH_PARAMS`: parameters for `ANYSEARCH_TAG` as a JSON object (`{"type":"stock"}`) or
+  flat `key=value,key=value` pairs.
+- `ANYSEARCH_ZONE`: region hint, `cn` or `intl`.
+- `ANYSEARCH_LANGUAGE`: language hint, such as `en` or `zh-CN`.
+- `ANYSEARCH_FORMAT`: optional result format, `json` or `markdown` (omitted by default).
+- `ANYSEARCH_TIMEOUT`: request timeout in seconds (default `30`).
+- `ANYSEARCH_MAX_RETRIES`: bounded retries on `HTTP 429` (`0..5`, default `3`).
+- `ANYSEARCH_API_BASE_URL`: custom API base URL (default `https://api.anysearch.com`).
+
+The package registers two entry points under `anysearch`:
+
+- `gpt_researcher.retrievers`: searches through `POST /v1/search` (`gpt-researcher >= 0.16.1`).
+  Web results return titles, URLs, and summaries (`requires_scraping=True`) so GPT Researcher
+  scrapes the pages it selects. URL-less vertical-domain cards carry inline structured text under
+  `raw_content` so they are ingested directly without scraping.
+- `gpt_researcher.scrapers`: extracts page text through `POST /v1/extract`. Set
+  `SCRAPER=anysearch` on GPT Researcher versions that support scraper plugins (`main` / releases
+  after `0.17.0`).
+
+Combine with a built-in retriever, e.g. `RETRIEVER=anysearch,duckduckgo`. Domains in
+`query_domains` are ignored with a warning because `/v1/search` has no site-restriction parameter.
+On failed requests or soft failures, the plugin logs a warning and returns `[]` so a single
+failing provider does not abort a research run.
+
+See the [plugin README](https://github.com/anysearch-team/anysearch-gptr#readme) for details.
+API access and integration support are provided by the AnySearch team.
 
 ### Autom
 
