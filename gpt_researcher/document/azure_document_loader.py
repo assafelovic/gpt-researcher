@@ -8,9 +8,17 @@ class AzureDocumentLoader:
         self.client = BlobServiceClient.from_connection_string(connection_string)
         self.container = self.client.get_container_client(container_name)
 
-    async def load(self):
-        """Download all blobs to temp files and return their paths."""
-        temp_dir = Path(tempfile.mkdtemp()).resolve()
+    async def load(self, temp_dir=None):
+        """Download all blobs to temp files and return their paths.
+
+        When ``temp_dir`` is given, the files are written into that directory
+        and deleting it once the files have been read is up to the caller.
+        Otherwise a new temporary directory is created, and it is up to the
+        caller to delete it once the returned files are no longer needed.
+        """
+        if temp_dir is None:
+            temp_dir = tempfile.mkdtemp()
+        temp_dir = Path(temp_dir).resolve()
         blobs = self.container.list_blobs()
         file_paths = []
         for blob in blobs:
