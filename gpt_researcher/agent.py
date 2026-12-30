@@ -456,11 +456,6 @@ class GPTResearcher:
         if self.is_budget_exceeded():
             return self.context
 
-        # Handle deep research separately
-        if self.report_type == ReportType.DeepResearch.value and self.deep_researcher:
-            self._current_step = "deep_research"
-            return await self._handle_deep_research(on_progress)
-
         if not (self.agent and self.role):
             self._current_step = "agent_selection"
             await self._log_event("action", action="choose_agent")
@@ -481,6 +476,11 @@ class GPTResearcher:
                 "agent": self.agent,
                 "role": self.role
             })
+
+        # Handle deep research separately, after the role its report is written with is set
+        if self.report_type == ReportType.DeepResearch.value and self.deep_researcher:
+            self._current_step = "deep_research"
+            return await self._handle_deep_research(on_progress)
 
         await self._log_event("research", step="conducting_research", details={
             "agent": self.agent,
