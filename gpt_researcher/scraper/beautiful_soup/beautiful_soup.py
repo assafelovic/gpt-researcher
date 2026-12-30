@@ -3,7 +3,7 @@ import time
 
 from bs4 import BeautifulSoup
 
-from ..utils import get_relevant_images, extract_title, get_text_from_soup, clean_soup
+from ..utils import clean_soup, decode_html, extract_title, get_relevant_images, get_text_from_soup
 
 logger = logging.getLogger(__name__)
 
@@ -75,12 +75,10 @@ class BeautifulSoupScraper:
             # response.encoding defaults to ISO-8859-1 when the Content-Type
             # header omits a charset, which garbles many UTF-8 pages. Only
             # trust it when the server actually declared a charset; otherwise
-            # let BeautifulSoup detect the encoding from the document itself.
+            # detect the encoding from the document itself.
             content_type = response.headers.get("Content-Type", "")
             declared_encoding = response.encoding if "charset" in content_type.lower() else None
-            soup = BeautifulSoup(
-                raw_content, "lxml", from_encoding=declared_encoding
-            )
+            soup = BeautifulSoup(decode_html(raw_content, declared_encoding), "lxml")
 
             soup = clean_soup(soup)
 

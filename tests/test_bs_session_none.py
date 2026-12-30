@@ -29,6 +29,7 @@ def _load():
     utils.extract_title = lambda soup: ""
     utils.get_text_from_soup = lambda soup: "text"
     utils.clean_soup = lambda soup: soup
+    utils.decode_html = lambda content, http_encoding=None: content.decode()
     sys.modules["gpt_researcher.scraper.utils"] = utils
 
     bs4 = types.ModuleType("bs4")
