@@ -37,6 +37,7 @@ utils_mod.get_relevant_images = lambda *a, **k: []
 utils_mod.extract_title = lambda soup: "T"
 utils_mod.get_text_from_soup = lambda soup: "body" * 40
 utils_mod.clean_soup = lambda soup: soup
+utils_mod.decode_html = lambda content, http_encoding=None: content.decode()
 sys.modules["gpt_researcher.scraper.utils"] = utils_mod
 
 _PATH = root / "gpt_researcher" / "scraper" / "beautiful_soup" / "beautiful_soup.py"

@@ -10,7 +10,27 @@ import re
 from urllib.parse import parse_qs, urljoin, urlparse
 
 import bs4
+import webencodings
 from bs4 import BeautifulSoup
+from bs4.dammit import EncodingDetector
+
+
+def decode_html(content: bytes, http_encoding: str | None = None) -> str:
+    """Decode a page as browsers do: by its BOM, its HTTP charset, then its <meta>.
+
+    lxml returns an empty page when one byte is invalid in the page's encoding.
+    Pages labelled gb2312, shift_jis or euc-kr often use characters those lack, so
+    browsers read them as gbk, windows-31j and windows-949, and replace bad bytes.
+    """
+    detector = EncodingDetector(content, is_html=True, user_encodings=[http_encoding] if http_encoding else None)
+    for label in detector.encodings:  # the last candidate, utf-8, always works
+        encoding = webencodings.lookup(label)
+        if encoding and encoding.name.startswith("utf-16") and label == detector.declared_encoding:
+            continue  # a <meta> that can be read as ASCII is not in a UTF-16 page
+        try:
+            return detector.markup.decode(encoding.codec_info.name if encoding else label, "replace")
+        except LookupError:  # an unknown label: try the next candidate
+            continue
 
 
 def get_relevant_images(soup: BeautifulSoup, url: str) -> list:
