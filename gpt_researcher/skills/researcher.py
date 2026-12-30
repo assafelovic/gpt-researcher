@@ -11,7 +11,11 @@ import os
 import random
 
 from ..actions.agent_creator import choose_agent
-from ..actions.query_processing import get_search_results, plan_research_outline
+from ..actions.query_processing import (
+    get_search_results,
+    instantiate_retriever,
+    plan_research_outline,
+)
 from ..actions.utils import stream_output
 from ..document import DocumentLoader, LangChainDocumentLoader, OnlineDocumentLoader
 from ..observability import emit_research_event
@@ -980,7 +984,12 @@ class ResearchConductor:
 
             try:
                 # Instantiate the retriever with the sub-query
-                retriever = retriever_class(query, query_domains=query_domains)
+                retriever = instantiate_retriever(
+                    retriever_class,
+                    query,
+                    query_domains=query_domains,
+                    researcher=self.researcher,
+                )
 
                 # Perform the search using the current retriever
                 if initial_results is None:
