@@ -128,10 +128,19 @@ const SECTION = /^## (?!#)(.+)\n/gm;
 const questionIn = (text: string) =>
   (text.match(/query:\s*([\s\S]+?)(?:\.{3})?$/)?.[1] ?? text.match(/'([\s\S]+)'/)?.[1] ?? text).trim();
 
+/** Sites on older encodings escape bytes that are not UTF-8, and those cannot be decoded. */
+const readablePath = (path: string) => {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+};
+
 function describeUrl(url: string) {
   try {
     const u = new URL(url);
-    return { domain: u.hostname.replace(/^www\./, ''), path: decodeURIComponent(u.pathname + u.search).replace(/\/$/, '') };
+    return { domain: u.hostname.replace(/^www\./, ''), path: readablePath(u.pathname + u.search).replace(/\/$/, '') };
   } catch {
     return { domain: url, path: '' };
   }
