@@ -194,3 +194,23 @@ def test_load_without_metadata_attribute_uses_empty_url():
 def test_load_falls_back_to_file_path():
     docs = _load([Document(page_content="body", metadata={"file_path": "/tmp/r/doc.pdf"})])
     assert docs[0]["url"] == "/tmp/r/doc.pdf"
+
+
+@pytest.mark.parametrize(
+    ("extension", "loader_name"),
+    [("html", "HTMLLoader"), ("htm", "HTMLLoader"), ("epub", "UnstructuredEPubLoader")],
+)
+def test_online_loader_reads_types_local_documents_support(
+    tmp_path, monkeypatch, extension, loader_name
+):
+    page = Document(page_content="body")
+    fake = MagicMock()
+    fake.return_value.load.return_value = [page]
+    monkeypatch.setattr(online_document, loader_name, fake)
+    path = tmp_path / f"page.{extension}"
+    path.write_text("<p>body</p>")
+
+    pages = asyncio.run(OnlineDocumentLoader([])._load_document(str(path), extension))
+
+    assert pages == [page]
+    assert not path.exists()

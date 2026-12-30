@@ -40,7 +40,7 @@ def modules():
             "gpt_researcher.document.document": {"detect_utf8": lambda *a: "utf-8"},
             "langchain_community": {},
             "langchain_community.document_loaders": {
-                n: object for n in ("TextLoader", "UnstructuredCSVLoader",
+                n: object for n in ("TextLoader", "UnstructuredCSVLoader", "UnstructuredEPubLoader",
                     "UnstructuredExcelLoader", "UnstructuredMarkdownLoader",
                     "UnstructuredPowerPointLoader", "UnstructuredWordDocumentLoader")},
         }.items():
