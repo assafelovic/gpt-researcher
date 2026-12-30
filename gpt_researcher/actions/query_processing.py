@@ -1,6 +1,9 @@
-import json_repair
+import inspect
 import logging
+from collections.abc import Mapping
 from typing import Any, Dict, List
+
+import json_repair
 
 from gpt_researcher.llm_provider.generic.base import ReasoningEfforts
 
@@ -42,6 +45,39 @@ def _normalize_sub_queries(parsed: Any, fallback_query: str) -> List[str]:
 
 logger = logging.getLogger(__name__)
 
+
+def _retriever_accepts_headers(retriever: Any) -> bool:
+    """Return True when ``retriever`` explicitly accepts a keyword ``headers`` arg."""
+    try:
+        param = inspect.signature(retriever).parameters.get("headers")
+    except (TypeError, ValueError):
+        return False
+    return param is not None and param.kind in (
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        inspect.Parameter.KEYWORD_ONLY,
+    )
+
+
+def instantiate_retriever(
+    retriever: Any,
+    query: str,
+    query_domains: list[str] | None = None,
+    researcher: Any = None,
+) -> Any:
+    """Construct ``retriever``, forwarding ``researcher.headers`` when accepted."""
+    kwargs: dict[str, Any] = {"query_domains": query_domains}
+    headers = getattr(researcher, "headers", None)
+    if (
+        isinstance(headers, Mapping)
+        and headers
+        and _retriever_accepts_headers(retriever)
+    ):
+        kwargs["headers"] = dict(headers)
+    if "mcpretriever" in getattr(retriever, "__name__", "").lower():
+        kwargs["researcher"] = researcher
+    return retriever(query, **kwargs)
+
+
 async def get_search_results(
     query: str,
     retriever: Any,
@@ -56,21 +92,18 @@ async def get_search_results(
         query: The search query
         retriever: The retriever instance
         query_domains: Optional list of domains to search
-        researcher: The researcher instance (needed for MCP retrievers)
+        researcher: The researcher instance (needed for MCP retrievers and headers)
         max_results: Optional cap on the number of results
 
     Returns:
         A list of search results
     """
-    # Check if this is an MCP retriever and pass the researcher instance
-    if "mcpretriever" in retriever.__name__.lower():
-        search_retriever = retriever(
-            query, 
-            query_domains=query_domains,
-            researcher=researcher  # Pass researcher instance for MCP retrievers
-        )
-    else:
-        search_retriever = retriever(query, query_domains=query_domains)
+    search_retriever = instantiate_retriever(
+        retriever,
+        query,
+        query_domains=query_domains,
+        researcher=researcher,
+    )
 
     # Retriever searches are blocking HTTP calls; this keeps the event loop
     # free and serves repeat searches from the opt-in research cache.
