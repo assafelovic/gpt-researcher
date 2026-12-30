@@ -96,8 +96,14 @@ class SearchApiSearch:
                 results_processed = 0
                 for result in results:
                     href = result.get("link") or ""
-                    # skip youtube results
-                    if "youtube.com" in href:
+                    # Match the hostname rather than text in the path or query.
+                    # urlparse also normalizes the hostname's case; a trailing
+                    # DNS root dot denotes the same host.
+                    try:
+                        hostname = (urllib.parse.urlparse(href).hostname or "").removesuffix(".")
+                    except ValueError:
+                        continue
+                    if hostname == "youtube.com" or hostname.endswith(".youtube.com"):
                         continue
                     if results_processed >= max_results:
                         break
