@@ -61,11 +61,12 @@ def test_extract_cited_urls_preserves_first_appearance_across_link_formats():
     ]
 
 
-def test_generated_references_do_not_count_as_body_citations():
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_generated_references_do_not_count_as_body_citations(newline):
     invented = f"{_SITE_B}/invented"
     body = f"A claim [with a made-up source]({invented})."
     visited = {f"{_SITE_A}/a", f"{_SITE_A}/b", f"{_SITE_A}/c"}
-    report = add_references(body, visited)
+    report = add_references(body, visited).replace("\n", newline)
 
     audit = verify_report_citations(body, visited)
     assert audit.cited_urls == audit.unverified_urls == [invented]
@@ -76,18 +77,19 @@ def test_generated_references_do_not_count_as_body_citations():
     assert extract_cited_urls(report) == [invented]
 
 
-def test_generated_references_preserve_real_body_citations_and_are_not_annotated():
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+def test_generated_references_preserve_real_body_citations_and_are_not_annotated(newline):
     cited = f"{_SITE_A}/wiki/Topic_(overview)"
     unused = f"{_SITE_B}/unused"
     body = f"See [Topic]({cited})."
-    report = add_references(body, {cited, unused})
+    report = add_references(body, {cited, unused}).replace("\n", newline)
 
     audit = verify_report_citations(report, {cited, unused})
     assert audit.verified_urls == [cited]
     assert audit.uncited_sources == [unused]
     assert annotate_unverified_citations(report, set()) == add_references(
         f"See [Topic]({cited}) [unverified].", {cited, unused}
-    )
+    ).replace("\n", newline)
 
 
 def test_references_heading_alone_does_not_hide_authored_links():
