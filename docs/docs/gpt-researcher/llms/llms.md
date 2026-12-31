@@ -64,6 +64,19 @@ SMART_LLM=openai:minimax/minimax-m3.1-flash
 STRATEGIC_LLM=openai:minimax/minimax-m3.1-flash
 ```
 
+[Protoface](https://protoface.com) also provides an OpenAI-compatible endpoint. To use DeepSeek V4.1 Flash, set your Protoface API key and model IDs in `.env`:
+
+```env
+OPENAI_BASE_URL=https://llm.protoface.com/v1
+OPENAI_API_KEY=<your Protoface API key>
+
+FAST_LLM=openai:deepseek/deepseek-v4.1-flash-1214
+SMART_LLM=openai:deepseek/deepseek-v4.1-flash-1214
+STRATEGIC_LLM=openai:deepseek/deepseek-v4.1-flash-1214
+```
+
+You can also use `moonshotai/kimi-k3.1-pro`, `z-ai/glm-5.3`, or `z-ai/glm-5.3-flash` with the same `openai:` prefix. See the [Protoface LLM API guide](https://docs.protoface.com/guides/llm-inference) for the current catalog. Configure embeddings separately using a supported embedding provider.
+
 For custom embedding, set "custom:&#123;your-embedding&#125;"
 ```env
 # set the custom OpenAI API url
