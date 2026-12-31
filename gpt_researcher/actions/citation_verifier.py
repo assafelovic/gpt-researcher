@@ -149,9 +149,11 @@ def _is_generated_reference(line: str) -> bool:
 
 def _split_generated_references(report: str) -> tuple[str, str]:
     """Separate the trailing self-link list emitted by add_references()."""
-    body, heading, entries = report.rpartition("\n\n\n## References\n\n")
-    if heading and all(_is_generated_reference(line) for line in entries.splitlines()):
-        return body, heading + entries
+    # A report saved on Windows may have CRLFs. Keep them intact when annotating.
+    for newline in ("\n", "\r\n"):
+        body, heading, entries = report.rpartition(newline * 3 + "## References" + newline * 2)
+        if heading and all(_is_generated_reference(line) for line in entries.splitlines()):
+            return body, heading + entries
     return report, ""
 
 
