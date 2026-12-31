@@ -113,3 +113,23 @@ def test_custom_unusable_urls_do_not_count_toward_max_results():
             {"url": "https://extra.example"},
         ]
         assert _make().search(max_results=1) == [valid]
+
+
+def test_custom_uses_nonblank_text_without_stripping_the_content():
+    with patch.object(_mod.requests, "get") as get:
+        get.return_value.json.return_value = [
+            {"url": "https://a.example", "raw_content": "  first\n", "body": "ignore"},
+            {"url": "https://b.example", "raw_content": 42, "body": "  second\n"},
+            {"url": "https://c.example", "raw_content": " \t", "body": "third"},
+            {"url": "https://d.example", "raw_content": {"text": "bad"}, "body": ["bad"]},
+            {"url": "https://e.example", "body": " \n"},
+        ]
+        out = _make().search()
+
+    assert out == [
+        {"url": "https://a.example", "raw_content": "  first\n"},
+        {"url": "https://b.example", "raw_content": "  second\n"},
+        {"url": "https://c.example", "raw_content": "third"},
+        {"url": "https://d.example", "raw_content": ""},
+        {"url": "https://e.example", "raw_content": ""},
+    ]
