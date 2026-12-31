@@ -109,3 +109,13 @@ def test_headings_in_script_and_style_are_ignored():
     )
 
     assert mod.extract_headers(report) == [{"level": 2, "text": "Visible"}]
+
+
+def test_html_end_tags_keep_headings_separate():
+    mod = _load_markdown_processing()
+    for end_tag in ("</H2>", "</h2 >"):
+        report = f"<h2>Costs{end_tag}\n\n<h2>Revenue</h2>"
+        assert mod.extract_headers(report) == [
+            {"level": 2, "text": "Costs"},
+            {"level": 2, "text": "Revenue"},
+        ]

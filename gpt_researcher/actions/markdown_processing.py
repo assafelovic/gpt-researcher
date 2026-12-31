@@ -26,7 +26,9 @@ def extract_headers(markdown_text: str) -> List[Dict]:
     )
 
     stack = []
-    for match in re.finditer(r"<h([1-6])\b[^>]*>(.*?)</h\1>", parsed_md, re.DOTALL):
+    for match in re.finditer(
+        r"<h([1-6])(?=[\s>])[^>]*>(.*?)</h\1\s*>", parsed_md, re.DOTALL | re.IGNORECASE
+    ):
         level = int(match.group(1))
         raw_header = match.group(2)
         header_text = unescape(re.sub(r"<.*?>", "", raw_header, flags=re.DOTALL)).strip()
