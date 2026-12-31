@@ -7,6 +7,10 @@ def _clean_url(value: Any) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
+def _usable_content(value: Any) -> str:
+    return value if isinstance(value, str) and value.strip() else ""
+
+
 class CustomRetriever:
     """
     Custom API Retriever
@@ -92,7 +96,8 @@ class CustomRetriever:
             cleaned.append(
                 {
                     "url": url,
-                    "raw_content": item.get("raw_content") or item.get("body") or "",
+                    "raw_content": _usable_content(item.get("raw_content"))
+                    or _usable_content(item.get("body")),
                 }
             )
         return cleaned
