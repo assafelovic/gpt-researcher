@@ -17,28 +17,35 @@ def extract_headers(markdown_text: str) -> List[Dict]:
         return []
     headers = []
     parsed_md = markdown.markdown(markdown_text, extensions=["fenced_code"])
-    lines = parsed_md.split("\n")
+    # Ignore heading markup in HTML comments and script or style content.
+    parsed_md = re.sub(
+        r"<!--.*?-->|<(script|style)(?=[\s>])[^>]*>.*?</\1\s*>",
+        "",
+        parsed_md,
+        flags=re.DOTALL | re.IGNORECASE,
+    )
 
     stack = []
-    for line in lines:
-        if line.startswith("<h") and len(line) > 2 and line[2].isdigit():
-            level = int(line[2])
-            raw_header = line[line.index(">") + 1 : line.rindex("<")]
-            header_text = unescape(re.sub(r"<.*?>", "", raw_header)).strip()
+    for match in re.finditer(
+        r"<h([1-6])(?=[\s>])[^>]*>(.*?)</h\1\s*>", parsed_md, re.DOTALL | re.IGNORECASE
+    ):
+        level = int(match.group(1))
+        raw_header = match.group(2)
+        header_text = unescape(re.sub(r"<.*?>", "", raw_header, flags=re.DOTALL)).strip()
 
-            while stack and stack[-1]["level"] >= level:
-                stack.pop()
+        while stack and stack[-1]["level"] >= level:
+            stack.pop()
 
-            header = {
-                "level": level,
-                "text": header_text,
-            }
-            if stack:
-                stack[-1].setdefault("children", []).append(header)
-            else:
-                headers.append(header)
+        header = {
+            "level": level,
+            "text": header_text,
+        }
+        if stack:
+            stack[-1].setdefault("children", []).append(header)
+        else:
+            headers.append(header)
 
-            stack.append(header)
+        stack.append(header)
 
     return headers
 
