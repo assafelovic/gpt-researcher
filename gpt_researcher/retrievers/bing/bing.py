@@ -5,6 +5,7 @@ import os
 import requests
 import json
 import logging
+from urllib.parse import urlparse
 
 
 class BingSearch:
@@ -116,10 +117,17 @@ class BingSearch:
             if not isinstance(result, dict):
                 continue
             url = result.get("url") or ""
-            if not url:
+            if not isinstance(url, str) or not url:
                 continue
-            # skip youtube results
-            if "youtube.com" in url.lower():
+            try:
+                # A trailing DNS root dot (www.youtube.com.) is the same host.
+                hostname = (urlparse(url).hostname or "").removesuffix(".")
+            except ValueError:
+                # Malformed URL (e.g. unmatched IPv6 bracket): skip this
+                # record instead of losing every valid result collected.
+                continue
+            # skip youtube results (match the host, not a URL substring)
+            if hostname == "youtube.com" or hostname.endswith(".youtube.com"):
                 continue
             search_response.append(
                 {
