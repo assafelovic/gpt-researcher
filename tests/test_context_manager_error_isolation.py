@@ -146,3 +146,124 @@ def test_written_content_uses_requested_limit_during_ranking(monkeypatch, limit)
     )
     assert fallbacks == []
     assert len(set(results)) == limit
+
+
+def test_written_content_honors_researcher_similarity_threshold_without_fallback(
+    monkeypatch,
+):
+    fallbacks = _count_fallbacks(monkeypatch)
+    seen_thresholds = []
+    real_init = WrittenContentCompressor.__init__
+
+    def spy_init(self, documents, embeddings, similarity_threshold, *, section_cache=None, **kwargs):
+        seen_thresholds.append((similarity_threshold, kwargs))
+        real_init(
+            self,
+            documents,
+            embeddings,
+            similarity_threshold,
+            section_cache=section_cache,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(WrittenContentCompressor, "__init__", spy_init)
+
+    researcher = _FakeResearcher()
+    researcher.kwargs = {"similarity_threshold": 0.25}
+    manager = ContextManager(researcher)
+
+    results = asyncio.run(
+        manager.get_similar_written_contents_by_draft_section_titles(
+            "Solid-state batteries",
+            ["solid state batteries cost per kwh in 2026"],
+            SECTIONS,
+        )
+    )
+
+    assert fallbacks == []
+    assert results and any("Battery costs" in r for r in results)
+    assert seen_thresholds == [(0.25, {}), (0.25, {})]
+
+
+def test_written_content_forwards_extra_researcher_kwargs_without_fallback(monkeypatch):
+    fallbacks = _count_fallbacks(monkeypatch)
+    seen_kwargs = []
+    real_init = WrittenContentCompressor.__init__
+
+    def spy_init(self, documents, embeddings, similarity_threshold, *, section_cache=None, **kwargs):
+        seen_kwargs.append(kwargs)
+        real_init(
+            self,
+            documents,
+            embeddings,
+            similarity_threshold,
+            section_cache=section_cache,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(WrittenContentCompressor, "__init__", spy_init)
+
+    researcher = _FakeResearcher()
+    researcher.kwargs = {"config": {"tags": ["unit-test"]}}
+    manager = ContextManager(researcher)
+
+    results = asyncio.run(
+        manager.get_similar_written_contents_by_draft_section_titles(
+            "Solid-state batteries",
+            ["solid state batteries cost per kwh in 2026"],
+            SECTIONS,
+        )
+    )
+
+    assert fallbacks == []
+    assert results and any("Battery costs" in r for r in results)
+    assert seen_kwargs == [
+        {"config": {"tags": ["unit-test"]}},
+        {"config": {"tags": ["unit-test"]}},
+    ]
+
+
+def test_written_content_does_not_leak_reserved_kwargs_or_override_max_results(
+    monkeypatch,
+):
+    fallbacks = _count_fallbacks(monkeypatch)
+    seen_kwargs = []
+    real_init = WrittenContentCompressor.__init__
+
+    def spy_init(self, documents, embeddings, similarity_threshold, *, section_cache=None, **kwargs):
+        seen_kwargs.append(kwargs)
+        real_init(
+            self,
+            documents,
+            embeddings,
+            similarity_threshold,
+            section_cache=section_cache,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(WrittenContentCompressor, "__init__", spy_init)
+
+    researcher = _FakeResearcher()
+    researcher.kwargs = {
+        "max_results": 1,
+        "documents": [],
+        "embeddings": None,
+        "section_cache": None,
+        "config": {"tags": ["keep-me"]},
+    }
+    manager = ContextManager(researcher)
+    sections = [
+        {"section_title": f"Section {i}", "written_content": "battery cost"}
+        for i in range(15)
+    ]
+
+    results = asyncio.run(
+        manager.get_similar_written_contents_by_draft_section_titles(
+            "battery cost", [], sections, max_results=12
+        )
+    )
+
+    assert fallbacks == []
+    assert len(set(results)) == 12
+    assert seen_kwargs == [{"config": {"tags": ["keep-me"]}}]
+
