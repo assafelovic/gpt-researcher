@@ -2,6 +2,8 @@
 
 import asyncio
 
+import pytest
+
 from gpt_researcher.context.lexical import LexicalContextCompressor, bm25_scores, tokenize
 
 
@@ -22,6 +24,33 @@ def test_tokenize_drops_stopwords_and_matches_plurals():
 
 def test_tokenize_keeps_non_english_words():
     assert "батареи" in tokenize("Стоимость батареи")
+
+
+def test_tokenize_keeps_vowel_signs_and_accents_in_the_word():
+    assert tokenize("हिन्दी भाषा की शिक्षा") == ["हिन्दी", "भाषा", "की", "शिक्षा"]
+    assert tokenize("cafe\u0301 noir") == ["cafe\u0301", "noir"]
+
+
+def test_tokenize_splits_thai_into_overlapping_bigrams():
+    assert tokenize("ราคา 2026 EV") == ["รา", "าค", "คา", "2026", "ev"]
+
+
+@pytest.mark.parametrize("query, relevant, unrelated", [
+    ("शिक्षा नीति", "नई शिक्षा नीति में मातृभाषा पर ज़ोर है।", "आज दिल्ली का मौसम साफ है।"),
+    ("ব্যাটারির দাম", "২০৩০ সালের মধ্যে ব্যাটারির দাম কমবে।", "আজ ঢাকার আবহাওয়া ভালো।"),
+    ("విద్యా విధానం", "కొత్త విద్యా విధానం వచ్చింది.", "ఈరోజు వాతావరణం బాగుంది."),
+    ("ราคาแบตเตอรี่", "คาดว่าราคาแบตเตอรี่จะลดลงภายในปี 2030", "วันนี้ฝนตกหนักที่เชียงใหม่"),
+])
+def test_bm25_prefers_the_matching_passage_in_scripts_with_vowel_signs(query, relevant, unrelated):
+    scores = bm25_scores(query, [unrelated, relevant])
+    assert scores[1] > scores[0]
+
+
+def test_relevant_hindi_chunk_is_selected_instead_of_the_opening_chunks():
+    filler = ("समिति की बैठक मंगलवार को हुई और अगले वर्ष की योजना पर चर्चा हुई। " * 12 + "\n\n") * 10
+    answer = "नई शिक्षा नीति में पाँचवीं कक्षा तक मातृभाषा में पढ़ाई पर ज़ोर है। " * 8
+    selected = LexicalContextCompressor([_page("page", filler + answer)]).select("शिक्षा नीति", max_results=3)
+    assert "मातृभाषा" in selected[0].page_content
 
 
 def test_bm25_prefers_the_passage_that_matches():

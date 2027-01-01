@@ -8,6 +8,7 @@ milliseconds.
 
 import math
 import re
+import unicodedata
 from collections import Counter
 
 from langchain_core.documents import Document
@@ -23,10 +24,18 @@ _CJK = (
     "\u1100-\u11ff\u3005-\u3007\u3040-\u30ff\u3130-\u318f\u31f0-\u31ff\u3400-\u4dbf"
     "\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff\uff66-\uff9f\U00020000-\U000323af"
 )
-_CJK_RUN = re.compile(f"[{_CJK}]+")
-# A word is a run of CJK characters or a run of other word characters; for
-# text with no CJK characters this is exactly ``\w+``.
-_TOKEN = re.compile(f"[{_CJK}]+|[^\\W{_CJK}]+", re.UNICODE)
+# Thai, Lao, Burmese and Khmer letters and marks. They are written without spaces too.
+_SOUTHEAST_ASIAN = (
+    "\u0e01-\u0e3a\u0e40-\u0e4e\u0e81-\u0ece\u1000-\u103f\u1050-\u108f\u1780-\u17d3\u17dc\u17dd"
+)
+_UNSPACED = _CJK + _SOUTHEAST_ASIAN
+_UNSPACED_RUN = re.compile(f"[{_UNSPACED}]+")
+# Vowel signs and accents that follow their letter, as in Hindi "हिन्दी".
+# ``\w`` doesn't match them, so on its own it cuts a word at every one.
+_MARKS = "".join(c for c in map(chr, range(0x300, 0xAC00)) if unicodedata.category(c) in ("Mn", "Mc"))
+# A word is a run of an unspaced script or a run of other word characters with
+# their marks; for text with neither this is exactly ``\w+``.
+_TOKEN = re.compile(f"[{_UNSPACED}]+|[^\\W{_UNSPACED}](?:[^\\W{_UNSPACED}]|[{_MARKS}])*", re.UNICODE)
 _STOPWORDS = frozenset("""
 a about above after again against all am an and any are as at be because been before being below
 between both but by can could did do does doing down during each few for from further had has have
@@ -52,14 +61,14 @@ def _stem(token: str) -> str:
 
 
 def _bigrams(run: str) -> list[str]:
-    """Overlapping character bigrams of a CJK run; a single character stays a unigram."""
+    """Overlapping character bigrams of an unspaced run; a single character stays a unigram."""
     return [run] if len(run) == 1 else [run[i:i + 2] for i in range(len(run) - 1)]
 
 
 def tokenize(text: str) -> list[str]:
     tokens = []
     for t in _TOKEN.findall(text.lower()):
-        if _CJK_RUN.match(t):
+        if _UNSPACED_RUN.match(t):
             tokens += _bigrams(t)
         elif len(t) > 1 and t not in _STOPWORDS:
             tokens.append(_stem(t))
