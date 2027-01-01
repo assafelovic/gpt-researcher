@@ -113,6 +113,11 @@ class ReportGenerator:
         report_params["websocket"] = self.researcher.websocket
         if not report_params["agent_role_prompt"]:
             report_params["agent_role_prompt"] = self.researcher.cfg.agent_role or self.researcher.role
+        # Without this, generate_report() falls back to the base PromptFamily
+        # and ignores the researcher's configured prompt family.
+        prompt_family = getattr(self.researcher, "prompt_family", None)
+        if prompt_family is not None:
+            report_params["prompt_family"] = prompt_family
         report_params["context"] = context
         report_params["custom_prompt"] = custom_prompt
         report_params["available_images"] = available_images  # Pass pre-generated images
