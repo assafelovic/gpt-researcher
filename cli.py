@@ -206,7 +206,10 @@ async def _generate_task_title(
                 {"role": "user", "content": prompt},
             ],
             temperature=0.2,
-            max_tokens=64,
+            # Reasoning models count their thinking against this limit; the
+            # title itself is short, so keep effort low and leave headroom.
+            max_tokens=2000,
+            reasoning_effort="low",
             llm_kwargs=(cfg.llm_kwargs if cfg else None),
             cost_callback=(researcher.add_costs if researcher else None),
         )
