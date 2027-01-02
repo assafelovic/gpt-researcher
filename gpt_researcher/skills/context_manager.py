@@ -17,8 +17,22 @@ from ..observability import emit_research_event
 logger = logging.getLogger(__name__)
 
 DEFAULT_WRITTEN_RESULTS = 10
+_VECTORSTORE_COMPRESSOR_RESERVED_KWARGS = frozenset(
+    {"self", "vector_store", "filter", "prompt_family"}
+)
 _WRITTEN_COMPRESSOR_RESERVED_KWARGS = frozenset(
-    {"documents", "embeddings", "section_cache", "similarity_threshold", "max_results"}
+    {
+        "self",
+        "query",
+        "written_contents",
+        "documents",
+        "embeddings",
+        "section_cache",
+        "similarity_threshold",
+        "max_results",
+        "retriever",
+        "use_async",
+    }
 )
 
 
@@ -110,9 +124,16 @@ class ContextManager:
                 f" Getting relevant content based on query: {query}...",
                 self.researcher.websocket,
                 )
+        vectorstore_kwargs = {
+            key: value
+            for key, value in self.researcher.kwargs.items()
+            if key not in _VECTORSTORE_COMPRESSOR_RESERVED_KWARGS
+        }
         vectorstore_compressor = VectorstoreCompressor(
-            self.researcher.vector_store, filter=filter, prompt_family=self.researcher.prompt_family,
-            **self.researcher.kwargs
+            self.researcher.vector_store,
+            filter=filter,
+            prompt_family=self.researcher.prompt_family,
+            **vectorstore_kwargs,
         )
         return await vectorstore_compressor.async_get_context(query=query, max_results=8)
 
@@ -145,7 +166,12 @@ class ContextManager:
         similarity_threshold = raw_kwargs.get("similarity_threshold", 0.5)
         # Keep the original candidate pool for small limits: duplicates are
         # removed only after the results of all queries have been combined.
-        per_query_max_results = max(DEFAULT_WRITTEN_RESULTS, max_results)
+        default_pool = max(DEFAULT_WRITTEN_RESULTS, max_results)
+        per_query_max_results = (
+            raw_kwargs["max_results"]
+            if raw_kwargs.get("max_results") is not None
+            else default_pool
+        )
         compressor_kwargs = {
             key: value
             for key, value in raw_kwargs.items()

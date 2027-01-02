@@ -15,7 +15,10 @@ import pytest
 from langchain_core.embeddings import Embeddings
 
 from gpt_researcher.context import compression
-from gpt_researcher.context.compression import WrittenContentCompressor
+from gpt_researcher.context.compression import (
+    VectorstoreCompressor,
+    WrittenContentCompressor,
+)
 from gpt_researcher.skills import context_manager
 from gpt_researcher.skills.context_manager import ContextManager
 
@@ -155,7 +158,15 @@ def test_written_content_honors_researcher_similarity_threshold_without_fallback
     seen_thresholds = []
     real_init = WrittenContentCompressor.__init__
 
-    def spy_init(self, documents, embeddings, similarity_threshold, *, section_cache=None, **kwargs):
+    def spy_init(
+        self,
+        documents,
+        embeddings,
+        similarity_threshold,
+        *,
+        section_cache=None,
+        **kwargs,
+    ):
         seen_thresholds.append((similarity_threshold, kwargs))
         real_init(
             self,
@@ -190,7 +201,15 @@ def test_written_content_forwards_extra_researcher_kwargs_without_fallback(monke
     seen_kwargs = []
     real_init = WrittenContentCompressor.__init__
 
-    def spy_init(self, documents, embeddings, similarity_threshold, *, section_cache=None, **kwargs):
+    def spy_init(
+        self,
+        documents,
+        embeddings,
+        similarity_threshold,
+        *,
+        section_cache=None,
+        **kwargs,
+    ):
         seen_kwargs.append(kwargs)
         real_init(
             self,
@@ -223,14 +242,24 @@ def test_written_content_forwards_extra_researcher_kwargs_without_fallback(monke
     ]
 
 
-def test_written_content_does_not_leak_reserved_kwargs_or_override_max_results(
+def test_written_content_filters_reserved_kwargs_and_preserves_max_results_pool(
     monkeypatch,
 ):
     fallbacks = _count_fallbacks(monkeypatch)
     seen_kwargs = []
+    seen_pool_sizes = []
     real_init = WrittenContentCompressor.__init__
+    real_async_get_context = WrittenContentCompressor.async_get_context
 
-    def spy_init(self, documents, embeddings, similarity_threshold, *, section_cache=None, **kwargs):
+    def spy_init(
+        self,
+        documents,
+        embeddings,
+        similarity_threshold,
+        *,
+        section_cache=None,
+        **kwargs,
+    ):
         seen_kwargs.append(kwargs)
         real_init(
             self,
@@ -241,20 +270,34 @@ def test_written_content_does_not_leak_reserved_kwargs_or_override_max_results(
             **kwargs,
         )
 
+    async def spy_async_get_context(self, query, max_results=5, cost_callback=None):
+        seen_pool_sizes.append(max_results)
+        return await real_async_get_context(
+            self, query, max_results=max_results, cost_callback=cost_callback
+        )
+
     monkeypatch.setattr(WrittenContentCompressor, "__init__", spy_init)
+    monkeypatch.setattr(
+        WrittenContentCompressor, "async_get_context", spy_async_get_context
+    )
 
     researcher = _FakeResearcher()
     researcher.kwargs = {
-        "max_results": 1,
+        "max_results": 15,
+        "query": "ignored-query",
+        "written_contents": [],
         "documents": [],
         "embeddings": None,
         "section_cache": None,
+        "retriever": None,
+        "use_async": False,
+        "self": None,
         "config": {"tags": ["keep-me"]},
     }
     manager = ContextManager(researcher)
     sections = [
         {"section_title": f"Section {i}", "written_content": "battery cost"}
-        for i in range(15)
+        for i in range(20)
     ]
 
     results = asyncio.run(
@@ -265,5 +308,66 @@ def test_written_content_does_not_leak_reserved_kwargs_or_override_max_results(
 
     assert fallbacks == []
     assert len(set(results)) == 12
+    assert seen_pool_sizes == [15]
     assert seen_kwargs == [{"config": {"tags": ["keep-me"]}}]
+
+
+def test_vectorstore_context_filters_reserved_researcher_kwargs(monkeypatch):
+    seen_calls = []
+
+    class _FakeVectorStore:
+        async def asimilarity_search(self, query, k, filter=None):
+            return []
+
+    class _FakePromptFamily:
+        @staticmethod
+        def pretty_print_docs(docs):
+            return "formatted-vectorstore-context"
+
+    real_init = VectorstoreCompressor.__init__
+
+    def spy_init(
+        self, vector_store, max_results=7, filter=None, prompt_family=None, **kwargs
+    ):
+        seen_calls.append((vector_store, filter, prompt_family, kwargs))
+        real_init(
+            self,
+            vector_store,
+            max_results=max_results,
+            filter=filter,
+            prompt_family=prompt_family,
+            **kwargs,
+        )
+
+    monkeypatch.setattr(VectorstoreCompressor, "__init__", spy_init)
+
+    expected_store = _FakeVectorStore()
+    expected_filter = {"tenant": "a"}
+    researcher = _FakeResearcher()
+    researcher.vector_store = expected_store
+    researcher.prompt_family = _FakePromptFamily
+    researcher.kwargs = {
+        "vector_store": "wrong-store",
+        "filter": {"tenant": "wrong"},
+        "prompt_family": "wrong-family",
+        "self": None,
+        "config": {"tags": ["vs-test"]},
+    }
+
+    manager = ContextManager(researcher)
+    out = asyncio.run(
+        manager.get_similar_content_by_query_with_vectorstore(
+            "battery cost", filter=expected_filter
+        )
+    )
+
+    assert out == "formatted-vectorstore-context"
+    assert seen_calls == [
+        (
+            expected_store,
+            expected_filter,
+            _FakePromptFamily,
+            {"config": {"tags": ["vs-test"]}},
+        )
+    ]
 
