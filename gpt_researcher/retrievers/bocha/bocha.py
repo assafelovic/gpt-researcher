@@ -98,7 +98,8 @@ class BoChaSearch:
                 {
                     "title": result.get("name") or "",
                     "href": href,
-                    "body": result.get("snippet") or "",
+                    # "summary" is the long text requested above; "snippet" is a short excerpt.
+                    "body": result.get("summary") or result.get("snippet") or "",
                 }
             )
             if len(search_results) >= max_results:
