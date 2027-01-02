@@ -4,11 +4,12 @@ This directory contains evaluation tools and frameworks for assessing the perfor
 
 ## Evaluation Overview
 
-Three complementary evaluation systems, each answering a different question:
+Choose an evaluation based on the question you want to answer.
 
 | System | Question | Requires ground truth? |
 | --- | --- | --- |
 | `simple_evals/` | Is the answer factually correct? | Yes (OpenAI SimpleQA dataset) |
+| [`oversearchqa/`](oversearchqa/) | How does search affect answer accuracy, abstention and token use? | Yes (local OverSearchQA data) |
 | `quality_eval/` | Is the report well-sourced and complete? | No — works on any query |
 | `hallucination_eval/` | Does the report fabricate content? | No — compares against scraped sources |
 
