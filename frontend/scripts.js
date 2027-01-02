@@ -1801,6 +1801,9 @@ const GPTResearcher = (() => {
 
     // Add event listeners for chat input
     chatInput.addEventListener('keydown', (e) => {
+      // An input method uses Enter to confirm a word. Safari reports that Enter
+      // after the composition has ended, so only keyCode 229 marks it.
+      if (e.isComposing || e.keyCode === 229) return;
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         sendChatMessage();

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { isComposingKey } from '@/lib/keyboard';
 import type { RunState } from '@/lib/research/run';
 import { useCitedHtml } from './Sheet';
 import { copyText } from './clipboard';
@@ -206,7 +207,7 @@ export function ChatComposer({ run, chat }: { run: RunState; chat: Chat }) {
           disabled={!ready}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
+            if (e.key === 'Enter' && !e.shiftKey && !isComposingKey(e)) {
               e.preventDefault();
               send();
             }
