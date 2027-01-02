@@ -156,3 +156,23 @@ def test_search_request_exception_returns_empty():
 def test_search_http_error_returns_empty():
     with patch.object(_bocha.requests, "post", return_value=_FakeResp({}, status_code=500)):
         assert BoChaSearch("query").search() == []
+
+
+@patch.dict(os.environ, {"BOCHA_API_KEY": "test-bocha-key"})
+def test_search_prefers_requested_summary_over_snippet():
+    payload = {
+        "data": {
+            "webPages": {
+                "value": [
+                    {"url": "https://example.com/1", "snippet": "Short...", "summary": "The long text."},
+                    {"url": "https://example.com/2", "snippet": "Short...", "summary": None},
+                    {"url": "https://example.com/3", "snippet": "Short...", "summary": ""},
+                ]
+            }
+        }
+    }
+    with patch.object(_bocha.requests, "post", return_value=_FakeResp(payload)) as mock_post:
+        results = BoChaSearch("ai agents").search()
+
+    assert mock_post.call_args.kwargs["json"]["summary"] is True
+    assert [r["body"] for r in results] == ["The long text.", "Short...", "Short..."]
