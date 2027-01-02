@@ -17,6 +17,23 @@ from ..observability import emit_research_event
 logger = logging.getLogger(__name__)
 
 DEFAULT_WRITTEN_RESULTS = 10
+_VECTORSTORE_COMPRESSOR_RESERVED_KWARGS = frozenset(
+    {"self", "vector_store", "filter", "prompt_family"}
+)
+_WRITTEN_COMPRESSOR_RESERVED_KWARGS = frozenset(
+    {
+        "self",
+        "query",
+        "written_contents",
+        "documents",
+        "embeddings",
+        "section_cache",
+        "similarity_threshold",
+        "max_results",
+        "retriever",
+        "use_async",
+    }
+)
 
 
 class ContextManager:
@@ -107,9 +124,16 @@ class ContextManager:
                 f" Getting relevant content based on query: {query}...",
                 self.researcher.websocket,
                 )
+        vectorstore_kwargs = {
+            key: value
+            for key, value in self.researcher.kwargs.items()
+            if key not in _VECTORSTORE_COMPRESSOR_RESERVED_KWARGS
+        }
         vectorstore_compressor = VectorstoreCompressor(
-            self.researcher.vector_store, filter=filter, prompt_family=self.researcher.prompt_family,
-            **self.researcher.kwargs
+            self.researcher.vector_store,
+            filter=filter,
+            prompt_family=self.researcher.prompt_family,
+            **vectorstore_kwargs,
         )
         return await vectorstore_compressor.async_get_context(query=query, max_results=8)
 
@@ -138,16 +162,32 @@ class ContextManager:
             return []
 
         all_queries = [current_subtopic] + draft_section_titles
-        query_options = dict(self.researcher.kwargs)
+        raw_kwargs = dict(self.researcher.kwargs)
+        similarity_threshold = raw_kwargs.get("similarity_threshold", 0.5)
         # Keep the original candidate pool for small limits: duplicates are
         # removed only after the results of all queries have been combined.
-        query_options.setdefault("max_results", max(DEFAULT_WRITTEN_RESULTS, max_results))
+        default_pool = max(DEFAULT_WRITTEN_RESULTS, max_results)
+        per_query_max_results = (
+            raw_kwargs["max_results"]
+            if raw_kwargs.get("max_results") is not None
+            else default_pool
+        )
+        compressor_kwargs = {
+            key: value
+            for key, value in raw_kwargs.items()
+            if key not in _WRITTEN_COMPRESSOR_RESERVED_KWARGS
+        }
         section_cache = self.written_section_cache or WrittenSectionCache()
 
         async def process_query(query: str) -> List[str]:
             try:
                 return await self.__get_similar_written_contents_by_query(
-                    query, written_contents, section_cache=section_cache, **query_options
+                    query,
+                    written_contents,
+                    similarity_threshold=similarity_threshold,
+                    max_results=per_query_max_results,
+                    section_cache=section_cache,
+                    **compressor_kwargs,
                 )
             except Exception as e:
                 # One failing query (e.g. a transient embeddings error) must not
@@ -174,6 +214,7 @@ class ContextManager:
         max_results: int = DEFAULT_WRITTEN_RESULTS,
         *,
         section_cache: WrittenSectionCache,
+        **kwargs,
     ) -> List[str]:
         """Get similar written contents for a single query.
 
@@ -203,12 +244,17 @@ class ContextManager:
             logger.info(f"Embeddings unavailable ({e}); ranking written content by keywords")
             return rank_written_sections(query, written_contents, max_results=max_results)
 
+        compressor_kwargs = {
+            key: value
+            for key, value in {**self.researcher.kwargs, **kwargs}.items()
+            if key not in _WRITTEN_COMPRESSOR_RESERVED_KWARGS
+        }
         written_content_compressor = WrittenContentCompressor(
             documents=written_contents,
             embeddings=embeddings,
             section_cache=section_cache,
             similarity_threshold=similarity_threshold,
-            **self.researcher.kwargs
+            **compressor_kwargs,
         )
         return await written_content_compressor.async_get_context(
             query=query, max_results=max_results, cost_callback=self.researcher.add_costs
