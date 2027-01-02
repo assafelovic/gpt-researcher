@@ -1,5 +1,6 @@
 import Image from "next/image";
 import React, { FC, useRef, useState, useEffect } from "react";
+import { isComposingKey } from "@/lib/keyboard";
 import TypeAnimation from "../../TypeAnimation";
 
 type TChatInputProps = {
@@ -50,7 +51,7 @@ const ChatInput: FC<TChatInputProps> = ({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter') {
+    if (e.key === 'Enter' && !isComposingKey(e)) {
       if (e.shiftKey) {
         return;
       } else {

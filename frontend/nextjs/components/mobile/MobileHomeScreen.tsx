@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ResearchHistoryItem } from '@/types/data';
 import { useResearchHistoryContext } from '@/hooks/ResearchHistoryContext';
 import LoadingDots from '@/components/LoadingDots';
+import { isComposingKey } from '@/lib/keyboard';
 import { toast } from "react-hot-toast";
 
 interface MobileHomeScreenProps {
@@ -124,7 +125,7 @@ export default function MobileHomeScreen({
     }
     
     // Submit on Enter (without shift)
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !isComposingKey(e)) {
       e.preventDefault();
       handleSubmit();
     }
