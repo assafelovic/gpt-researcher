@@ -76,6 +76,21 @@ EMBEDDING=custom:your_embedding
 ```
 
 
+When chat and embeddings share `OPENAI_BASE_URL`, set both model IDs. For example, this `.env` uses [Infron](https://infron.ai/docs/overview/quickstart/embedding) for both:
+
+```env
+OPENAI_BASE_URL=https://llm.onerouter.pro/v1
+OPENAI_API_KEY=replace-with-your-infron-key
+FAST_LLM=openai:openai/gpt-4o-mini
+SMART_LLM=openai:openai/gpt-4o-mini
+STRATEGIC_LLM=openai:openai/gpt-4o-mini
+VISION_LLM=openai:openai/gpt-4o-mini
+EMBEDDING=custom:qwen/qwen3-embedding-0.6b
+EMBEDDING_KWARGS='{"model_kwargs":{"encoding_format":"float"}}'
+```
+
+The part before `:` selects a GPT Researcher client. Keep the full model ID after it, including `openai/` or `qwen/`. The `custom` embedding client sends text instead of token IDs. If you change embedding models, rebuild your index before querying it.
+
 ## Azure OpenAI
 
 In Azure OpenAI you have to chose which models you want to use and make deployments for each model. You do this on the [Azure OpenAI Portal](https://portal.azure.com/). 
